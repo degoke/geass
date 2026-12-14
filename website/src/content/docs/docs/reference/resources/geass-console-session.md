@@ -100,10 +100,11 @@ A session serves one terminal at a time. If you open a second terminal on the sa
 
 ## How the dashboard uses it
 
-| Dashboard | Request | Effect |
-| --- | --- | --- |
-| **Console** tab of a service, **Connect** | `POST /api/apps/<app>/console/create`, then a WebSocket to `/api/apps/<app>/console/ws?session=<name>` | Creates the session, then attaches a terminal to the pod. |
-| None. The dashboard has no screen for it | `POST /api/object-stores/<server name>/console/create`, then a stream on `/api/object-stores/<server name>/console/stream?session=<name>` | The same, for the pod of the object storage server in `geass-system`. `<server name>` is the resource name of the server, `cluster-s3` by default. Only the REST API reaches it. Its sessions have no `geass.dev/app` label. Thus the `kubectl delete -l` command in [Troubleshooting](#troubleshooting) does not match them. |
+| Dashboard | Effect |
+| --- | --- |
+| **Console** tab of a service, **Connect** | Creates the session, then attaches a terminal to the pod over a WebSocket. |
+
+The dashboard has no control yet to open a console on the object storage server.
 
 The tab shows **Connected** with a countdown of the time that is left. A viewer sees "Your viewer role cannot open consoles." These rules apply to API tokens:
 
@@ -150,7 +151,7 @@ kubectl -n geass-system logs deployment/geass-controller-manager -c manager | gr
 **`Could not open the terminal. The session may have ended; connect again.`** One of these problems occurred:
 
 - The session expired before the WebSocket attached. The session counts down from `status.startedAt`, when the operator activated it.
-- The browser could not reach `/api/apps/<app>/console/ws`.
+- The browser could not open the WebSocket of the terminal.
 
 Connect again. If the error continues, make sure that your proxy passes WebSocket upgrades.
 

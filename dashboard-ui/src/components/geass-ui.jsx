@@ -1,4 +1,3 @@
-import React from "react";
 import { Link } from "@tanstack/react-router";
 import { useSettingsRail } from "@/layout/SettingsShell";
 import { RailInput, RailSelect, RailTextarea } from "@/components/rail-controls";
@@ -9,15 +8,10 @@ import {
   Button as MantineButton,
   Center,
   Checkbox as MantineCheckbox,
-  Code,
-  Divider,
   Group,
-  Modal,
   NativeSelect,
-  NavLink,
   Paper,
   Progress,
-  SimpleGrid,
   Stack,
   Switch as MantineSwitch,
   Table as MantineTable,
@@ -26,7 +20,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { Box as BoxIcon, ChevronRight } from "lucide-react";
+import { Box as BoxIcon } from "lucide-react";
 
 export const Checkbox = MantineCheckbox;
 export const Switch = MantineSwitch;
@@ -56,27 +50,8 @@ export function Button({ variant = "default", size, leftSection, fullWidth, styl
   );
 }
 
-export function Card({ children, p = "md", ...props }) {
-  return <Paper withBorder radius="md" p={p} {...props}>{children}</Paper>;
-}
-
-export function Eyebrow({ children }) {
-  return <Text size="xs" c="dimmed" fw={500}>{children}</Text>;
-}
-
 export function Muted({ children, size = "sm", ...props }) {
   return <Text size={size} c="dimmed" {...props}>{children}</Text>;
-}
-
-export function StatCard({ label, value, detail, children }) {
-  return (
-    <Paper withBorder radius="md" p="md">
-      <Text size="sm" c="dimmed" fw={500}>{label}</Text>
-      <Text fz={20} fw={600} mt={4}>{value}</Text>
-      {detail && <Text size="sm" c="dimmed" mt={4}>{detail}</Text>}
-      {children}
-    </Paper>
-  );
 }
 
 export function Badge({ children, tone = "neutral" }) {
@@ -154,14 +129,6 @@ export function Field({ label, children, description, className }) {
   );
 }
 
-export function Separator() {
-  return <Divider />;
-}
-
-export function TableLink({ to, children }) {
-  return <Link to={to} style={{ color: "inherit", textDecoration: "none" }}>{children}</Link>;
-}
-
 export function DataTable({ columns, rows, empty, getRowKey, onRowClick, rowClassName }) {
   if (!rows?.length) {
     if (empty == null) return null;
@@ -220,27 +187,6 @@ export function KeyValueTable({ items, empty }) {
   );
 }
 
-export function Table({ headers, children }) {
-  return (
-    <MantineTable withTableBorder highlightOnHover>
-      <MantineTable.Thead>
-        <MantineTable.Tr>
-          {headers.map((header) => <MantineTable.Th key={header}>{header}</MantineTable.Th>)}
-        </MantineTable.Tr>
-      </MantineTable.Thead>
-      <MantineTable.Tbody>
-        {React.Children.map(children, (row) => (
-          <MantineTable.Tr key={row?.key}>
-            {React.Children.map(row?.props?.children, (cell) => (
-              <MantineTable.Td>{cell?.props?.children}</MantineTable.Td>
-            ))}
-          </MantineTable.Tr>
-        ))}
-      </MantineTable.Tbody>
-    </MantineTable>
-  );
-}
-
 export function PageHeader({ leading, title, description, actions }) {
   return (
     <Group justify="space-between" align="flex-end" wrap="wrap">
@@ -252,50 +198,6 @@ export function PageHeader({ leading, title, description, actions }) {
         </div>
       </Group>
       {actions ? <Group gap="xs">{actions}</Group> : null}
-    </Group>
-  );
-}
-
-export function ResourceList({ columns, rows, empty, getRowKey }) {
-  return (
-    <Stack gap="xs">
-      <SimpleGrid cols={columns.length} spacing="md">
-        {columns.map((column) => (
-          <Text key={column.label} size="sm" c="dimmed">{column.label}</Text>
-        ))}
-      </SimpleGrid>
-      {rows?.length ? rows.map((row, index) => {
-        const key = getRowKey ? getRowKey(row, index) : index;
-        const cells = columns.map((column) => (
-          <div key={column.label}>
-            {column.render ? column.render(row, index) : row[column.key]}
-          </div>
-        ));
-        const body = <SimpleGrid cols={columns.length} spacing="md">{cells}</SimpleGrid>;
-        if (row.href) {
-          return (
-            <Paper key={key} withBorder radius="md" p="sm" component={Link} to={row.href} c="inherit">
-              {body}
-            </Paper>
-          );
-        }
-        return <Paper key={key} withBorder radius="md" p="sm">{body}</Paper>;
-      }) : (
-        <Paper withBorder radius="md" p="xl" mih={220}>
-          <Center h="100%">
-            {typeof empty === "string" ? <Text c="dimmed">{empty}</Text> : empty}
-          </Center>
-        </Paper>
-      )}
-    </Stack>
-  );
-}
-
-export function ResourceName({ icon: Icon, children }) {
-  return (
-    <Group gap="xs" wrap="nowrap">
-      {Icon ? <Icon size={16} /> : null}
-      <Text size="sm" fw={500}>{children}</Text>
     </Group>
   );
 }
@@ -314,10 +216,6 @@ export function MetricPanel({ label, value, children }) {
   );
 }
 
-export function ResourceHero(props) {
-  return <PageHeader {...props} />;
-}
-
 export function Empty({ icon: Icon = BoxIcon, title, description, action }) {
   return (
     <Center py={48}>
@@ -328,140 +226,6 @@ export function Empty({ icon: Icon = BoxIcon, title, description, action }) {
         {action}
       </Stack>
     </Center>
-  );
-}
-
-export function Section({ title, description, children }) {
-  return (
-    <Stack gap="sm">
-      <div>
-        <Title order={3}>{title}</Title>
-        {description && <Text size="sm" c="dimmed">{description}</Text>}
-      </div>
-      {children}
-    </Stack>
-  );
-}
-
-export function ResourceModal({
-  open,
-  onOpenChange,
-  title,
-  description,
-  children,
-  size = "lg",
-  variant,
-  hideDescription,
-}) {
-  const contentClass = ["rw-resource-dialog", variant ? `rw-resource-dialog--${variant}` : ""].filter(Boolean).join(" ");
-  return (
-    <Modal
-      opened={open}
-      onClose={() => onOpenChange(false)}
-      title={title}
-      size={size}
-      classNames={{
-        content: contentClass,
-        header: variant === "docker-image" ? "rw-resource-dialog-header--hidden" : undefined,
-        body: variant === "docker-image" ? "rw-resource-dialog-body--docker" : undefined,
-      }}
-    >
-      {description && !hideDescription && <Text c="dimmed" size="sm" mb="md">{description}</Text>}
-      {children}
-    </Modal>
-  );
-}
-
-export function ChoiceCard({
-  selected,
-  disabled,
-  onClick,
-  title,
-  description,
-  showChevron = false,
-  compact = false,
-}) {
-  return (
-    <Paper
-      withBorder
-      radius="md"
-      p={compact ? "xs" : "sm"}
-      component="button"
-      type="button"
-      w="100%"
-      className={[
-        "rw-resource-dialog-choice",
-        selected ? "is-selected" : "",
-        disabled ? "is-disabled" : "",
-        compact ? "is-compact" : "",
-      ].filter(Boolean).join(" ")}
-      onClick={onClick}
-      disabled={disabled}
-    >
-      <Group justify="space-between" wrap="nowrap" gap="sm" align={compact ? "center" : "flex-start"}>
-        <div style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
-          <Text size="sm" fw={500}>{title}</Text>
-          {description && !compact ? <Text size="sm" c="dimmed" mt={2}>{description}</Text> : null}
-        </div>
-        {showChevron && !disabled ? (
-          <ChevronRight size={16} strokeWidth={2} color="var(--geass-text-muted)" aria-hidden />
-        ) : null}
-      </Group>
-    </Paper>
-  );
-}
-
-export function ResourceRowLink({ href, icon: Icon, title, subtitle, status }) {
-  return (
-    <Paper withBorder radius="md" p="sm" component={Link} to={href} c="inherit">
-      <Group justify="space-between" wrap="nowrap">
-        <Group gap="sm" wrap="nowrap">
-          {Icon ? <Icon size={16} /> : null}
-          <div>
-            <Text size="sm" fw={500}>{title}</Text>
-            <Text size="xs" c="dimmed">{subtitle}</Text>
-          </div>
-        </Group>
-        {status}
-      </Group>
-    </Paper>
-  );
-}
-
-export function ProjectCard({ href, displayName, slug, environments, resourceCount, ready }) {
-  return (
-    <Paper withBorder radius="md" p="sm" component={Link} to={href} c="inherit">
-      <Group justify="space-between">
-        <div>
-          <Text size="sm" fw={500}>{displayName}</Text>
-          <Text size="xs" c="dimmed">{slug}</Text>
-        </div>
-        <Group gap="md">
-          <Text size="sm" c="dimmed">{environments || "—"}</Text>
-          <Text size="sm" c="dimmed">{resourceCount} resources</Text>
-          <Badge tone={ready ? "success" : "warning"}>{ready ? "Available" : "Pending"}</Badge>
-        </Group>
-      </Group>
-    </Paper>
-  );
-}
-
-export function NavTabs({ value, items }) {
-  return (
-    <Stack gap={4}>
-      {items.map((item) => (
-        <NavLink
-          key={item.id}
-          component={Link}
-          to={item.to}
-          search={item.search}
-          label={item.label}
-          active={value === item.id}
-          color="gray"
-          variant="subtle"
-        />
-      ))}
-    </Stack>
   );
 }
 
@@ -500,10 +264,6 @@ export function DetailTabsButtons({ value, tabs, onChange, className }) {
   );
 }
 
-export function PageStack({ children }) {
-  return <Stack gap="lg">{children}</Stack>;
-}
-
 export function PageSection({ title, description, actions, children, plain = false }) {
   const body = plain ? children : (
     <Paper withBorder radius={0} p="md" shadow="none" className="rw-settings-mantine-panel">{children}</Paper>
@@ -524,48 +284,14 @@ export function PageSection({ title, description, actions, children, plain = fal
   );
 }
 
-export function SectionCard(props) {
-  return <PageSection {...props} />;
-}
-
 export function FormStack({ children, onSubmit, className, ...formProps }) {
   const content = <Stack gap="md" className={["rw-form-stack", className].filter(Boolean).join(" ")}>{children}</Stack>;
   if (onSubmit) return <form onSubmit={onSubmit} className="rw-form" {...formProps}>{content}</form>;
   return content;
 }
 
-export function ListRow({ title, subtitle, trailing }) {
-  return (
-    <Group justify="space-between" wrap="nowrap">
-      <div>
-        <Text size="sm" fw={500}>{title}</Text>
-        {subtitle ? <Text size="sm" c="dimmed">{subtitle}</Text> : null}
-      </div>
-      {trailing}
-    </Group>
-  );
-}
-
 export function DangerZone({ children }) {
   return <Stack gap="sm" mt="xl">{children}</Stack>;
-}
-
-export function DetailRow({ label, value }) {
-  return (
-    <Group justify="space-between" py="xs">
-      <Text size="sm" c="dimmed">{label}</Text>
-      <Text size="sm">{value}</Text>
-    </Group>
-  );
-}
-
-export function SettingRowLink({ href, title, description }) {
-  return (
-    <Text component={Link} to={href} size="sm">
-      {title}
-      {description ? <Text span c="dimmed" ml="sm">{description}</Text> : null}
-    </Text>
-  );
 }
 
 export function PendingBanner({ message, action }) {
@@ -582,10 +308,6 @@ export function PendingBanner({ message, action }) {
 export function CapacityBar({ value }) {
   const color = value >= 90 ? "red" : value >= 70 ? "yellow" : "signal";
   return <Progress value={value} color={color} size="sm" mt="sm" aria-label={`${value}% utilized`} />;
-}
-
-export function EndpointBox({ children }) {
-  return <Code block>{children}</Code>;
 }
 
 export function LoginPanel({ children }) {

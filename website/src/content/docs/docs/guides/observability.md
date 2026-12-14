@@ -66,7 +66,7 @@ geass metrics web --window 6h
 geass metrics orders --kind databases
 ```
 
-From a script, call `GET /api/apps/<service>/metrics?window=1h`. The `window` is `15m`, `1h`, `6h`, or `24h`. Projects, databases, and the cluster have the same endpoints. See the [REST API](/docs/reference/rest-api/) and [CLI commands](/docs/reference/cli/).
+From a script, call `GET /api/v1/apps/<service>/metrics?window=1h`. The `window` is `15m`, `1h`, `6h`, or `24h`. Projects, databases, and the cluster have the same endpoints. See the [REST API](/docs/reference/rest-api/) and [CLI commands](/docs/reference/cli/).
 
 ## Logs
 
@@ -121,7 +121,7 @@ History shows 500 lines by default, and 3,000 at most. The **Level** filter look
 geass logs web -f --level error --since 15m
 ```
 
-A script can read logs with a workspace token that has the admin or observer role. The endpoints are `/api/projects/<project>/logs` and `/api/projects/<project>/logs/history`. See the [REST API](/docs/reference/rest-api/).
+A script can read logs with a workspace token that has the admin or observer role. The endpoints are `GET /api/v1/projects/<project>/logs` and `GET /api/v1/projects/<project>/logs/history`. See the [REST API](/docs/reference/rest-api/).
 
 ### Build and deploy logs
 

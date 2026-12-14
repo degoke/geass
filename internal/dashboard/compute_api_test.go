@@ -79,6 +79,8 @@ func TestTheProvidersAreListedWithWhatEachNeeds(t *testing.T) {
 	fields := byID["Hetzner"]["fields"].([]any)
 	require.Equal(t, "token", fields[0].(map[string]any)["key"])
 	require.Equal(t, true, fields[0].(map[string]any)["secret"], "a form must know to hide a secret")
+	require.Equal(t, true, byID["Hetzner"]["experimental"])
+	require.NotContains(t, byID["AWS"], "experimental")
 }
 
 func TestAProjectTokenCannotSeeOrUseAnyOfIt(t *testing.T) {

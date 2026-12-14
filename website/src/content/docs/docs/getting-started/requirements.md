@@ -71,7 +71,7 @@ To set up the domain after you install, see [Connect a domain](/docs/getting-sta
 | --- | --- | --- |
 | [GitHub](/docs/guides/connectors/github/) | Deploys from a repository, deploy on push, and pull request environments | A GitHub account or organization. The dashboard must have a public domain first. |
 | [Cloudflare](/docs/guides/connectors/cloudflare/) | Automatic DNS records and hostnames. A Cloudflare Tunnel, which publishes services without open ports. | An API token for your domain |
-| [AWS](/docs/guides/connectors/aws/) | S3 buckets, database backups, and AWS RDS databases | An access key |
+| [AWS](/docs/guides/connectors/aws/) | S3 buckets and database backups | An access key |
 | [PlanetScale](/docs/guides/connectors/planetscale/) | PlanetScale databases | A service token and the organization name |
 | [A cloud that creates servers](/docs/guides/connectors/clouds/) | Servers that Geass creates and removes for you. Experimental. | Credentials that can create and delete machines |
 | Let's Encrypt (no account) | HTTPS certificates for your domains | A real contact email address |

@@ -72,18 +72,13 @@ When you change the CPU or memory, the server restarts. The server runs on one s
 
 ### Set up the server from the API
 
-Send `cluster=on` and the `engine`, `SeaweedFS` or `Garage`. The optional fields are `cpu`, `memory`, `storageSize` (default `10Gi`, at least `1Gi`), `name` (default `cluster-s3`), `region`, and `runOnTags`. The setup page has no fields for the region and tags.
+Send `"cluster": true` and the `engine`, `SeaweedFS` or `Garage`. The optional fields are `cpu`, `memory`, `storageSize` (default `10Gi`, at least `1Gi`), `name` (default `cluster-s3`), `region`, and `runOnTags`. The setup page has no fields for the region and tags.
 
 ```bash
-curl -X POST https://geass.example.com/api/object-stores/create \
+curl -X POST https://geass.example.com/api/v1/object-stores \
   -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json" \
-  --data-urlencode cluster=on \
-  --data-urlencode engine=SeaweedFS \
-  --data-urlencode placement=InCluster \
-  --data-urlencode cpu=500m \
-  --data-urlencode memory=1Gi \
-  --data-urlencode storageSize=20Gi
+  -H "Content-Type: application/json" \
+  -d '{"cluster": true, "engine": "SeaweedFS", "placement": "InCluster", "cpu": "500m", "memory": "1Gi", "storageSize": "20Gi"}'
 ```
 
 The reply is `{"ok":true}`. You cannot change the region and tags after setup.
@@ -122,13 +117,13 @@ You can make the disk of the server larger, but not smaller. Only replicated sto
 
 Geass grows the disk in place. The **Details** tab shows the current size.
 
-To resize through the API, send `storageSize` to the update route of the server, `cluster-s3` by default:
+To resize through the API, send `storageSize` in a `PATCH` request to the server, `cluster-s3` by default:
 
 ```bash
-curl -X POST https://geass.example.com/api/object-stores/cluster-s3/update \
+curl -X PATCH https://geass.example.com/api/v1/object-stores/cluster-s3 \
   -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json" \
-  --data-urlencode storageSize=50Gi
+  -H "Content-Type: application/json" \
+  -d '{"storageSize": "50Gi"}'
 ```
 
 The reply is `{"ok":true}`. If Geass refuses, the reply is `400` with one of these errors:
@@ -182,34 +177,29 @@ For an AWS bucket, use a name that is unique to you, for example `acme-storefron
 
 ### Create a bucket from the API
 
-Use a workspace token with the admin role. The request creates a draft, so deploy it afterwards.
+Use a workspace token with the admin role. The request creates a draft, so deploy the environment afterwards.
 
 ```bash
-curl -X POST https://geass.example.com/api/object-stores/create \
+curl -X POST https://geass.example.com/api/v1/object-stores \
   -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json" \
-  --data-urlencode project=proj-1a2b3c4d \
-  --data-urlencode environment=production \
-  --data-urlencode name=uploads \
-  --data-urlencode engine=S3 \
-  --data-urlencode placement=External \
-  --data-urlencode connectionRef=prod-aws \
-  --data-urlencode region=eu-west-1 \
-  --data-urlencode createBucket=on \
-  --data-urlencode bucket=acme-storefront-uploads
+  -H "Content-Type: application/json" \
+  -d '{"project": "proj-1a2b3c4d", "environment": "production", "name": "uploads", "engine": "S3",
+       "placement": "External", "connectionRef": "prod-aws", "region": "eu-west-1",
+       "createBucket": true, "bucket": "acme-storefront-uploads"}'
 
-curl -X POST https://geass.example.com/api/object-stores/uploads/deploy \
+curl -X POST https://geass.example.com/api/v1/projects/proj-1a2b3c4d/deploy \
   -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json"
+  -H "Content-Type: application/json" \
+  -d '{"environment": "production"}'
 ```
 
-For an in-cluster bucket, send `placement=InCluster`. Leave out `engine`, `connectionRef`, `region`, and `createBucket`. If you leave out `bucket`, the resource ID is the bucket name. If you deploy a bucket that has no name through the API, Geass refuses with "set a bucket name in settings before you deploy".
+For an in-cluster bucket, send `"placement": "InCluster"`. Leave out `engine`, `connectionRef`, `region`, and `createBucket`. If you leave out `bucket`, the resource ID is the bucket name.
 
 From the command line, send the same fields as JSON:
 
 ```bash
 geass api POST /object-stores -d '{"project": "proj-1a2b3c4d", "environment": "production", "name": "uploads", "engine": "S3", "placement": "External", "connectionRef": "prod-aws", "region": "eu-west-1", "createBucket": true, "bucket": "acme-storefront-uploads"}'
-geass api POST /object-stores/uploads/deploy
+geass api POST /projects/proj-1a2b3c4d/deploy -d '{"environment": "production"}'
 ```
 
 ## Compliance tags and the object storage server
@@ -391,7 +381,7 @@ A server might not be able to download the server image from Docker Hub. Check t
 Replicated storage is still starting. Geass waits. See [Storage and volumes](/docs/guides/storage/#troubleshooting).
 
 **The server shows "Storage unavailable".**
-Replicated storage did not start in 15 minutes. Geass stops after repeated errors. Fix the storage, and then send `POST /api/object-stores/<name>/retry-provision`. Geass did not create the disk, so nothing is lost.
+Replicated storage did not start in 15 minutes. Geass stops after repeated errors. Fix the storage. The dashboard has no control yet to start the setup again. Geass did not create the disk, so nothing is lost.
 
 **Saving a larger size says "this cluster's storage can't be resized, so the server stays at 10Gi".**
 The disk is not on replicated storage, so it cannot grow or move. To change the size, remove the server and set it up again. This deletes its data. See [Switch between SeaweedFS and Garage](#switch-between-seaweedfs-and-garage).

@@ -122,17 +122,12 @@ func TestEveryRouteTheV1APIDocumentsIsClassified(t *testing.T) {
 		case "/api/v1/settings/addons":
 			// What the cluster runs and how it is doing: the platform's administrators' (addons_test.go).
 			continue
-		case "/api/v1/usage/hours", "/api/v1/mail/usage":
-			// What every organization reserved, for billing, and what it sent through the mail relay: the platform's
-			// (usage_hours_test.go, mail_usage_test.go).
-			continue
 		case "/api/v1/users":
 			// The people who sign in with a password are the platform's (TestDashboardUsersAreThePlatformsAlone).
 			continue
 		}
-		if op.Tag == tagCompute || op.Tag == tagGitHub || op.Tag == tagAbuse {
-			// Machines and the clouds they come from belong to the cluster, and so does the GitHub App a provider runs: see
-			// the tests below. Suspicions of abuse are the platform's too (abuse_test.go).
+		if op.Tag == tagCompute {
+			// Machines and the clouds they come from belong to the cluster: see the test below.
 			continue
 		}
 		// Reads that are not native are rewritten to /api/<path>, which is what authentication sees.
@@ -167,26 +162,6 @@ func TestMachinesAndTheCloudsTheyComeFromAreThePlatformsAlone(t *testing.T) {
 	} {
 		require.Equal(t, scopePlatform, routeScopeOf(http.MethodPost, path), path)
 	}
-}
-
-// The GitHub App a provider runs for the cluster, its installations and their tokens are the platform's: an organization
-// sees only the installations its own projects may connect to, through its projects' routes.
-func TestTheGitHubAppOfAProviderIsThePlatformsAlone(t *testing.T) {
-	seen := 0
-	for _, op := range v1Operations {
-		if op.Tag != tagGitHub {
-			continue
-		}
-		seen++
-		path := "/api/v1" + op.Path
-		if _, native := (&Server{}).v1Router().Handler(httptest.NewRequest(op.Method, path, nil)); native == "" {
-			legacy, _, ok := v1LegacyPath(op.Method, strings.Split(strings.Trim(op.Path, "/"), "/"))
-			require.True(t, ok, "%s %s maps to a dashboard route", op.Method, op.Path)
-			path = legacy
-		}
-		require.Equal(t, scopePlatform, routeScopeOf(op.Method, path), "%s %s", op.Method, path)
-	}
-	require.Equal(t, 8, seen)
 }
 
 // The users who sign in with a password are the install's, not an organization's: an organization's people come from its

@@ -383,7 +383,7 @@ func (s *Server) handleAPIUsage(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{dashboardLiteralError: "could not read volumes"})
 		return
 	}
-	defaultRegion, _ := platform.DefaultRegion(ctx, s.system(), "")
+	defaultRegion, _ := platform.DefaultRegion(ctx, s.system())
 	report := buildUsage(s.withOrganizationRegions(ctx, projects.Items), nodes, pods.Items, claims.Items, defaultRegion)
 	if vector, ok := s.metricsClient(ctx, true).(vectorMetricsClient); ok {
 		report.ActualAvailable = addActualUsage(ctx, vector, projects.Items, &report)

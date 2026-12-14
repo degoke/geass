@@ -93,7 +93,7 @@ func pushServer(t *testing.T, app *geassv1alpha1.GeassApp, builds ...client.Obje
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
-			ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"},
+			Environments:        []string{"dev"},
 			GitHubConnectionRef: &corev1.LocalObjectReference{Name: "payments-github"},
 		},
 	}

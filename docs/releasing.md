@@ -68,9 +68,6 @@ A manual run builds the image but does not push it. The first real tag is theref
 package visibility. Step 6 checks that anyone can pull the image without a login. If the pull fails, make the package
 public in its settings on GitHub.
 
-`dist/install.yaml` is kept current by CI for people who read or customise the manifests. It names a placeholder image
-and is not published: the supported way to install is the installer.
-
 ## Cutting a release
 
 You need push access to `main` and tags. Nothing in these scripts pushes for you.

@@ -128,7 +128,6 @@ export default defineConfig({
           items: [
             "docs/guides/network-isolation",
             "docs/guides/compliance-tags",
-            "docs/guides/outbound-limits",
             "docs/guides/project-limits",
           ],
         },
@@ -136,10 +135,6 @@ export default defineConfig({
           label: "Host Geass for others",
           collapsed: true,
           items: [
-            "docs/guides/tenant-limits",
-            "docs/guides/abuse-detection",
-            "docs/guides/mail-relay",
-            "docs/operations/managed-mode",
             "docs/operations/hosted-control-plane",
             "docs/operations/dashboard-only",
             "docs/operations/sandboxed-runtime",

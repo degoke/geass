@@ -19,7 +19,6 @@ Alerts are under **Settings** → **Alerts**. Only a signed-in admin can see or 
 | **Crash loop** | A service keeps crashing and restarting. | 15 minutes |
 | **Storage filling** | A volume of a project is more than 85% full (warning, after 10 minutes) or 95% full (critical, after 5 minutes). Or a volume of Geass is more than 90% full (10 minutes). Or the disk of a server is more than 90% full (15 minutes). | As listed |
 | **Storage failing** | The disk of a server became read-only (critical, after 2 minutes). Or a replicated volume lost a copy of its data (warning, after 30 minutes), or every copy (critical, after 5 minutes). See [Disk failures](/docs/operations/disaster-recovery/#disk-failures). | As listed |
-| **Abuse suspected** | [Abuse detection](/docs/guides/abuse-detection/) suspects that a service of an organization abuses the servers, for example by mining. It is a signal, not proof. Only platform channels that are not limited to projects get it. | None |
 | **Cluster problem** | A cluster upgrade stopped. Or certificates cannot be issued. Or the cluster is not ready. Or the network does not enforce [network isolation](/docs/guides/network-isolation/). Or copies of the cluster state stopped reaching their bucket. Or Geass itself is down or slow. See [Metrics and alerts for the operator](/docs/guides/observability/#metrics-and-alerts-for-the-operator). | 10 minutes, or what each alert on Geass says |
 
 Geass checks every minute. So an alert arrives about one minute after its wait ends. Alerts that start within 30 seconds of each other come in one message. When a server goes down, you get one message for the server, and one message for the services of each project.
@@ -132,7 +131,7 @@ The dashboard has no control to silence an alert for a time. See [Under the hood
 
 When [organizations](/docs/guides/organizations-and-workspaces/) are on, each organization has its own channels under **Settings** → **Alerts**. These rules apply to the channel of an organization:
 
-- It gets alerts only about the projects of the organization. It never gets cluster alerts, alerts about other organizations, or **Abuse suspected**.
+- It gets alerts only about the projects of the organization. It never gets cluster alerts or alerts about other organizations.
 - When a project moves to another organization, the channel stops getting its alerts immediately.
 - A channel of an organization is a Slack channel. It can post only to `hooks.slack.com`. An organization cannot send email alerts.
 - An administrator of the organization manages the channels. A member of a workspace manages the channels that name projects of that workspace.

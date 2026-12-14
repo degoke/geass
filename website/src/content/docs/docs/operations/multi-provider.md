@@ -3,6 +3,10 @@ title: "Nodes at more than one provider"
 description: "Experimental: build one cluster from servers at different providers over an encrypted WireGuard overlay. Checklist, firewall rules, checks, and fixes."
 ---
 
+:::caution
+Experimental. This feature has not yet run across two cloud providers.
+:::
+
 By default, the nodes of a Geass cluster share a private network. Multi-provider mode builds a cluster whose nodes are
 at different providers. The nodes connect to each other over the internet, through an encrypted WireGuard overlay. Use
 this mode when you want capacity or regions at more than one provider and you accept the limits below.
@@ -28,7 +32,7 @@ mode is **experimental**:
 
 If you use Geass to create the machines of such a cluster, with [node pools](/docs/guides/node-pools/), that is also
 experimental, for a different reason. Only the Amazon EC2 driver has run against a live account, in one region, in
-this mode. The other eleven drivers have not. A pool at a second provider is both experiments at the same time.
+this mode. The DigitalOcean and Hetzner Cloud drivers have not. A pool at a second provider is both experiments at the same time.
 :::
 
 ## What changes
@@ -192,7 +196,7 @@ This table shows what Geass does for each machine that it creates, and what it l
 
 | Path | Who opens it |
 | --- | --- |
-| **TCP 22** from the control plane to the machine | Geass, in the firewall that it makes at the provider (a security group, a firewall, or firewall rules), for the addresses that Kubernetes lists for the nodes of the control plane. Not at Oracle Cloud or OVHcloud, where Geass makes no firewall |
+| **TCP 22** from the control plane to the machine | Geass, in the firewall that it makes at the provider (a security group, a firewall, or firewall rules), for the addresses that Kubernetes lists for the nodes of the control plane |
 | **TCP 10250** from the control plane to the machine | The same firewall. It lets the kubelet port in from the addresses of the control plane only. If Prometheus runs on a node other than the control plane, add the address of that node to a firewall of your own for the pool |
 | **UDP 51820** between every pair of nodes | The same firewall, from anywhere, because the overlay authenticates every packet |
 | **TCP 6443** from the machine to the control plane (and UDP 51820 in multi-site mode) | **You**, unless you set [`spec.network.controlPlaneFirewall`](/docs/guides/node-pools/#let-geass-open-the-control-plane) on the cluster. With that setting, Geass adds the address of the machine to the security group or Hetzner firewall of the control plane before the machine joins. Geass removes the address when the machine goes. For a control plane at any other provider, open the port yourself |

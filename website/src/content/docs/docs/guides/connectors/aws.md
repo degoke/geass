@@ -12,9 +12,10 @@ there. Geass uses an AWS connection for these tasks:
   credentials that can reach only those buckets. See [Object storage](/docs/guides/object-storage/).
 - **Backups.** A project keeps its Postgres, MySQL, and SQLite backups in an S3 bucket. See
   [Backups and restore](/docs/guides/backups-and-restore/).
-- **AWS RDS databases.** The **Database** menu lists **AWS RDS**. Geass stores the host, port, user, and password that
-  you give it. Geass never creates, resizes, or deletes an RDS instance. Use this option to attach a database that
-  exists.
+
+An AWS RDS database does not need an AWS connection. Geass connects to an RDS database that exists, with the host,
+port, user, and password that you enter. Geass never creates, resizes, or deletes an RDS instance. See
+[Connect to a database you host](/docs/guides/databases/#connect-to-a-database-you-host).
 
 This page is about the AWS connection for buckets and backups. That connection belongs to one project, or to one
 organization. To let Geass create **EC2 machines**, make a separate connection under **Server clouds**, with its own

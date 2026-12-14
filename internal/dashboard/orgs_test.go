@@ -87,10 +87,9 @@ func TestAnOrganizationNeedsAUniqueIdAndItsProjectsMovedBeforeItIsDeleted(t *tes
 	require.Equal(t, http.StatusOK, f.do(platformSession, http.MethodPost, "/api/orgs/"+other+"/update", form("idpID", "org_other")).Code, "its own id is not a clash")
 
 	for name, values := range map[string]map[string]string{
-		"no name":           {"idpID": "x"},
-		"no id":             {"displayName": "X"},
-		"a long name":       {"displayName": string(make([]byte, maxOrgDisplayName+1)), "idpID": "x"},
-		"a missing cluster": {"displayName": "X", "idpID": "x", "clusterRef": "nowhere"},
+		"no name":     {"idpID": "x"},
+		"no id":       {"displayName": "X"},
+		"a long name": {"displayName": string(make([]byte, maxOrgDisplayName+1)), "idpID": "x"},
 	} {
 		pairs := []string{}
 		for k, v := range values {
@@ -187,30 +186,6 @@ func TestAnOrganizationThatIsGivenAProjectCanPutThingsInIt(t *testing.T) {
 	var app geassv1alpha1.GeassApp
 	require.NoError(t, f.base.Get(context.Background(), client.ObjectKey{Name: "app-u", Namespace: platform.SystemNamespace}, &app))
 	require.Equal(t, int32(9000), app.Spec.Port)
-}
-
-func TestAProjectIsMadeInTheClusterItsOrganizationIsBoundTo(t *testing.T) {
-	f := newMatrixFixture(t)
-	require.NoError(t, f.base.Create(context.Background(), &geassv1alpha1.GeassCluster{
-		ObjectMeta: metav1.ObjectMeta{Name: "second", Namespace: platform.SystemNamespace},
-		Status:     geassv1alpha1.GeassClusterStatus{Conditions: []metav1.Condition{{Type: platform.ConditionReady, Status: metav1.ConditionTrue}}},
-	}))
-	clusterOf := func(session *dashboardSessionInfo) string {
-		rec := f.do(session, http.MethodPost, "/api/projects/create", nil)
-		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-		var body struct{ Project string }
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-		var project geassv1alpha1.GeassProject
-		require.NoError(t, f.base.Get(context.Background(), key(body.Project), &project))
-		return project.Spec.ClusterRef.Name
-	}
-
-	require.Equal(t, "default", clusterOf(sessionIn(orgA, "", dashboardRoleAdmin)), "an organization that is bound to none uses the platform's default")
-	require.Equal(t, http.StatusOK, f.do(platformSession, http.MethodPost, "/api/orgs/"+orgA+"/update", form("clusterRef", "second")).Code)
-	require.Equal(t, "second", clusterOf(sessionIn(orgA, "", dashboardRoleAdmin)), "and once it is bound, its projects go there")
-	require.Equal(t, "default", clusterOf(sessionIn(orgB, "", dashboardRoleAdmin)), "another organization is not moved by it")
-	require.Equal(t, http.StatusOK, f.do(platformSession, http.MethodPost, "/api/orgs/"+orgA+"/update", form("clusterRef", "")).Code)
-	require.Nil(t, f.org(t, orgA).Spec.ClusterRef, "an empty value unbinds it")
 }
 
 func TestAnOrganizationCannotNameAnotherOrganizationsProjectWhenChoosingWhoReachesItsOwn(t *testing.T) {

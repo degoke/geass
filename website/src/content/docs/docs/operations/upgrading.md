@@ -5,8 +5,6 @@ description: "Update Geass to a new release by running the installer again: what
 
 To update Geass, run the installer of the new release again on the control plane server. The control plane server is the first server, where you installed Geass. The installer keeps your projects, services, databases, settings, and users. Before it changes anything, it checks the cluster and takes a snapshot of the cluster's state. If the new release does not start, the installer puts the previous release back.
 
-If a platform runs Geass for you in [managed mode](/docs/operations/managed-mode/), the platform updates Geass. The **Version** section then says `Updating Geass is managed by <platform> and cannot be changed here.` Do not run the installer in that case.
-
 ## See which release you run
 
 1. Open **Usage** in the left rail.

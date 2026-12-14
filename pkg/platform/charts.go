@@ -60,13 +60,6 @@ const (
 	CNPGTargetNS     = "cnpg-system"
 	CNPGReleaseChart = "cloudnative-pg"
 
-	// MySQL databases made before Geass ran its own servers are still a Bitnami chart. The chart's image
-	// is gone from Docker Hub, so nothing new is made from it; it stays only so that a database that is
-	// already running on it is left alone until it is moved (see reconcileMySQL).
-	MySQLChartRepo    = "https://charts.bitnami.com/bitnami"
-	MySQLChartVersion = "12.3.3"
-	MySQLReleaseChart = "mysql"
-
 	// Logging: a Fluent Bit shipper on every node and a VictoriaLogs server that keeps what it ships.
 	LoggingTargetNS = "geass-logging"
 	// LogStoreChartName and LogShipperChartName are the HelmChart objects; the Helm releases are named the same.

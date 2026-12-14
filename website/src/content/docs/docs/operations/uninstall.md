@@ -138,7 +138,7 @@ The uninstall deletes every API token. But the tokens are also saved on other ma
 | --- | --- |
 | AWS S3 | Buckets whose deletion did not finish. The backup bucket, named `geass-backups-` and 12 hex characters by default. |
 | AWS IAM | Users whose names start with `geass-`. Delete their access keys and the users. |
-| Each cloud that made machines | Machines labeled `geass-managed=true` (on OVHcloud, named `geass-...`), firewalls named `geass-<cluster>`, and the credentials of the connection. A firewall rule that Geass added for the control plane has the description `geass` (AWS) or `geass-access` (Hetzner). |
+| Each cloud that made machines | Machines labeled `geass-managed=true`, firewalls named `geass-<cluster>`, and the credentials of the connection. A firewall rule that Geass added for the control plane has the description `geass` (AWS) or `geass-access` (Hetzner). |
 | Cloudflare | DNS records for the dashboard and your services, the tunnel `geass`, and the API token that you gave Geass. |
 | GitHub | The GitHub App and its installations. |
 | PlanetScale | Databases and passwords that Geass created, and the service token. |

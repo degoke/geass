@@ -15,7 +15,6 @@ import (
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	cnpgv1 "github.com/degoke/geass/pkg/cnpg/v1"
-	"github.com/degoke/geass/pkg/helmchart"
 	"github.com/degoke/geass/pkg/platform"
 )
 
@@ -184,8 +183,7 @@ func (r *GeassDatabaseReconciler) existingVolumeClass(ctx context.Context, db *g
 		}
 		return utilptr.Deref(pvc.Spec.StorageClassName, ""), true, nil
 	case geassv1alpha1.DatabaseEngineMySQL:
-		// The server's own claim says its class. A database still on the Bitnami chart has the same claim, made by
-		// the chart, so it is read the same way; a chart whose claim is not there yet is on the default class.
+		// The server's own claim says its class.
 		pvc := &corev1.PersistentVolumeClaim{}
 		err := r.Get(ctx, client.ObjectKey{Name: serverVolumeName + "-" + platform.MySQLServerName(db.Name) + "-0", Namespace: wsNS}, pvc)
 		if err == nil {
@@ -202,11 +200,7 @@ func (r *GeassDatabaseReconciler) existingVolumeClass(ctx context.Context, db *g
 		if !apierrors.IsNotFound(err) {
 			return "", false, err
 		}
-		_, err = helmchart.Get(ctx, r.Client, mysqlChartName(db.Name))
-		if apierrors.IsNotFound(err) {
-			return "", false, nil
-		}
-		return "", err == nil, err
+		return "", false, nil
 	default:
 		cluster := &cnpgv1.Cluster{}
 		err := r.Get(ctx, client.ObjectKey{Name: db.Name, Namespace: wsNS}, cluster)

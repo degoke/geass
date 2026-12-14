@@ -19,7 +19,6 @@ certification or an audit.
 | Surface | Protected by |
 | --- | --- |
 | Dashboard and REST API | Username and password (bcrypt), a signed session cookie, or an API token. Users are `admin` or `viewer`. Tokens can also be `observer` |
-| Settings a platform keeps for itself | Off by default. [Managed mode](/docs/operations/managed-mode/), which the platform sets in `spec.managed`. The API refuses writes from every caller to sign-in, the domain and DNS of the dashboard, and the cluster-state backup. The dashboard shows these settings as read-only. A guard rail for the dashboard and its API, not a boundary against anyone who can write the objects of the cluster |
 | A deploy hook URL | A 160-bit secret in the path. The URL deploys one service and does nothing else. Geass refuses it as an API credential |
 | Writes from a browser | Same-origin check on every mutation. The `Origin` or `Referer` of the request must match the dashboard host |
 | Writes from scripts | API tokens sent in a header, stored only as hashes |
@@ -27,8 +26,6 @@ certification or an audit.
 | Project to project traffic | A network policy for each project environment (on by default) |
 | Where the data of a project runs | Compliance tags: node selectors on everything that the project runs, and an admission policy as a backstop |
 | Cloud metadata service | A network policy that blocks `169.254.0.0/16` from every project namespace |
-| Mail and other ports to the outside, for organizations | Off by default. The outbound limits of the platform, written into the same policy and into the policy of the build namespace of an organization. Mail ports closed, and optionally more ports, or all ports except a list. A port heuristic against mining pools, not detection. See [Outbound limits](/docs/guides/outbound-limits/) |
-| How much mail an organization sends | Off by default. The mail relay: STARTTLS required before sign-in, and a login for each organization (random, compared as a digest in constant time, rotatable). For each organization, the relay counts rates, recipients, size, connections, and sender domains, in the memory of the relay. No content scanning, DKIM, or bounce handling. See [Mail relay](/docs/guides/mail-relay/) |
 | The machines of the cluster | A network policy that blocks every node address, with the Kubernetes API left open on the control plane. On for projects created in the dashboard or the API. Optional for older projects |
 | One project that uses all the room | Optional for each project: a quota on the CPU, memory, disk, and pods of the project, of each environment, or both |
 | Metrics and log stores | Network policies that admit only platform namespaces |
@@ -84,8 +81,6 @@ an admin, or sets the password of the user that you name and makes that user an 
 - Geass stores only a SHA-256 hash of the token, in the key `setup` of the Secret `geass-dashboard-auth`.
 - The token is after the `#`. Browsers do not send that part to a server, so proxies and access logs do not see it.
 - A wrong token counts as a failed sign-in for the client address. The address lockout below applies.
-- In [managed mode](/docs/operations/managed-mode/), Geass refuses `POST /api/setup`, as it refuses other sign-in
-  changes.
 
 See [Get a new setup link](/docs/guides/users-and-tokens/#get-a-new-setup-link).
 
@@ -168,10 +163,7 @@ These measures protect it:
   Without a required claim, everyone whom the provider signs in with a mapped role gets in. If anyone can sign up at the
   provider, restrict this setting. Geass fixes the role in the signed session cookie at sign-in. Thus, a change at the
   provider applies when the session ends (an hour by default, 5 to 720 minutes).
-- **Only a signed-in admin can change it, never a token, and nobody when a platform manages it.** These rules apply:
-  - With [managed mode](/docs/operations/managed-mode/) on, Geass refuses the settings, the test, and the switch (and the
-    own provider of an organization) for everyone, administrators included. This rule applies whatever the rest of this
-    list says.
+- **Only a signed-in admin can change it, never a token.** These rules apply:
   - Geass refuses the settings, the test, and the switch for every API token, observers included.
   - To turn it on, someone who maps to admin must make a test sign-in of exactly the saved settings, in the last half hour.
     Also, an admin who has a password must exist.
@@ -536,8 +528,7 @@ For a machine that Geass creates at a cloud, Geass also makes a firewall at the 
 - In a multi-site cluster, the UDP port of the overlay, from anywhere. Every packet is authenticated.
 
 When Geass knows no control plane address, the firewall lets in SSH from anywhere. This is safe only because the machine
-accepts nothing but the key of the cluster. At Oracle Cloud and OVHcloud, Geass makes no firewall, so those machines are
-as open as the network of the project leaves them. See
+accepts nothing but the key of the cluster. See
 [Cloud connections for machines](/docs/guides/connectors/clouds/#what-geass-makes-at-the-cloud).
 
 The new machines must be able to reach 6443/tcp of the control plane. With
@@ -597,18 +588,7 @@ Everything secret is a Kubernetes Secret:
   schedule sends the token in the `x-geass-trigger-token` header. The function compares the token in constant time to tell
   a scheduled call from a visitor. Anyone who can read that Secret can forge a scheduled call. The token travels inside the
   cluster as plain HTTP, like all traffic between services.
-- **The mail relay.** While [the relay](/docs/guides/mail-relay/) runs, Geass keeps the secrets of the relay like this:
-  - The login of each organization is in `geass-mail-credentials-<organization>` in `geass-system`. A copy is in
-    `geass-mail` in each environment of the projects of that organization, where its own services can read it.
-  - The relay gets only the SHA-256 digests of the passwords, in the Secret `geass-mail-relay`. The passwords are 32 random
-    bytes, so a fast digest is sufficient. The same Secret holds the token that Geass uses to read the metrics and usage of
-    the relay.
-  - Geass never mounts the authority key of the relay certificate, `geass-mail-relay-ca`, in the relay.
-  - The login for the upstream stays in the Secret that you name, which the relay mounts.
-
-  Geass never logs any of these secrets.
-- **In transit.** Inside the cluster, traffic to the dashboard is plain HTTP. Publish the dashboard over HTTPS. The mail
-  relay requires TLS before an organization signs in, with a certificate that clients check against `SMTP_CA_CERT`.
+- **In transit.** Inside the cluster, traffic to the dashboard is plain HTTP. Publish the dashboard over HTTPS.
 
 :::caution
 Do not turn off isolation for a project that has databases. The password of an in-cluster database that Geass creates is random, and the MySQL root password is the same
@@ -700,14 +680,6 @@ automatically:
   [Network isolation](/docs/guides/network-isolation/#keep-services-away-from-the-clusters-machines).
 - **Project limits.** A project can cap what it asks for as a whole, and what each of its environments asks for. The
   limits are off by default. See [Project limits](/docs/guides/project-limits/).
-- **Outbound limits.** On a cluster that organizations share, the platform can close mail and other ports to addresses
-  outside the cluster for the pods of every organization (`spec.tenancy.egress`). Geass writes these limits into the same
-  policy, because a separate policy could not close what this policy opens. The limits are off by default. They do not
-  detect mining, and they do not limit how much mail is sent. See [Outbound limits](/docs/guides/outbound-limits/).
-- **The mail relay.** When the relay runs, it has its own policy, `geass-mail-relay`. Every pod can reach its submission
-  port, which asks for the login of an organization. Only `geass-system` and `monitoring` can reach its admin port. The
-  relay reaches only the DNS of the cluster and the port of the upstream. Organizations reach the relay whatever their
-  outbound limits say. See [Mail relay](/docs/guides/mail-relay/#networking).
 - **A check that policies are enforced.** All of this depends on a network plugin that acts on policies. Geass tests the
   plugin, and the **Usage** page says **Not enforced** when the plugin does not act on them. See
   [Network isolation](/docs/guides/network-isolation/#check-that-the-cluster-enforces-policies).
@@ -941,27 +913,6 @@ kubectl -n geass-system logs deployment/geass-controller-manager -c manager
     - Keep the `platformClaim` to the few people who run the installation.
     - Keep an admin who signs in with a password.
     - Make `sessionMinutes` shorter if people are often removed from organizations.
-    - Close mail to the outside for the organizations with [outbound limits](/docs/guides/outbound-limits/), and send their
-      mail through a relay that you run.
-18. If strangers run code on the cluster, do these things:
-    - Turn on [abuse detection](/docs/guides/abuse-detection/) with `action: None`.
-    - Review what it finds (`GET /api/v1/abuse/suspects`).
-    - Exempt the projects that do legitimate heavy work.
-    - Only then, consider `Suspend`.
-
-    Abuse detection is a signal, not proof. It misses a miner that stays below its threshold, pauses, or uses a GPU. A
-    runtime monitor such as Falco can report to it. But Falco cannot see into gVisor-sandboxed pods, so it cannot report
-    from inside them. Also close the ports of the mining pools (`miningPools: Blocked`), and know that this is a heuristic.
-    Close mail to the outside for these organizations with [outbound limits](/docs/guides/outbound-limits/). Send their
-    mail through the [mail relay](/docs/guides/mail-relay/), with these settings:
-    - A required sender domain.
-    - The domains of each organization verified at the upstream.
-    - A sending quota at the upstream too, because the counts of the relay start again when the relay restarts.
-19. If a platform runs your Geass for you, or you run Geass for others, turn on
-    [managed mode](/docs/operations/managed-mode/) (`spec.managed.enabled`). Then nobody signed in to the dashboard can
-    change sign-in, the domain of the dashboard, or the cluster-state backup. Managed mode is only a guard rail. Protect
-    `GeassPlatformConfig`, `GeassCluster`, and the Deployment of the operator with Kubernetes RBAC. Keep the installer off a
-    control plane that the platform hosts.
 
 ## What stays your responsibility
 
@@ -994,9 +945,6 @@ Geass does not do these things for you:
   - An admin can set up [alerts](/docs/guides/alerts/) to Slack or email, which Alertmanager sends. These alerts cover
     failed builds and deploys, services that are down, failing backups, and crashing pods. They also cover filling storage,
     nodes that are not ready, and the alerts of the operator itself.
-  - The [abuse detection](/docs/guides/abuse-detection/) of Geass watches the CPU use of the services of organizations for
-    patterns that look like mining. It also takes reports from a runtime monitor that you run. It does not look inside
-    containers, and what it finds is a signal for you to review.
 
   Geass does not watch the traffic to your services, or what they log or return.
 

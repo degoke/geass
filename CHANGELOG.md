@@ -24,8 +24,7 @@ The first public release, open source under the Apache License 2.0.
   admin**, where you choose the username and a password of 12 characters or more. Then Geass signs you in. The link
   works one time, for 24 hours. The Secret `geass-dashboard-auth` holds only a SHA-256 hash of the token, under the key
   `setup`. The token is after the `#`, so browsers do not send it to a server. A wrong token counts toward the sign-in
-  lockout of the address. An update of a cluster whose dashboard has no users also prints a link. Managed mode refuses
-  `POST /api/setup`. See [Sign in to the dashboard](website/src/content/docs/docs/getting-started/sign-in.md).
+  lockout of the address. An update of a cluster whose dashboard has no users also prints a link. See [Sign in to the dashboard](website/src/content/docs/docs/getting-started/sign-in.md).
 - **The dashboard over HTTPS at the public IP address.** A new cluster sets `spec.dashboard.publicIP: true`. The
   operator then serves the dashboard at the public IPv4 address of the server, with a Let's Encrypt certificate for
   that address. The certificate uses the Let's Encrypt `shortlived` profile, and cert-manager renews it. You need no
@@ -57,7 +56,7 @@ The first public release, open source under the Apache License 2.0.
   admin a viewer. **Sign out everyone** (`geass users sign-out-all`) ends every session and keeps the API tokens. The
   Secret `geass-dashboard-auth` keeps its shape. A cluster that is already installed needs no change. You can still edit
   the Secret by hand. Only the platform's administrators can use these routes. A token manages viewers only: it cannot
-  make an admin or set an admin's password. Managed mode refuses the routes with the sign-in settings. The dashboard's own
+  make an admin or set an admin's password. The dashboard's own
   tests cover the handler chain. A real browser on the real operator against K3s (server only, 2026-10-30) did these
   actions: add, change a role, reset, remove, and sign out everyone. See
   [Users and API tokens](website/src/content/docs/docs/guides/users-and-tokens.md).
@@ -72,7 +71,7 @@ The first public release, open source under the Apache License 2.0.
   and carries out a retry when the cluster has the annotation `geass.dev/retry-addon`. Existing clusters change when the
   operator is updated: they get `status.addons` and nothing else. The guides on sleep when idle, storage, and observability
   now use the page, and keep their `kubectl` steps under their *Under the hood* sections. Metrics and logs stores outside the
-  cluster and the usage meter are not on the page yet.
+  cluster are not on the page yet.
 - **Server management without `kubectl`.** The **Nodes** table on the **Usage** page, `/api/v1`, and the command line now
   do what needed `kubectl` before. The changes are additive.
   - A server that has not joined, or failed to join, has a row with its phase and its error. The phase is `Waiting`,
@@ -89,20 +88,6 @@ The first public release, open source under the Apache License 2.0.
     **Cordoned** where it said **Unschedulable**. The row actions are in a menu.
   - **HA readiness** shows a table with every condition and whether it passed.
   - Geass does not remove a control plane server here. Geass has no SSH access to it, so it cannot stop K3s on the machine.
-- **Managed mode, for a platform that runs Geass for other people.** `spec.managed.enabled` on the platform configuration
-  (`spec.managed.provider` names the platform in the messages) makes the dashboard's API refuse every write to sign-in
-  (`/api/settings/auth/*`, and an organization's own provider), to the dashboard's domain and DNS (`/api/settings/domain/*` and the
-  Cloudflare connection) and to the bucket for the copies of the cluster's state (`/api/settings/etcd-snapshots/*`), whoever asks,
-  with `403`, `code` `managed`, and a message that says who manages it. It does so on the dashboard's routes and on the same
-  operations under `/api/v1`, and nothing is written. The dashboard is told in its bootstrap (`platform.managed`, for the platform's
-  administrators) and shows those pages as they are, read-only, with a notice, no installer command, no banner that asks for a
-  domain, and a Version section that says who updates Geass and K3s. The dashboard has no route that updates Geass or sets the K3s
-  version, so for those two it only says who does. Reads, and everything else (organizations, pools, servers, tokens, registry,
-  alerts, GitHub), are untouched, and so are the controllers. It is off unless set, and with it off the answers and the bootstrap are
-  the same, byte for byte, as without the field (tested). It is a guard rail and not a boundary: whoever can write the platform
-  configuration or the cluster's objects, or runs the installer, can still change these. Tested with a fake client through the
-  dashboard's whole handler chain, and the dashboard's own tests in jsdom (17 new); **run on a real K3s on EC2 (2026-10-28): all 32 writes to those areas refused, nothing written, writes work again
-  with it off**; not tested in a browser, with a real sign-in session or identity provider, or with rungeass's own operator. See [Managed mode](website/src/content/docs/docs/operations/managed-mode.md).
 - **Mesh networking: nodes at several sites, some behind a NAT.** `spec.network.mesh` on the cluster says what joins them:
   `provider: WireGuard` (the default, K3s's own `wireguard-native` backend, which is what `multiSite` always meant) or
   `provider: Tailscale` (a Tailscale or Headscale network through K3s's `vpn-auth`, with `tailscale.authKeySecretRef` and an
@@ -179,14 +164,6 @@ The first public release, open source under the Apache License 2.0.
   `code-highlight` accept `^8.3.0 || ^9.0.0`, so an application on Mantine 9 can install it without an unmet-peer warning.
   The library's own tests (38) pass and its library build works with Mantine 9.7.3, and rungeass renders it under 9.7.3
   in a browser. The package itself is still developed against 8.
-- **Usage by organization, for billing.** With `spec.usage.enabled`, the operator that holds the lease meters, every minute,
-  what the projects of each organization reserve: CPU and memory requests while a pod is on a node, and the size of bound
-  volumes, by organization and workspace through each project's `spec.org` and `spec.workspace`, with the projects of no
-  organization and the platform's own kept apart. Hours are kept 62 days in ConfigMaps `geass-usage-<YYYYMMDDHH>` in
-  `geass-system`, which the operator's cache leaves out, and a restart neither repeats nor loses a minute (time the meter
-  did not see shows as fewer metered seconds). `GET /api/v1/usage/hours?from=&to=&org=` serves them, with each hour closed
-  or open and a `next` to read on from, to the platform's administrators only. Traffic is not metered: `egressBytes` is
-  always `null`. Off by default; a dashboard-only process never meters.
 - **Metrics and logs in stores outside the cluster.** `spec.observability.external` on the platform configuration names a
   metrics store (Prometheus remote write, and a Prometheus-compatible query API, with a tenant header, `X-Scope-OrgID`
   unless another is named) and a log store (VictoriaLogs, with the `AccountID` and `ProjectID` tenant), each with a
@@ -200,16 +177,6 @@ The first public release, open source under the Apache License 2.0.
   Prometheus began to write about 100 seconds after the setting changed, and three changes in about ten seconds once
   left K3s's helm controller's install Job of the monitoring chart suspended and the cluster `AddonsPending` until the
   Job was deleted: the docs say to change the setting one step at a time.
-- **GitHub through a provider's App.** A provider that runs Geass for many clusters, such as rungeass, can run one GitHub App
-  for all of them: a `GeassGitHubConnection` with `spec.external`, made through `PUT /api/v1/github/connections/{name}` by the
-  platform's administrators. The cluster then holds no App private key and registers no App. The provider records which
-  installations are the cluster's and which organization's projects may use each (`.../installations/{id}`), gives Geass each
-  installation's token and its expiry (`.../installations/{id}/token`, stored in a Secret, never shown or logged), and forwards
-  GitHub's events to `/webhooks/github/forwarded/{name}`, signed `X-Geass-Signature: t=...,v1=...` (HMAC-SHA256 of
-  `<t>.<event>.<body>`, five minutes either way, a copy refused), which Geass handles as it handles GitHub's own. The connection
-  shows each token's state and expiry (`status.installations`, condition `TokensReady`); a build waits, and says why, while a
-  token is missing or expired, instead of failing. Settings → Connectors → GitHub shows the provider's installations and their
-  tokens in place of the App setup. Clusters with their own App are unchanged.
 - **A sandboxed runtime for organizations' code.** With `spec.tenancy.sandbox.runtimeClassName` (such as `gvisor` or a
   Kata class), the pods Geass makes for a project that belongs to an organization run under that RuntimeClass: its
   services' copies (pull request environments included), its functions' schedules and its builds. The projects of no
@@ -241,51 +208,6 @@ The first public release, open source under the Apache License 2.0.
   was killed during its first start under gVisor and left with no password for `root@localhost` and no `app` login, while
   saying `Ready`; one of 1 GiB started cleanly, and the docs say so. MOCO, and PostgreSQL or MariaDB in the sandbox, did not
   run. Nothing changes without the setting.
-- **Noisy-neighbour limits for shared clusters.** `spec.tenantLimits.defaults` on the platform configuration, and `spec.limits`
-  on an organization in their place, hold each namespace an organization's pods run in (every environment of its projects,
-  and its build namespace): a ResourceQuota `geass-tenant-quota` on its pods and ephemeral storage; a LimitRange that gives a
-  container that asks for nothing a default request and limit of CPU, memory and ephemeral storage (so that no pod is free to
-  the scheduler or the usage meter) and refuses one above the most; and each pod's bandwidth, which a mutating admission
-  policy `geass-pod-bandwidth` puts on every pod as the CNI bandwidth plugin's annotations (Kubernetes 1.36, and only where
-  the network plugin runs that plugin). An organization's builds are given the most a container may have. A project says on
-  its `TenantLimitsApplied` condition whether they are applied, and a service whose pods they refuse says why. Pods per node
-  and disk I/O are not limited: Kubernetes has no means to. Off by default, and nothing has changed for a platform that
-  does not set them. Tested against fake clients and the API server's own admission policy code, and once on a real K3s,
-  whose API server admitted pods through the limits and whose flannel shaped a pod's traffic (after a large default burst).
-- **Outbound limits for shared clusters.** `spec.tenancy.egress` on the platform configuration, and `spec.egress` on an
-  organization in its place field by field, close ports to addresses outside the cluster for the pods of organizations'
-  projects, in every environment and in their build namespace: the mail ports (TCP 25, 465, 587, 2465, 2525 and 2587) by
-  default, `blockedPorts` besides, or all but `allowedPorts`, with `allow` opening ports to ranges of addresses such as a mail
-  relay. They are written into the policies that already decide where those pods go (`geass-block-cloud-metadata` and
-  `geass-build-isolation`), as port ranges, because a policy of their own could not close what those open; the metadata, node
-  and private-range blocks and the cluster's DNS are untouched, and the cluster's API port stays open from environments. A
-  project says on its `EgressLimitsApplied` condition whether they are applied and whether the cluster enforces network
-  policies. Closing mining pools' ports is offered as a heuristic, and nothing detects mining or counts mail. Off by default,
-  and every policy is as it was for a platform that does not set them. Tested against fake clients and envtest, and once on a
-  real K3s with real traffic: mail and a port range closed, the ports beside them open, a relay allowed; and, on K3s v1.36.4+k3s1,
-  the mail ports of a public host refused for an organization's pod and reached from a pod of no organization and with `mail: Open`.
-- **A mail relay for organizations.** With `spec.tenancy.mail.relay`, Geass runs an SMTP submission server, `geass-mail-relay` in
-  `geass-system`, from the operator's own image (`manager mailrelay`), which organizations' services reach inside the cluster
-  whatever their outbound limits say, and which sends through one mail service the platform chooses (SES, Postmark, a company's
-  relay: `upstream` with `host`, `port`, `tls` and `credentialRef`). A client must start TLS before it signs in, and checks the
-  relay's certificate against an authority Geass keeps; each organization signs in with a login of its own
-  (`geass-mail-credentials-<organization>`, 32 random bytes, compared as a digest in constant time, rotated with the annotation
-  `geass.dev/rotate-mail-credentials` with the old password taken for a day, revoked by deleting it), which each environment of
-  its projects has as the Secret `geass-mail` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SECURITY`,
-  `SMTP_CA_CERT`) for a service to reference; nothing is put into pods by itself. Each organization is held to messages per minute,
-  hour and day (`450 4.7.1`), recipients per message (`452 4.5.3`), message size (`552 5.3.4`) and connections (`454 4.7.0`), with
-  defaults, the platform's `limits` and an organization's `spec.mail.limits` field by field, and to its sender domains in the
-  envelope and the `From` and `Sender` headers (`allowedSenderDomains`, `requireSenderDomain`, an organization's own list in place
-  of the platform's), and nobody sends to `deniedRecipientDomains` (`550 5.7.1`). A message is answered only once the upstream took
-  it, so there is no queue; an upstream that is down, defers or refuses the relay's login is a temporary failure. The counts are
-  kept in the memory of the relay's one replica: a restart starts them over, which the docs say plainly. Metrics by organization
-  (`geass_mail_relay_*`, scraped with the admin token when monitoring is on), structured logs without a secret, and
-  `GET /api/v1/mail/usage` for the platform's administrators; the condition `MailRelayReady` on the platform configuration. No
-  content scanning, DKIM, SPF, DMARC or bounce handling. Off by default: nothing is made or changed until it is set, and turning it
-  off removes everything it made. Tested in-process with go-smtp's client against the relay and a fake upstream (under `-race`),
-  against fake clients and envtest, and run on a real K3s against an SMTP sink with Python's `smtplib`; not against a real mail
-  service. Adds `github.com/emersion/go-smtp` and
-  `github.com/emersion/go-sasl` (both MIT).
 - **Registry isolation for organizations.** With `spec.tenancy.registry` (`policy: requireOwnRegistry`, the default), a
   build of a project that belongs to an organization is never given the platform's registry login, nor another
   organization's: one that would be fails before its Job is made, and one running with it when the setting is turned on
@@ -301,27 +223,6 @@ The first public release, open source under the Apache License 2.0.
   is shared; the docs give the steps. Run on a real K3s against two `registry:2` instances with real Kaniko builds, not
   Harbor or zot; Kaniko needs a registry it can push to over HTTPS or by a name it takes as local, which the docs say. Off by default: without it the build Jobs, copies
   and pull secrets are unchanged. The operator now records events.
-- **Abuse detection for shared clusters.** With `spec.tenancy.abuse`, Geass looks for the services of organizations' projects
-  that may be abusing the machines, such as by mining, and says so; what it finds is a signal, not proof, and every answer says
-  so. The sustained-CPU signal samples each service once a minute from the metrics server (`metrics.k8s.io`, which K3s runs):
-  what all its copies use over what they are allowed (each container's limit, or its request), and suspects one that stays at
-  90% or more for 30 minutes without a break (`cpu.thresholdPercent`, `cpu.windowMinutes`), only while it is settled, so that
-  a rollout, a restart, a change in the number of copies and scale to zero never add up to a suspicion. Optionally it counts
-  only while the ingress passes the service few requests (`cpu.quietTraffic`, from Prometheus with the monitoring add-on),
-  with a stricter threshold and window when they cannot be read. The runs are kept in the ConfigMap `geass-abuse-signal`, so a
-  restart carries on. A suspect gets the condition `AbuseSuspected` (and its project an aggregate), a `Warning` event once, and
-  the alert **Abuse suspected** (`abuse.suspected`), which only the platform's channels hear. `action: Suspend` scales a
-  suspect to zero, reversibly, deleting nothing (the default, `None`, changes nothing). `GET /api/v1/abuse/suspects` lists the
-  suspects with their evidence, and `POST .../suspects/{name}/clear` and `/release` review them; `POST /api/v1/abuse/reports`
-  takes a report from an outside detector (falcosidekick's webhook body as it is), which Geass does not install, and which
-  cannot see inside gVisor-sandboxed pods. All of it is the platform's administrators' alone. An organization can be exempted
-  whole or by project (`spec.abuse` on it), for legitimate heavy work, and given its own action. The outbound limits gain
-  `miningPools: Blocked`, which closes a curated list of mining pools' default ports, a heuristic that a miner on port 443
-  walks past. It misses a miner that stays below the threshold, pauses, restarts itself or uses a GPU. Off by default, and
-  nothing is sampled or written for a platform that does not set it. Tested against fake clients, a fake clock and envtest, and
-  run on a real K3s (v1.36.4+k3s1) with busy loops, the metrics server K3s ships, a falcosidekick-shaped report and gVisor; not
-  against a real Falco or a real miner. The action is decided when a suspicion is raised, so switching `action` to `Suspend`
-  does not suspend a service that is a suspect already. The operator now reads `metrics.k8s.io`.
 - **The provider's access token as a bearer credential.** With `spec.auth.oidc.accessTokens.enabled`, an application that is
   signed in at the identity provider can call the API, the event and log streams and a terminal's WebSocket with the access
   token the provider issued to the person (a JWT, RFC 9068, for the cluster's audience), as `Authorization: Bearer` or the
@@ -374,8 +275,7 @@ The first public release, open source under the Apache License 2.0.
   new copy when the primary changes, and takes a final copy when the database is deleted. The operator cannot replace a primary
   whose whole machine goes silent, so Geass does it: when that machine has not been ready for a minute it promotes the
   replica that has the most. A MariaDB database is one instance or high availability for its life. A Redis database that asks for high
-  availability, or for more than one instance, is refused with the reason. A MySQL volume can be made bigger. A cluster made from a development build keeps a MySQL database on the Bitnami chart as it
-  is, and moves a Redis database to the new server (Redis keeps no data on disk, so that costs a restart). A MySQL or
+  availability, or for more than one instance, is refused with the reason. A MySQL volume can be made bigger. A MySQL or
   Redis database whose server cannot pull its image says so, "Could not pull the database image redis:7.4.11-alpine
   (ImagePullBackOff)", instead of "Service is starting" for ever, and is marked failed after 10 minutes of it, which
   gives the kubelet's retries longer than other failures get.
@@ -483,9 +383,8 @@ The first public release, open source under the Apache License 2.0.
 - **Release files** carry a `SHA256SUMS` file that the install scripts check what they download against, and build
   provenance that can be verified with `gh attestation verify`.
 
-- **Machines at a cloud (experimental).** Geass creates and deletes servers at Amazon EC2, Microsoft Azure,
-  DigitalOcean, Google Cloud, Hetzner Cloud, Linode, Oracle Cloud, OVHcloud Public Cloud, Scaleway, UpCloud and Vultr,
-  and, through a webhook that follows a small HTTP contract, at any other provider: 12 drivers. A
+- **Machines at a cloud (experimental).** Geass creates and deletes servers at Amazon EC2, DigitalOcean and Hetzner
+  Cloud, and, through a webhook that follows a small HTTP contract, at any other provider: 4 drivers. A
   `GeassCloudConnection` with the purpose `Compute` holds the credentials. It belongs to the cluster, never to a
   project, and only an admin can use it. The credentials go into a Secret and are never shown again. The cloud is asked
   whether it accepts them when they are saved and every 15 minutes, and `status` carries the account, the answer,
@@ -493,7 +392,7 @@ The first public release, open source under the Apache License 2.0.
   another, with its own key (the IAM policy is in the docs). **Amazon EC2 has run against a live account**
   (`eu-north-1`): a real control plane, a pool that scaled up and down, a replaced machine, a quota refusal, a paused and
   resumed pool, control plane firewall sync, a single server, and the dashboard. Spot machines were not tested: the
-  account's organization denied the launch. The other eleven drivers were written from the provider's documentation and
+  account's organization denied the launch. The other three drivers were written from the provider's documentation and
   tested against an in-memory simulation of its API only.
 - **Amazon EC2 with temporary credentials.** An AWS connection for machines can hold what `sts:AssumeRole` returns, not
   only an IAM user's key. The optional secret `sessionToken` is sent with every EC2 and STS request and signed with it.
@@ -536,8 +435,7 @@ The first public release, open source under the Apache License 2.0.
 - **The dashboard as a library.** `dashboard-ui` also builds as the package `@geass/dashboard-ui`, whose `GeassDashboard`
   component another React app (Mantine, TanStack Router and Query) can mount under a path of its own. The host says where
   the Geass API is (`apiBaseUrl`) and how a request signs in (`getToken`, an API token sent as `Authorization: Bearer`,
-  also on the stream of changes, the log stream and the terminal), instead of the dashboard's cookie, and can leave out
-  the pages a self-hosted cluster is set up through (`hide`). The dashboard the operator embeds is built as before. See
+  also on the stream of changes, the log stream and the terminal), instead of the dashboard's cookie. The dashboard the operator embeds is built as before. See
   [docs/development.md](docs/development.md#the-dashboard-as-a-library).
 - **Terminal with an API token from a browser.** A browser cannot set `Authorization` on a WebSocket, so the terminal's
   WebSocket also takes the token as the subprotocol `geass.bearer.<token>`, next to `geass.v1`. It is checked as the
@@ -555,8 +453,8 @@ The first public release, open source under the Apache License 2.0.
 - The first pool whose nodes hold no data (`storage: None`, the default), or the first single server added with
   `storage: None`, makes every service roll once, so that its pods tolerate the taint `geass.dev/ephemeral`. It happens
   again when the last one is deleted. A cluster that has neither sees no change.
-- `GeassCloudConnection.spec.provider` accepts `GCP`, `DigitalOcean`, `Hetzner`, `OVHcloud`, `Vultr`, `Linode`,
-  `Scaleway`, `Azure`, `OCI`, `UpCloud` and `Webhook` besides `AWS` and `PlanetScale`, and the resource gains
+- `GeassCloudConnection.spec.provider` accepts `DigitalOcean`, `Hetzner` and `Webhook` besides `AWS` and
+  `PlanetScale`, and the resource gains
   `spec.purposes` and `status.account`, `message`, `verifiedAt`, `expiresAt` and `warnings`. Connections without
   `purposes` keep their old meaning. `GeassCluster` gains `spec.network.controlPlaneFirewall`, `GeassNode` gains
   `spec.pool`, `spec.storage` and `spec.cloud`, and there is a new `GeassNodePool` resource.
@@ -655,7 +553,7 @@ The first public release, open source under the Apache License 2.0.
   failed; a second service, a service already deployed and a draft with no secret all worked). The same clearing ran for a Git
   service waiting for its build and when a deployed service was moved to another environment. The values are now removed only when
   the service is deleted. A service that already lost its secret is not repaired by the upgrade: set the secret again, then deploy
-  or retry the provisioning. The bug is older than the managed-mode, mesh and project-move changes of this release. Found on two
+  or retry the provisioning. The bug is older than the mesh and project-move changes of this release. Found on two
   real K3s clusters (2026-10-28). **Tested** with five new unit tests on a fake client: a draft, a Git draft and a service moved
   to another environment keep the Secret, and a draft's secret reaches the service's namespace when it is deployed (these four
   fail on the code before this change); deleting a service still removes the Secret `spec.secretRef` names (passes before and

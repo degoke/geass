@@ -100,7 +100,7 @@ geass projects network set morning-beach --allow-from quiet-river
 geass projects network set morning-beach --isolation none         # open it to all projects
 ```
 
-An AI agent can read this setting with the `project_network` tool. It cannot change it, because a person must decide to open a project. A script calls `POST /api/projects/<project>/network` with `isolation`, `allowFromProjects`, and `blockNodeAddresses`. A request without `blockNodeAddresses` keeps its value. See the [REST API](/docs/reference/rest-api/).
+An AI agent can read this setting with the `project_network` tool. It cannot change it, because a person must decide to open a project. A script calls `POST /api/v1/projects/<project>/network` with `isolation`, `allowFromProjects`, and `blockNodeAddresses`. A request without `blockNodeAddresses` keeps its value. See the [REST API](/docs/reference/rest-api/).
 
 ## What holds whatever you choose
 
@@ -136,7 +136,7 @@ When the network does not enforce the rules, Geass also sends a **Cluster proble
 
 ## What isolation does not cover
 
-- **Outbound traffic.** Services can reach the internet and other private networks. Geass blocks only the cloud credentials address, and the servers when you turn on that switch. On a cluster that organizations share, the platform can close more ports. See [Outbound limits](/docs/guides/outbound-limits/).
+- **Outbound traffic.** Services can reach the internet and other private networks. Geass blocks only the cloud credentials address, and the servers when you turn on that switch.
 - **Shared database servers.** Every project can connect to them. Each project gets its own database and login, and a login can reach only its own database. See [Shared database servers](/docs/guides/shared-database-servers/).
 - **The object storage server.** Every project can connect to it. The login of each project can reach only its own bucket. See [Object storage](/docs/guides/object-storage/).
 - **Geass and its add-ons.** They can reach every project.
@@ -216,7 +216,6 @@ The settings are in `spec.network` of the project: `isolation` (`Project` or `No
 ## Related
 
 - [Projects and environments](/docs/guides/projects-and-environments/)
-- [Outbound limits](/docs/guides/outbound-limits/)
 - [Logs, metrics and terminal](/docs/guides/observability/)
 - [Shared database servers](/docs/guides/shared-database-servers/)
 - [Sleep when idle](/docs/guides/scale-to-zero/)

@@ -237,6 +237,10 @@ Each line looks like `2026-10-12T09:15:02Z [install k3s (server)] [stdout] ...`.
 
 ## Install for a multi-site cluster
 
+:::caution
+Experimental. This feature has not yet run across two cloud providers.
+:::
+
 By default, the nodes of a cluster share a private network, and the VXLAN overlay of K3s carries the traffic. If your nodes are at different providers and reach each other over the internet, give the installer the public address of this server:
 
 ```bash

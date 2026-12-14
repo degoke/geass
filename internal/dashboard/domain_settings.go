@@ -94,7 +94,7 @@ func (s *Server) handlePlatformDomainVerify(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	result := s.verifyDashboardDomain(r.Context())
-	if isHXRequest(r) || isJSONRequest(r) {
+	if isJSONRequest(r) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": result.State == "success", "state": result.State, "message": result.Message})
 		return
 	}

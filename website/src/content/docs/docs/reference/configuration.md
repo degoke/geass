@@ -309,14 +309,9 @@ There is one, named `platform`, in `geass-system`. For the schema, see [GeassPla
 | `githubAppRef` | The Secret that holds the GitHub App | **Settings** → **Connectors** → GitHub |
 | `prometheusURL` | Where to query metrics | `kubectl` only |
 | `observability.external` | Metrics and log stores outside the cluster. Prometheus remote-writes to one, and Fluent Bit sends to the other, each with a tenant and credentials from a Secret. The dashboard reads metrics and log history from them. See [Send metrics and logs outside the cluster](/docs/guides/observability/#send-metrics-and-logs-outside-the-cluster) | `kubectl` only |
-| `defaultClusterRef` | The cluster that new projects use when there are several | `kubectl` only |
-| `registry.repository`, `registry.credentialRef` | The image destination and login for repository builds when a service sets none. The nodes also pull the built image with this login | The REST API (`/api/settings/registry/save`) or `kubectl`. The dashboard has no form for it yet |
-| `usage.enabled` | Meter what each organization reserves, hour by hour, for billing. See [Usage by organization](/docs/guides/usage-and-capacity/#usage-by-organization-for-billing) | `kubectl` only |
+| `registry.repository`, `registry.credentialRef` | The image destination and login for repository builds when a service sets none. The nodes also pull the built image with this login | `kubectl` only |
 | `tenancy.sandbox.runtimeClassName`, `.skipOnReservedNodes`, `.databaseRestarts` | Run the services, schedules, builds, and database servers of organizations under a sandboxed runtime (gVisor, Kata). Also say when a running database is restarted into that runtime. See [Sandboxed runtime for organizations](/docs/operations/sandboxed-runtime/) | `kubectl` only |
-| `tenancy.egress.mail`, `.allowedPorts`, `.blockedPorts`, `.allow` | Close mail and other ports to addresses outside the cluster for the pods of organizations. See [Outbound limits](/docs/guides/outbound-limits/) | `kubectl` only |
-| `tenancy.mail.relay` (`enabled`, `upstream`, `limits`, `allowedSenderDomains`, `requireSenderDomain`, `deniedRecipientDomains`) | Run a mail relay that gives each organization a login and limits, and sends through your mail service. See [Mail relay](/docs/guides/mail-relay/) | `kubectl` only |
 | `tenancy.registry.policy` | Never give the builds of organizations the registry login of the platform, and keep the images of each organization apart. See [Registry isolation for organizations](/docs/operations/registry-isolation/) | `kubectl` only |
-| `defaultDomain`, `traefikAccessLogs` | Present in the schema. No code reads them | Not used |
 
 :::caution
 Set `build.registry.repository` on each service, with a tag, instead of the platform default. For repository builds, Geass passes the
@@ -408,15 +403,14 @@ For a service, database, or bucket, Geass applies some edits immediately, and ho
 
 | Applied immediately | Waits for a deploy |
 | --- | --- |
-| The replica count, autoscaling, and sleep-when-idle settings of a service. Host, path, and TLS. Metrics scraping. Log retention. Failure threshold, and the pause and rollback flags. Repository watch patterns | The source of a service (including the code, mode, and schedules of a function), port, variables and secrets, command and arguments, resources, probes, and build settings |
+| The replica count, autoscaling, and sleep-when-idle settings of a service. Host, path, and TLS. Metrics scraping. Failure threshold, and the pause and rollback flags. Repository watch patterns | The source of a service (including the code, mode, and schedules of a function), port, variables and secrets, command and arguments, resources, probes, and build settings |
 | The backup settings of a database | The version, volume size, CPU, and memory of a database |
 | None for buckets | Every bucket setting |
 
 Variables and secrets always need a deploy. See [Projects and environments](/docs/guides/projects-and-environments/).
 
 :::note
-One of the live settings does nothing yet. Geass accepts and saves the spec field `logs.retentionHours`, but nothing enforces the log
-retention. The same is true of `build.argsFrom`: builds take no build arguments from Secrets.
+Geass accepts and saves the spec field `build.argsFrom`, but builds take no build arguments from Secrets.
 :::
 
 ## Versions Geass pins

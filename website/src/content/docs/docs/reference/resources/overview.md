@@ -86,7 +86,6 @@ There are 18 Geass kinds. For a resource that the dashboard creates for you, the
 | [GeassBuild](/docs/reference/resources/geass-build/) | One repository build | Geass |
 | [GeassConsoleSession](/docs/reference/resources/geass-console-session/) | An audited terminal in a service | The dashboard (terminal) |
 | [GeassHAReadiness](/docs/reference/resources/geass-ha-readiness/) | The high availability check | The dashboard, or you |
-| [GeassNetworkLog](/docs/reference/resources/geass-network-log/) | A request log record | Nothing in the current code |
 
 The cluster also contains objects that Geass creates but does not own:
 
@@ -129,8 +128,8 @@ kubectl -n geass-system get geassapps,geassdatabases,geassobjectstores \
 kubectl -n proj-1a2b3c4d-production get pods,svc,ingress
 ```
 
-The same data is available over HTTP from `GET /api/bootstrap`. To get one resource at a time, use
-`GET /api/v1/apps`, `GET /api/v1/apps/{name}`, and the matching routes for the other kinds. These routes return a
+The same data is available over HTTP from `GET /api/v1/apps`, `GET /api/v1/apps/{name}`, and the matching routes for
+the other kinds. These routes return a
 summary with the resource's `spec` and `status`. For more information, see the [REST API](/docs/reference/rest-api/).
 
 ## Which resources are safe to edit by hand
@@ -144,7 +143,7 @@ summary with the resource's `spec` and `status`. For more information, see the [
 | GeassNodePool | Safe to create and edit. The size, region, image, and settings apply to machines that Geass makes after the edit |
 | GeassCloudConnection, GeassGitHubConnection | Possible, but they only point at Secrets. The dashboard also writes the Secret. To rotate a credential, edit the Secret |
 | GeassHAReadiness | Safe to create |
-| GeassBackupArchive, GeassDeployment, GeassBuild, GeassConsoleSession, GeassNetworkLog | Do not edit. Geass writes them, and an edit can break a restore or a rollback |
+| GeassBackupArchive, GeassDeployment, GeassBuild, GeassConsoleSession | Do not edit. Geass writes them, and an edit can break a restore or a rollback |
 | Any `status` field | Never edit. The operator overwrites it |
 
 Follow these rules for resources that you write by hand:

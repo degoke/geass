@@ -108,7 +108,7 @@ The Secret `spare-ssh` holds the private key under `ssh-privatekey`, and optiona
 | `spec.fallbackSizes` | list of strings | Optional | At most 5 | Geass tries these in order when the cloud has no room for `size`, or the account is at a limit. |
 | `spec.fallbackRegions` | list of strings | Optional | At most 5 | Geass tries these in order when the cloud has no room in `region`. |
 | `spec.image` | string | The cloud's Ubuntu 24.04 | None | The operating system image. |
-| `spec.spot` | boolean | `false` | None | Ask for the cloud's cheaper machines that it might take back, where the driver supports them: AWS, Azure, Google Cloud, Oracle Cloud, and the webhook driver. Geass replaces a node that the cloud takes back. |
+| `spec.spot` | boolean | `false` | None | Ask for the cloud's cheaper machines that it might take back, where the driver supports them: AWS and the webhook driver. Geass replaces a node that the cloud takes back. |
 | `spec.addressType` | string | `Public` | Enum `Public`, `Private` | The address of a machine that Geass uses to reach it. `Private` suits a pool whose machines share a private network with the control plane. |
 | `spec.settings` | map of strings | Optional | None | Values specific to the cloud, such as a subnet or a security group. The pool is `Degraded` when it sets a key that the cloud does not read, or does not set a key that the cloud needs. |
 | `spec.placement` | object | Optional | As on [GeassNode](/docs/reference/resources/geass-node/#spec-fields) | The region, site, and tags that the nodes carry. |
@@ -191,7 +191,7 @@ Do not expect a change to the size, region, image, settings, or fallbacks to tou
 
 | Where | What it does |
 | --- | --- |
-| **Pools** → **Add pool** | Makes the pool (`POST /api/pools/create`). The dashboard makes nothing before you click **Create pool**. |
+| **Pools** → **Add pool** | Makes the pool. The dashboard makes nothing before you click **Create pool**. |
 | A pool's page | Shows status, nodes, and settings. The settings form (**Save changes**) changes what applies to machines made from then on, the numbers of autoscaling, `suspend`, and the orphan policy. You set the placement and an inventory when you make the pool. **Resume** adds `geass.dev/resume`. **Delete pool** asks you to enter its name. |
 | **Usage** → **Nodes** | A **Pool** column with an **Ephemeral** badge. A pool's nodes have no **Remove**. |
 

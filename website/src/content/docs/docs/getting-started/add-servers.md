@@ -181,6 +181,10 @@ host keys that list no key for the address of the server.
 
 ## Set a server's region, site, and tags
 
+:::caution
+Experimental. This feature has not yet run across two cloud providers.
+:::
+
 Placement groups servers, so that you can keep a project on part of the cluster. A server has these placement values:
 
 - An optional **Region**.

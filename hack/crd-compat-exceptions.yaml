@@ -29,3 +29,56 @@ exceptions:
     The rule `self == oldSelf` makes the engine unchangeable once an object exists, because a server's volume, logins
     and config belong to the engine it was set up with. It compares the value being written with the stored one, so it
     cannot reject an object that keeps its engine: every stored object can still be updated.
+- crd: geassapps.geass.geass.dev
+  version: v1alpha1
+  path: spec.logs.retentionHours
+  rule: field-removed
+  reason: Nothing read or enforced it, and no release has been made.
+- crd: geassdeployments.geass.geass.dev
+  version: v1alpha1
+  path: spec.eventLogRef
+  rule: field-removed
+  reason: Nothing ever set or read it, and no release has been made.
+- crd: geassdeployments.geass.geass.dev
+  version: v1alpha1
+  path: spec.rollbackRef
+  rule: field-removed
+  reason: Nothing ever set or read it, and no release has been made.
+- crd: geassnetworklogs.geass.geass.dev
+  rule: crd-removed
+  reason: Nothing ever created a GeassNetworkLog, and no release has been made.
+- crd: geassnodes.geass.geass.dev
+  version: v1alpha1
+  path: status.lastHeartbeatTime
+  rule: field-removed
+  reason: The operator stopped writing it before any release, and nothing reads it.
+- crd: geassplatformconfigs.geass.geass.dev
+  version: v1alpha1
+  path: spec.defaultDomain
+  rule: field-removed
+  reason: Nothing ever read it, and no release has been made.
+- crd: geassplatformconfigs.geass.geass.dev
+  version: v1alpha1
+  path: spec.traefikAccessLogs
+  rule: field-removed
+  reason: Nothing ever read it, and no release has been made.
+- crd: geassprojects.geass.geass.dev
+  version: v1alpha1
+  path: spec.clusterRef
+  rule: field-removed
+  reason: An install has one cluster, which projects now use without naming it. No release has been made.
+- crd: geassprojects.geass.geass.dev
+  version: v1alpha1
+  path: status.clusterRef
+  rule: field-removed
+  reason: An install has one cluster, so there is no move between clusters to guard against. No release has been made.
+- crd: geasshareadinesses.geass.geass.dev
+  version: v1alpha1
+  path: spec.clusterRef
+  rule: field-removed
+  reason: An install has one cluster. No release has been made.
+- crd: geassplatformconfigs.geass.geass.dev
+  version: v1alpha1
+  path: spec.defaultClusterRef
+  rule: field-removed
+  reason: An install has one cluster, so there is no default to choose. No release has been made.

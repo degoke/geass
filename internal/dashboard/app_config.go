@@ -28,7 +28,7 @@ func (s *Server) appSecretsFormError(w http.ResponseWriter, r *http.Request, nam
 }
 
 func (s *Server) appPanelFormError(w http.ResponseWriter, r *http.Request, name, message string) {
-	if isHXRequest(r) || isJSONRequest(r) {
+	if isJSONRequest(r) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{dashboardLiteralError: message})
 		return
 	}
@@ -405,7 +405,7 @@ func (s *Server) getApp(r *http.Request, name string) (*geassv1alpha1.GeassApp, 
 }
 
 func (s *Server) renderAppConfigPanel(w http.ResponseWriter, r *http.Request, app *geassv1alpha1.GeassApp) {
-	if isHXRequest(r) || isJSONRequest(r) {
+	if isJSONRequest(r) {
 		s.writeAppConfigJSON(w, app)
 		return
 	}
@@ -413,7 +413,7 @@ func (s *Server) renderAppConfigPanel(w http.ResponseWriter, r *http.Request, ap
 }
 
 func (s *Server) renderAppSecretsPanel(w http.ResponseWriter, r *http.Request, app *geassv1alpha1.GeassApp) {
-	if isHXRequest(r) || isJSONRequest(r) {
+	if isJSONRequest(r) {
 		s.writeAppSecretsJSON(w, r, app)
 		return
 	}

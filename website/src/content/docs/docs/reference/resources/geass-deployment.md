@@ -51,7 +51,7 @@ spec:
 
 | Writer | Name | When |
 | --- | --- | --- |
-| The dashboard | `<app>-` plus five random characters | Each time you deploy a service with **Deploy changes** or **Redeploy**, or with the REST API. Also after a rollback and after `POST /api/apps/<name>/networking/delete`, which clears the domain. |
+| The dashboard | `<app>-` plus five random characters | Each time you deploy a service with **Deploy changes** or **Redeploy**, or with the REST API. Also after a rollback and after you clear the domain of the service. |
 | The operator | `<app>-active` | On each reconcile of a deployed service, after its Deployment exists. The operator updates it in place, and it has an owner reference to the `GeassApp`. |
 
 The dashboard keeps the newest 12 records of each service, and deletes the older ones each time it adds one. It finds them with the label `geass.dev/app`. The dashboard does not count the `<app>-active` record, and never prunes it. When you delete the `GeassApp`, the operator deletes the dashboard's records, and Kubernetes garbage collection removes `<app>-active`.
@@ -72,8 +72,6 @@ The dashboard keeps the newest 12 records of each service, and deletes the older
 | `spec.buildRef` | string | none | none | The [GeassBuild](/docs/reference/resources/geass-build/) that produced the image. Only the operator fills it. |
 | `spec.imageDigest` | string | none | none | The value of the service's `status.resolvedImage` at the time of the record. |
 | `spec.trigger` | string | none | none | The operator writes `Reconciliation`. The dashboard leaves it empty. |
-| `spec.eventLogRef` | string | none | none | Nothing sets it. |
-| `spec.rollbackRef` | string | none | none | Nothing sets it. |
 
 ## Status
 
@@ -97,9 +95,10 @@ The **Deployments** tab of a service lists the records together with the provisi
 A record can also be the target of a rollback. The rollback is a REST action. The dashboard has no button for it:
 
 ```bash
-curl -X POST "https://geass.example.com/api/apps/storefront-web/rollback" \
+curl -X POST "https://geass.example.com/api/v1/apps/storefront-web/rollback" \
   -H "Authorization: Bearer $GEASS_TOKEN" \
-  -d "revision=storefront-web-9nr6p"
+  -H "Content-Type: application/json" \
+  -d '{"revision": "storefront-web-9nr6p"}'
 ```
 
 A rollback does these things, by service source:

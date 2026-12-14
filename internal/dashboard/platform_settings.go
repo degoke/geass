@@ -22,9 +22,6 @@ func (s *Server) handlePlatformGitHubSettingsSave(w http.ResponseWriter, r *http
 	if !requireMutation(w, r, "/settings/github") || !parseFormOrRedirect(w, r, "/settings/github") {
 		return
 	}
-	if s.refuseInExternalMode(w, r, "/settings/github") {
-		return
-	}
 	readiness, err := s.platformReadiness(r.Context())
 	if err != nil {
 		redirectProbe(w, r, "/settings/github", dashboardLiteralError, "could not load GitHub settings")

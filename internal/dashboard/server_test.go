@@ -175,7 +175,7 @@ func TestHandleAppsList(t *testing.T) {
 }
 
 func TestOverviewHasDistinctControlPlaneRoute(t *testing.T) {
-	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}}}
+	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{Environments: []string{"dev"}}}
 	srv := &Server{Client: newFakeClient(project), Metrics: &fakeMetrics{}}
 	page := httptest.NewRecorder()
 	srv.handleSPA(page, httptest.NewRequest(http.MethodGet, "/overview", nil))
@@ -192,7 +192,7 @@ func TestOverviewHasDistinctControlPlaneRoute(t *testing.T) {
 func TestHandleProjectCreateAndDetail(t *testing.T) {
 	ctx := context.Background()
 	cluster := &geassv1alpha1.GeassCluster{ObjectMeta: metav1.ObjectMeta{Name: testClusterName, Namespace: platform.SystemNamespace}}
-	config := &geassv1alpha1.GeassPlatformConfig{ObjectMeta: metav1.ObjectMeta{Name: platform.HAReadinessName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassPlatformConfigSpec{DefaultClusterRef: corev1.LocalObjectReference{Name: testClusterName}}}
+	config := &geassv1alpha1.GeassPlatformConfig{ObjectMeta: metav1.ObjectMeta{Name: platform.HAReadinessName, Namespace: platform.SystemNamespace}}
 	c := newFakeClient(cluster, config)
 	srv := &Server{Client: c}
 
@@ -231,7 +231,7 @@ func TestHandleProjectDeleteRemovesOwnedResources(t *testing.T) {
 	ctx := context.Background()
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{DisplayName: "Payments", ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"production"}},
+		Spec:       geassv1alpha1.GeassProjectSpec{DisplayName: "Payments", Environments: []string{"production"}},
 	}
 	app := &geassv1alpha1.GeassApp{
 		ObjectMeta: metav1.ObjectMeta{Name: testAppName, Namespace: platform.SystemNamespace},
@@ -264,7 +264,7 @@ func TestHandleProjectDeleteRemovesOwnedResources(t *testing.T) {
 
 func TestProjectWorkspaceResourceRouteAndSettings(t *testing.T) {
 	ctx := context.Background()
-	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{DisplayName: "Payments", ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev", "staging"}}}
+	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{DisplayName: "Payments", Environments: []string{"dev", "staging"}}}
 	c := newFakeClient(project)
 	srv := &Server{Client: c}
 
@@ -291,7 +291,7 @@ func TestProjectWorkspaceResourceRouteAndSettings(t *testing.T) {
 
 func TestProjectSettingsSectionsAndSharedVariableSave(t *testing.T) {
 	ctx := context.Background()
-	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{DisplayName: "Payments", ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev", "production"}}}
+	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{DisplayName: "Payments", Environments: []string{"dev", "production"}}}
 	app := &geassv1alpha1.GeassApp{ObjectMeta: metav1.ObjectMeta{Name: testAppName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassAppSpec{Project: testProjectName, Environment: geassv1alpha1.EnvironmentProduction, Source: imageAppSource("nginx:alpine")}}
 	c := newFakeClient(project, app)
 	srv := &Server{Client: c}
@@ -344,7 +344,7 @@ func TestProjectEnvironmentsShowHealthAndArchiveCustomEnvironment(t *testing.T) 
 	ctx := context.Background()
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev", "preview"}},
+		Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{"dev", "preview"}},
 	}
 	app := &geassv1alpha1.GeassApp{
 		ObjectMeta: metav1.ObjectMeta{Name: testAppName, Namespace: platform.SystemNamespace},
@@ -376,7 +376,6 @@ func TestAppSharedVariableReferences(t *testing.T) {
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
-			ClusterRef:   corev1.LocalObjectReference{Name: testClusterName},
 			Environments: []string{"dev"},
 			SharedVariables: []geassv1alpha1.GeassSharedVariable{
 				{Name: "LOG_LEVEL", Environment: "dev", Value: "debug"},
@@ -408,7 +407,7 @@ func TestAppSharedVariableReferences(t *testing.T) {
 
 func TestAppSettingsDangerFlow(t *testing.T) {
 	ctx := context.Background()
-	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}}}
+	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{Environments: []string{"dev"}}}
 	app := &geassv1alpha1.GeassApp{ObjectMeta: metav1.ObjectMeta{Name: testAppName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassAppSpec{Project: testProjectName, Environment: geassv1alpha1.EnvironmentDev, Source: geassv1alpha1.GeassAppSource{Git: &geassv1alpha1.GeassAppGitSource{Repository: "degoke/trassfa", Branch: "main", Dockerfile: "Dockerfile", Context: ".", WatchPatterns: []string{"**", "!/docs/**"}}}}}
 	c := newFakeClient(project, app)
 	srv := &Server{Client: c}
@@ -425,7 +424,7 @@ func TestAppSettingsDangerFlow(t *testing.T) {
 
 func TestAppMetricsRendersStructuredMetricsAndWindow(t *testing.T) {
 	ctx := context.Background()
-	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}}}
+	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{Environments: []string{"dev"}}}
 	app := &geassv1alpha1.GeassApp{
 		ObjectMeta: metav1.ObjectMeta{Name: testAppName, Namespace: platform.SystemNamespace},
 		Spec:       geassv1alpha1.GeassAppSpec{Project: testProjectName, Environment: geassv1alpha1.EnvironmentDev, Source: imageAppSource("nginx:alpine")},
@@ -440,7 +439,7 @@ func TestAppMetricsRendersStructuredMetricsAndWindow(t *testing.T) {
 
 func TestAppDeploymentsRendersContextDetailsAndFilters(t *testing.T) {
 	ctx := context.Background()
-	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}}}
+	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{Environments: []string{"dev"}}}
 	app := &geassv1alpha1.GeassApp{
 		ObjectMeta: metav1.ObjectMeta{Name: testAppName, Namespace: platform.SystemNamespace},
 		Spec:       geassv1alpha1.GeassAppSpec{Project: testProjectName, Environment: geassv1alpha1.EnvironmentDev, Source: imageAppSource("nginx:alpine")},
@@ -494,7 +493,7 @@ func TestAppScaleAppliesWithoutADeploy(t *testing.T) {
 
 func TestAppNetworkingShowsPublicPrivateEndpointsAndRemoval(t *testing.T) {
 	ctx := context.Background()
-	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}}}
+	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{Environments: []string{"dev"}}}
 	app := &geassv1alpha1.GeassApp{
 		ObjectMeta: metav1.ObjectMeta{Name: testAppName, Namespace: platform.SystemNamespace},
 		Spec:       geassv1alpha1.GeassAppSpec{Project: testProjectName, Environment: geassv1alpha1.EnvironmentDev, Source: imageAppSource("nginx:alpine"), Port: 8080, Ingress: geassv1alpha1.GeassAppIngressSpec{Host: "demo.example", Path: "/", TLSEnabled: true}},
@@ -518,7 +517,7 @@ func TestProjectUsageQueriesProjectScopedMetrics(t *testing.T) {
 	ctx := context.Background()
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}},
+		Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{"dev"}},
 	}
 	srv := &Server{Client: newFakeClient(project), Metrics: &fakeMetrics{}}
 	metrics := srv.queryProjectUsage(ctx, testProjectName)
@@ -530,7 +529,7 @@ func TestProjectUsageQueriesProjectScopedMetrics(t *testing.T) {
 
 func TestProjectWorkspaceOpensServiceDrawer(t *testing.T) {
 	ctx := context.Background()
-	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{DisplayName: "Payments", ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}}}
+	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{DisplayName: "Payments", Environments: []string{"dev"}}}
 	app := &geassv1alpha1.GeassApp{ObjectMeta: metav1.ObjectMeta{Name: testAppName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassAppSpec{Project: testProjectName, Environment: geassv1alpha1.EnvironmentDev, Source: geassv1alpha1.GeassAppSource{Git: &geassv1alpha1.GeassAppGitSource{Repository: "degoke/trassfa", Branch: "main", Dockerfile: "Dockerfile", Context: ".", WatchPatterns: []string{"**", "!/docs/**"}}}}}
 	srv := &Server{Client: newFakeClient(project, app)}
 	rec := httptest.NewRecorder()
@@ -548,7 +547,7 @@ func TestAppSettingsArePendingUntilDeployment(t *testing.T) {
 	ctx := context.Background()
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}},
+		Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{"dev"}},
 	}
 	app := &geassv1alpha1.GeassApp{
 		ObjectMeta: metav1.ObjectMeta{Name: testAppName, Namespace: platform.SystemNamespace},
@@ -563,8 +562,7 @@ func TestAppSettingsArePendingUntilDeployment(t *testing.T) {
 	form := url.Values{"project": {testProjectName}, "image": {"nginx:alpine"}, "port": {"8081"}, "replicas": {"1"}, "maxReplicas": {"1"}}
 	req := withOrigin(httptest.NewRequest(http.MethodPost, "/apps/demo/update", strings.NewReader(form.Encode())).WithContext(ctx))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set(hxRequestHeader, hxRequestTrue)
-	req.Header.Set("HX-Target", "#service-pending-banner")
+	req.Header.Set("Accept", "application/json")
 	rec := httptest.NewRecorder()
 	srv.handleAppUpdate(rec, req, testAppName)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -580,7 +578,7 @@ func TestAppSettingsArePendingUntilDeployment(t *testing.T) {
 	require.Equal(t, pendingChangeSettings, saved.Annotations[platform.AppPendingChangesAnnotation])
 
 	deployReq := withOrigin(httptest.NewRequest(http.MethodPost, "/apps/demo/deploy", nil).WithContext(ctx))
-	deployReq.Header.Set(hxRequestHeader, hxRequestTrue)
+	deployReq.Header.Set("Accept", "application/json")
 	deployRec := httptest.NewRecorder()
 	srv.handleAppDeploy(deployRec, deployReq, testAppName)
 	require.Equal(t, http.StatusOK, deployRec.Code)
@@ -594,7 +592,7 @@ func TestAppSettingsArePendingUntilDeployment(t *testing.T) {
 
 func TestProjectWorkspaceCreateModalAndDrawerTabs(t *testing.T) {
 	ctx := context.Background()
-	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{DisplayName: "Payments", ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}}}
+	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{DisplayName: "Payments", Environments: []string{"dev"}}}
 	app := &geassv1alpha1.GeassApp{ObjectMeta: metav1.ObjectMeta{Name: testAppName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassAppSpec{Project: testProjectName, Environment: geassv1alpha1.EnvironmentDev, Source: imageAppSource("nginx:alpine")}}
 	srv := &Server{Client: newFakeClient(project, app)}
 
@@ -612,7 +610,7 @@ func TestProjectWorkspaceCreateModalAndDrawerTabs(t *testing.T) {
 
 func TestProjectWorkspaceOpensManagedResourceDrawer(t *testing.T) {
 	ctx := context.Background()
-	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{DisplayName: "Payments", ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}}}
+	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{DisplayName: "Payments", Environments: []string{"dev"}}}
 	db := &geassv1alpha1.GeassDatabase{ObjectMeta: metav1.ObjectMeta{Name: "orders", Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassDatabaseSpec{Project: testProjectName, Environment: geassv1alpha1.EnvironmentDev, Engine: geassv1alpha1.DatabaseEnginePostgres}, Status: geassv1alpha1.GeassDatabaseStatus{Host: "orders-rw", ConnectionSecret: "orders-connection"}}
 	srv := &Server{Client: newFakeClient(project, db)}
 	rec := httptest.NewRecorder()
@@ -643,7 +641,6 @@ func TestProjectsPageRendersRailwayStyleCards(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
 			DisplayName:  "Payments",
-			ClusterRef:   corev1.LocalObjectReference{Name: testClusterName},
 			Environments: []string{"dev", "staging", "production"},
 		},
 		Status: geassv1alpha1.GeassProjectStatus{
@@ -1678,7 +1675,7 @@ func TestBootstrapReportsTheObjectStorageServer(t *testing.T) {
 
 func TestHandleAppConfigAndSecrets(t *testing.T) {
 	ctx := context.Background()
-	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}}}
+	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{Environments: []string{"dev"}}}
 	c := newFakeClient(project)
 	srv := &Server{Client: c}
 
@@ -1700,7 +1697,7 @@ func TestHandleAppConfigAndSecrets(t *testing.T) {
 	cfgReq := withOrigin(httptest.NewRequest(http.MethodPost, "/apps/demo/config/set", strings.NewReader(cfgForm.Encode())))
 	cfgReq = cfgReq.WithContext(ctx)
 	cfgReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	cfgReq.Header.Set(hxRequestHeader, hxRequestTrue)
+	cfgReq.Header.Set("Accept", "application/json")
 	cfgRec := httptest.NewRecorder()
 	srv.handleAppConfigSet(cfgRec, cfgReq, testAppName)
 	require.Equal(t, http.StatusOK, cfgRec.Code)
@@ -1717,7 +1714,7 @@ func TestHandleAppConfigAndSecrets(t *testing.T) {
 	rawReq := withOrigin(httptest.NewRequest(http.MethodPost, "/apps/demo/config/raw", strings.NewReader(rawForm.Encode())))
 	rawReq = rawReq.WithContext(ctx)
 	rawReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rawReq.Header.Set(hxRequestHeader, hxRequestTrue)
+	rawReq.Header.Set("Accept", "application/json")
 	rawRec := httptest.NewRecorder()
 	srv.handleAppConfigRaw(rawRec, rawReq, testAppName)
 	require.Equal(t, http.StatusOK, rawRec.Code)
@@ -1731,7 +1728,7 @@ func TestHandleAppConfigAndSecrets(t *testing.T) {
 	secReq := withOrigin(httptest.NewRequest(http.MethodPost, "/apps/demo/secrets/set", strings.NewReader(secForm.Encode())))
 	secReq = secReq.WithContext(ctx)
 	secReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	secReq.Header.Set(hxRequestHeader, hxRequestTrue)
+	secReq.Header.Set("Accept", "application/json")
 	secRec := httptest.NewRecorder()
 	srv.handleAppSecretSet(secRec, secReq, testAppName)
 	require.Equal(t, http.StatusOK, secRec.Code)
@@ -1750,8 +1747,7 @@ func TestHandleAppConfigAndSecrets(t *testing.T) {
 	workspaceSecretForm.Set("value", "https://service.example")
 	workspaceSecretReq := withOrigin(httptest.NewRequest(http.MethodPost, "/apps/demo/secrets/set", strings.NewReader(workspaceSecretForm.Encode())).WithContext(ctx))
 	workspaceSecretReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	workspaceSecretReq.Header.Set(hxRequestHeader, hxRequestTrue)
-	workspaceSecretReq.Header.Set("HX-Target", "#service-variables")
+	workspaceSecretReq.Header.Set("Accept", "application/json")
 	workspaceSecretRec := httptest.NewRecorder()
 	srv.handleAppSecretSet(workspaceSecretRec, workspaceSecretReq, testAppName)
 	require.Equal(t, http.StatusOK, workspaceSecretRec.Code)
@@ -1780,7 +1776,7 @@ func TestHandleAppConfigAndSecrets(t *testing.T) {
 	delCfgReq := withOrigin(httptest.NewRequest(http.MethodPost, "/apps/demo/config/delete", strings.NewReader(delCfg.Encode())))
 	delCfgReq = delCfgReq.WithContext(ctx)
 	delCfgReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	delCfgReq.Header.Set(hxRequestHeader, hxRequestTrue)
+	delCfgReq.Header.Set("Accept", "application/json")
 	delCfgRec := httptest.NewRecorder()
 	srv.handleAppConfigDelete(delCfgRec, delCfgReq, testAppName)
 	require.Equal(t, http.StatusOK, delCfgRec.Code)
@@ -1793,13 +1789,13 @@ func TestHandleAppConfigAndSecrets(t *testing.T) {
 	delSecretReq := withOrigin(httptest.NewRequest(http.MethodPost, "/apps/demo/secrets/delete", strings.NewReader(delSecret.Encode())))
 	delSecretReq = delSecretReq.WithContext(ctx)
 	delSecretReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	delSecretReq.Header.Set(hxRequestHeader, hxRequestTrue)
+	delSecretReq.Header.Set("Accept", "application/json")
 	delSecretRec := httptest.NewRecorder()
 	srv.handleAppSecretDelete(delSecretRec, delSecretReq, testAppName)
 	require.Equal(t, http.StatusOK, delSecretRec.Code)
 	lastSecretReq := withOrigin(httptest.NewRequest(http.MethodPost, "/apps/demo/secrets/delete", strings.NewReader(url.Values{"key": {"SERVICE_URL"}}.Encode())).WithContext(ctx))
 	lastSecretReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	lastSecretReq.Header.Set(hxRequestHeader, hxRequestTrue)
+	lastSecretReq.Header.Set("Accept", "application/json")
 	lastSecretRec := httptest.NewRecorder()
 	srv.handleAppSecretDelete(lastSecretRec, lastSecretReq, testAppName)
 	require.Equal(t, http.StatusOK, lastSecretRec.Code)
@@ -1810,7 +1806,7 @@ func TestHandleAppConfigAndSecrets(t *testing.T) {
 
 func TestHandleAppRoutesEditDoesNotFallThroughToNotFound(t *testing.T) {
 	ctx := context.Background()
-	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}}}
+	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{Environments: []string{"dev"}}}
 	app := &geassv1alpha1.GeassApp{
 		ObjectMeta: metav1.ObjectMeta{Name: testAppName, Namespace: platform.SystemNamespace},
 		Spec: geassv1alpha1.GeassAppSpec{

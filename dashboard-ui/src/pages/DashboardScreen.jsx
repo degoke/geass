@@ -6,7 +6,7 @@ import { useDashboardLiveSync } from "@/lib/dashboard-events";
 import { AppLayout } from "@/layout/AppLayout";
 import { Empty } from "@/components/geass-ui";
 import { GeassLogo } from "@/components/GeassLogo";
-import { useDashboardOptions, pageHidden } from "@/lib/options";
+import { useDashboardOptions } from "@/lib/options";
 import { LoginPage } from "@/pages/LoginPage";
 import { SetupPage } from "@/pages/SetupPage";
 import { DeviceApprovePage } from "@/pages/DeviceApprovePage";
@@ -23,7 +23,7 @@ import { PlatformSettingsLayout } from "@/layout/PlatformSettingsLayout";
 
 export function DashboardScreen({ mode }) {
   const { data, error, isPending, refetch } = useBootstrap();
-  const { embedded, hidden, onUnauthorized } = useDashboardOptions();
+  const { embedded, onUnauthorized } = useDashboardOptions();
   // A page of its own fills the window; one inside another app fills the room the host gave it.
   const fill = embedded ? "100%" : "100vh";
   useDashboardLiveSync(Boolean(data) && !error);
@@ -78,9 +78,7 @@ export function DashboardScreen({ mode }) {
   let content;
   let environment = search.environment || project?.spec?.environments?.[0] || "";
   const setEnvironment = (next) => navigate({ search: (previous) => ({ ...previous, environment: next || undefined }) });
-  if (pageHidden(mode, hidden)) {
-    content = <Empty title="Not available here" description="This page is managed for you, so it is not part of this dashboard." action={<Button onClick={() => navigate({ to: "/projects" })}>Open projects</Button>} />;
-  } else if (mode === "projects") { content = <ProjectsPage data={data} />; }
+  if (mode === "projects") { content = <ProjectsPage data={data} />; }
   else if (mode === "templates") { content = <TemplatesPage data={data} />; }
   else if (mode === "pools") { content = <PoolsPage data={data} />; }
   else if (mode === "pool") { content = <PoolDetailPage name={params.poolName} data={data} />; }

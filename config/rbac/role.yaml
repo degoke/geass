@@ -202,16 +202,6 @@ rules:
   - patch
   - update
 - apiGroups:
-  - geass.geass.dev
-  resources:
-  - geassnetworklogs
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - watch
-- apiGroups:
   - helm.cattle.io
   resources:
   - helmchartconfigs
@@ -276,13 +266,6 @@ rules:
   - get
   - list
   - watch
-- apiGroups:
-  - metrics.k8s.io
-  resources:
-  - pods
-  verbs:
-  - get
-  - list
 - apiGroups:
   - moco.cybozu.com
   resources:

@@ -63,10 +63,11 @@ const (
 
 func init() {
 	compute.Register(compute.Descriptor{
-		ID:      ID,
-		Label:   "DigitalOcean",
-		Summary: "A personal access token with custom scopes: droplet (create, read, delete), tag (create, read), firewall (create, read, update), image:read, vpc:read, sizes:read and regions:read. Use a Team that Geass has to itself, so that nothing else is at risk.",
-		Fields:  []compute.Field{{Key: keyToken, Label: "Personal access token", Secret: true, Help: "API > Tokens > Generate New Token, with the scopes listed above. A full-access token also works."}},
+		ID:           ID,
+		Label:        "DigitalOcean",
+		Experimental: true,
+		Summary:      "A personal access token with custom scopes: droplet (create, read, delete), tag (create, read), firewall (create, read, update), image:read, vpc:read, sizes:read and regions:read. Use a Team that Geass has to itself, so that nothing else is at risk.",
+		Fields:       []compute.Field{{Key: keyToken, Label: "Personal access token", Secret: true, Help: "API > Tokens > Generate New Token, with the scopes listed above. A full-access token also works."}},
 		Settings: []compute.Setting{
 			{Key: SettingFirewallID, Label: "Firewall ID", Help: "Use this existing Cloud Firewall (its UUID) instead of the one Geass makes. Geass attaches each machine to it and changes nothing in it."},
 			{Key: SettingVPCID, Label: "VPC UUID", Help: "Create the machine in this VPC instead of the region's default one."},

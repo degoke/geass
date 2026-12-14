@@ -183,12 +183,12 @@ You can see these messages:
 | --- | --- |
 | **Settings** > **Object storage**, **Set up** on the **SeaweedFS** or **Garage** card, then **Set up SeaweedFS server** or **Set up Garage server** | Creates the cluster object storage server `cluster-s3`: no project, `engine` set to the card that you selected, `placement: InCluster`, `resources` from the CPU and memory that you select, and `storageSize` from **Storage**. It is not a draft. Only one server can exist. The REST API makes the same choice with `cluster=on` and `engine=SeaweedFS` or `engine=Garage`. |
 | **Settings** > **Object storage**, **Manage**, **Size** | Updates `spec.resources` of the server after a capacity check. |
-| **Settings** > **Object storage**, **Manage**, **Storage**, then **Save storage** | Updates `spec.storageSize`. Geass refuses a smaller size, a size under `1Gi`, and all changes on a cluster whose storage cannot be resized. In that case, the section says "This cluster's storage can't be resized.". Otherwise, the operator grows the volume in place. The REST API does the same with `storageSize` on `POST /api/object-stores/<name>/update`. |
+| **Settings** > **Object storage**, **Manage**, **Storage**, then **Save storage** | Updates `spec.storageSize`. Geass refuses a smaller size, a size under `1Gi`, and all changes on a cluster whose storage cannot be resized. In that case, the section says "This cluster's storage can't be resized.". Otherwise, the operator grows the volume in place. The REST API does the same with `storageSize` on `PATCH /api/v1/object-stores/<name>`. |
 | **Settings** > **Object storage**, **Remove object storage** section, **Remove SeaweedFS** or **Remove Garage** | Opens a confirmation. To delete the server, its network policy, and all the data on its volume, type `remove` and click **Remove permanently**. While project buckets exist, the dashboard refuses with `delete project buckets before removing the object storage server`. |
 | **+ Add resource** > **Bucket** > **In-cluster bucket** | Creates a draft bucket (`placement: InCluster`, and `engine` set to the engine of the cluster server). Until the server exists, the entry is unavailable, and shows the reason. |
 | **+ Add resource** > **Bucket** > **AWS S3** | Creates a draft bucket (`engine: S3`, `placement: External`), and sets `connectionRef` to the first AWS connection of the project. Unavailable until an AWS connection exists. |
 | Resource panel, **Settings** tab, **Bucket** section | **Name** writes `spec.buckets` (a single entry). For an S3 bucket, **Connection** writes `connectionRef`, and **Create bucket in AWS** writes `createBucket`. These changes wait for a deploy. |
-| **Deploy changes** in the top bar | For every pending resource of the environment, sets `spec.deploy.enabled: true` and stores the last deployed copy. If `spec.buckets` is empty and the resource name is a valid bucket name, it uses the resource name as the bucket. The single-resource deploy of the API, `POST /api/object-stores/<name>/deploy`, refuses instead, with `set a bucket name in settings before you deploy`. |
+| **Deploy changes** in the top bar | For every pending resource of the environment, sets `spec.deploy.enabled: true` and stores the last deployed copy. If `spec.buckets` is empty and the resource name is a valid bucket name, it uses the resource name as the bucket. |
 | **Retry** | Resets a `ProvisionFailed` store. |
 
 The dashboard creates the draft with the annotation `geass.dev/deploy-workflow: "true"`, `spec.deploy.enabled: false`,
@@ -205,7 +205,7 @@ endpoint. A token that cannot change things gets the same copy from the API.
 | --- | --- | --- |
 | List buckets | `geass stores list` | `list_buckets` |
 | Read `resource`, `spec`, and `status` | `geass stores get NAME` | None |
-| Create, deploy, or delete | `geass api POST /object-stores`, `geass api POST /object-stores/NAME/deploy`, `geass api DELETE /object-stores/NAME -q confirmName=NAME` | `delete_resource` with `kind` set to `object-stores`, only with `--allow-delete` |
+| Create, deploy, or delete | `geass api POST /object-stores`, `geass api POST /projects/PROJECT/deploy -d '{"environment": "ENV"}'`, `geass api DELETE /object-stores/NAME -q confirmName=NAME` | `delete_resource` with `kind` set to `object-stores`, only with `--allow-delete` |
 
 These commands call `GET /api/v1/object-stores` and `GET /api/v1/object-stores/{name}`. The `details` of a summary
 holds `placement` and the bucket names. The `state` follows the same rules as for
@@ -425,8 +425,8 @@ the iSCSI initiator prevents this. See [Storage and volumes](/docs/guides/storag
 ### `Storage is unavailable`
 
 Longhorn did not start in 15 minutes, so Geass did not create the volume. The message counts as a failure. After
-repeated errors, `Ready` becomes `ProvisionFailed`, and Geass stops retrying. Fix Longhorn. Then retry with
-`POST /api/object-stores/<name>/retry-provision`.
+repeated errors, `Ready` becomes `ProvisionFailed`, and Geass stops retrying. Fix Longhorn. The dashboard has no control yet
+to retry the server.
 
 ### `this cluster's storage can't be resized`
 

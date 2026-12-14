@@ -61,7 +61,7 @@ bundle as it is in the project.
   token cannot export.
 - **Import**: an administrator of the target cluster, who then owns the new project. The project goes to the
   organization and workspace of the importer, within its project limit. A project that a platform admin imports belongs
-  to no organization. To give it to one, a platform admin calls `POST /api/projects/{project}/assign`.
+  to no organization. To give it to one, a platform admin uses **Settings** → **General** → **Visibility** of the project.
 
 ## Export
 

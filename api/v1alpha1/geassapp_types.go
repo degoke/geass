@@ -175,10 +175,6 @@ type GeassAppLogsSpec struct {
 	// ArchiveStoreRef selects the GeassObjectStore used for durable logs/history.
 	// +optional
 	ArchiveStoreRef *corev1.LocalObjectReference `json:"archiveStoreRef,omitempty"`
-	// RetentionHours bounds archived application and deployment logs.
-	// +kubebuilder:validation:Minimum=1
-	// +optional
-	RetentionHours int32 `json:"retentionHours,omitempty"`
 }
 
 // GeassAppBuildSpec configures how a source image or build system starts an app.

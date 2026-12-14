@@ -157,8 +157,8 @@ refuses. Then the operator refuses it, and says why on its status. These changes
 - You turn the setting on or off.
 - While the setting is on, the registry of the platform or of any organization changes.
 
-**In the dashboard, when an organization takes a registry.** Under the policy, **Settings** → **Registry** (and
-`POST /api/registry/save`) answers `409` to some repositories, without saying whose they are:
+**In the dashboard, when an organization takes a registry.** Under the policy, **Settings** → **Registry** refuses some
+repositories with `409`, without saying whose they are:
 
 - A repository that overlaps the repository of the platform outside `<platform repository>/<organization>`.
 - A repository that overlaps the registry of a different organization.
@@ -166,7 +166,6 @@ refuses. Then the operator refuses it, and says why on its status. These changes
 The first organization that takes a repository keeps it. A platform administrator can still give two organizations
 overlapping registries with `kubectl`. Also, two organizations can race the check. In both cases, both registries are
 contested, and neither organization builds into its own. The operator says so on the services of both organizations.
-While the policy is on, `GET /api/registry` answers `ownRequired: true`.
 
 ## Conditions and events
 
@@ -275,16 +274,15 @@ Kaniko tries HTTPS first. In tests, Kaniko v1.23.2 changed to plain HTTP for an 
 plain HTTP to a name that ends with `.local`. It did not change to plain HTTP for a public address. A build that pushed to
 a plain-HTTP registry on a public address failed with `Get "https://…:5001/v2/": http: server gave HTTP response to HTTPS client`.
 
-The build namespace of an organization reaches no private address. An [`allow`](/docs/guides/outbound-limits/) for a
-private range did not open one. The build could not reach a registry on the private address of the machine
+The build namespace of an organization reaches no private address. The build could not reach a registry on the private address of the machine
 (`connection refused`). Thus a registry for the builds of organizations needs these two things:
 
 - An address that the builds can reach.
 - A certificate that the Kaniko image trusts.
 
 The test registries had names that end with `.local`. These names pointed at the public address of the machine in the
-cluster DNS and on the node. Each test registry had an `allow` for that address on its ports, and an entry for plain HTTP
-in the containerd configuration of the node. Geass passes no `--insecure` flag to Kaniko.
+cluster DNS and on the node. Each test registry had an entry for plain HTTP in the containerd configuration of the
+node. Geass passes no `--insecure` flag to Kaniko.
 
 ## What it does not cover
 
@@ -305,13 +303,10 @@ in the containerd configuration of the node. Geass passes no `--insecure` flag t
 - **Databases, object storage, backups and Geass's own pods** do not use a build registry. The policy does not affect
   them.
 - **The dashboard has no form for the setting.** Set it with `kubectl`.
-- **Outbound limits.** The builds of an organization push to its own registry. If your
-  [outbound limits](/docs/guides/outbound-limits/) list `allowedPorts`, list the port of the registry of each
-  organization. For most registries, this port is 443. If you do not, the builds cannot push.
 
 ## Related
 
 - [Organizations and workspaces](/docs/guides/organizations-and-workspaces/#builds-and-the-registry)
 - [GitHub and builds](/docs/guides/github-and-builds/)
 - [GeassPlatformConfig](/docs/reference/resources/geass-platform-config/)
-- [Sandboxed runtime for organizations](/docs/operations/sandboxed-runtime/), [Outbound limits](/docs/guides/outbound-limits/), and [Noisy-neighbour limits](/docs/guides/tenant-limits/): the other settings for a cluster that organizations share
+- [Sandboxed runtime for organizations](/docs/operations/sandboxed-runtime/): the other setting for a cluster that organizations share

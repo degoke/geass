@@ -46,13 +46,14 @@ type v1Provider struct {
 	Settings     []v1ProviderSetting `json:"settings,omitempty"`
 	FreeSettings bool                `json:"freeSettings,omitempty"`
 	RegionHelp   string              `json:"regionHelp,omitempty"`
+	Experimental bool                `json:"experimental,omitempty"`
 }
 
 func providerViews() []v1Provider {
 	descriptors := compute.Descriptors()
 	out := make([]v1Provider, 0, len(descriptors))
 	for _, d := range descriptors {
-		view := v1Provider{ID: d.ID, Label: d.Label, Summary: d.Summary, RegionHelp: d.RegionHelp, FreeSettings: d.FreeSettings, Fields: []v1ProviderField{}}
+		view := v1Provider{ID: d.ID, Label: d.Label, Summary: d.Summary, RegionHelp: d.RegionHelp, FreeSettings: d.FreeSettings, Experimental: d.Experimental, Fields: []v1ProviderField{}}
 		for _, f := range d.Fields {
 			view.Fields = append(view.Fields, v1ProviderField{Key: f.Key, Label: f.Label, Help: f.Help, Secret: f.Secret, Optional: f.Optional, Multiline: f.Multiline})
 		}

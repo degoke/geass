@@ -244,13 +244,13 @@ An agent uses the `set_function_trigger`, `remove_function_trigger`, and `invoke
 [Command line](/docs/guides/command-line/), [MCP server](/docs/guides/mcp-server/),
 [CLI commands](/docs/reference/cli/), and [MCP tools](/docs/reference/mcp-tools/).
 
-Through the REST API, `POST /api/apps/{id}/update` takes `functionMode`, `functionRuntime`, `functionCode`, and
-`functionTriggers`. `functionTriggers` is a JSON array of schedules. An empty value removes every schedule.
+Through the REST API, `PATCH /api/v1/apps/{id}` takes `functionMode`, `functionRuntime`, `functionCode`, and
+`functionTriggers`. `functionTriggers` is a JSON array of schedules. An empty string removes every schedule.
 
 ```bash title="Set the schedules of a function"
-curl -X POST https://geass.example.com/api/apps/report/update \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json" \
-  --data-urlencode 'functionTriggers=[{"name":"nightly","schedule":"0 3 * * *","path":"/nightly"}]'
+curl -X PATCH https://geass.example.com/api/v1/apps/report \
+  -H "Authorization: Bearer $GEASS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"functionTriggers": [{"name": "nightly", "schedule": "0 3 * * *", "path": "/nightly"}]}'
 ```
 
 ## Limits

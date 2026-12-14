@@ -74,7 +74,7 @@ func (s *Server) handleSharedDatabaseCreate(w http.ResponseWriter, r *http.Reque
 		effectiveRegion = org.Spec.Region
 	}
 	if effectiveRegion == "" {
-		effectiveRegion, _ = platform.DefaultRegion(r.Context(), s.system(), "")
+		effectiveRegion, _ = platform.DefaultRegion(r.Context(), s.system())
 	}
 	tags := splitNames(r.Form["runOnTags"])
 	if err := s.validateTags(r.Context(), effectiveRegion, tags); err != nil {

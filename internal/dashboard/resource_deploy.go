@@ -68,6 +68,10 @@ func (s *Server) handleDatabaseDeploy(w http.ResponseWriter, r *http.Request, na
 		return
 	}
 	fallback = workspaceResourceURL(db.Spec.Project, string(db.Spec.Environment), "databases", name, "settings")
+	if missing := externalConnectionMissing(&db); missing != "" {
+		redirectFormError(w, r, fallback, missing)
+		return
+	}
 	if db.Spec.Placement != geassv1alpha1.DatabasePlacementExternal {
 		est := platform.EstimateWorkload(databaseCreateWorkloadKind(db.Spec.Engine), db.Spec.HighAvailability, 0)
 		est = platform.EstimateFromResources(est.Label, databaseResources(&db), est.Replicas)
@@ -110,7 +114,7 @@ func (s *Server) handleProjectDeployPending(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	s.notifyChangeIn(projectName, "projects", projectName, "deploy")
-	if isJSONRequest(r) || isHXRequest(r) {
+	if isJSONRequest(r) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deployed": deployed})
 		return
 	}
@@ -167,6 +171,9 @@ func (s *Server) deployAllPendingInProject(w http.ResponseWriter, r *http.Reques
 		}
 		if len(platform.PendingKinds(db.Annotations, db.Spec.Deploy.Enabled)) == 0 {
 			continue
+		}
+		if missing := externalConnectionMissing(db); missing != "" {
+			return deployed, platform.Userf("%s: %s", db.Name, missing)
 		}
 		if db.Spec.Placement != geassv1alpha1.DatabasePlacementExternal {
 			est := platform.EstimateWorkload(databaseCreateWorkloadKind(db.Spec.Engine), db.Spec.HighAvailability, 0)

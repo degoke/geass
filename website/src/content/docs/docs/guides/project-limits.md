@@ -71,7 +71,7 @@ A CPU or memory limit refuses a copy that reserves nothing. Geass sets a reserva
 - A container that reserves no CPU counts as 50m.
 - A container that reserves no memory counts as 64Mi.
 
-The default is a reservation only, not a cap on use. So it never stops a container. A platform administrator can also apply the [noisy-neighbour limits](/docs/guides/tenant-limits/) of an organization, which can set other defaults.
+The default is a reservation only, not a cap on use. So it never stops a container.
 
 ## From the command line
 
@@ -86,7 +86,7 @@ geass projects quota clear morning-beach                # remove every limit
 
 An AI agent can read the limits with the `project_quota` tool. It can change them with `set_project_quota`, if its token has the admin role and the server is not read-only. See [MCP server](/docs/guides/mcp-server/).
 
-A script calls `POST /api/projects/<project>/quota` with a token that has the admin role. The environment limits are `cpu`, `memory`, `storage`, and `pods`. The whole-project limits are `projectCpu`, `projectMemory`, `projectStorage`, and `projectPods`. See the [REST API](/docs/reference/rest-api/).
+A script calls `POST /api/v1/projects/<project>/quota` with a token that has the admin role. The environment limits are `cpu`, `memory`, `storage`, and `pods`. The whole-project limits are `projectCpu`, `projectMemory`, `projectStorage`, and `projectPods`. See the [REST API](/docs/reference/rest-api/).
 
 ## What limits do not cover
 

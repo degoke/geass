@@ -58,7 +58,7 @@ fields behind the term. Sometimes the dashboard uses a friendlier word for the s
 
 **Compliance tag.** A node tag, such as `hipaa`, that is always reserved and that a project can require. When a project requires the tag, everything the project runs stays on those nodes. See [Compliance tags](/docs/guides/compliance-tags/).
 
-**Connection for machines.** A cloud connection with the purpose `Compute`. Geass uses its credentials to create and delete servers at a cloud or through a webhook. The clouds are Amazon EC2, Azure, DigitalOcean, Google Cloud, Hetzner, Linode, Oracle Cloud, OVHcloud, Scaleway, UpCloud, and Vultr. The connection belongs to the cluster, never to a project. Only an admin can use it. It is experimental. See [Cloud connections for machines](/docs/guides/connectors/clouds/).
+**Connection for machines.** A cloud connection with the purpose `Compute`. Geass uses its credentials to create and delete servers at a cloud or through a webhook. The clouds are Amazon EC2, DigitalOcean, and Hetzner. The connection belongs to the cluster, never to a project. Only an admin can use it. It is experimental. See [Cloud connections for machines](/docs/guides/connectors/clouds/).
 
 **Connector.** A card in **Settings** → **Connectors** (GitHub, Cloudflare, AWS, or PlanetScale). Connector is the word that the dashboard uses for a connection. See [Cloud connectors](/docs/guides/connectors/).
 

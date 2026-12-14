@@ -30,7 +30,7 @@ For the task-oriented view, see [How Geass works](/docs/overview/how-it-works/),
 | Printer column `Phase` | `.status.phase` |
 | Finalizer | None |
 
-Geass expects one cluster. When you create a project and more than one `GeassCluster` exists, the dashboard uses the cluster named in `GeassPlatformConfig` `spec.defaultClusterRef`. If that field is not set, the dashboard uses the first cluster.
+An install has one `GeassCluster`. Projects use that cluster and do not name it.
 
 ## Examples
 
@@ -336,7 +336,6 @@ In addition to the charts, the cluster controller keeps these objects in place:
 - **The release and the schema level.** The operator writes them to `status.release` and `status.schemaVersion` at the start of every reconcile. Before any controller starts, the operator also keeps the ConfigMap `geass-schema` in `geass-system`.
 - **The admission policies.** Geass creates each of these policies the first time that it is needed, and never removes it:
   - `geass-required-node-tags`, a ValidatingAdmissionPolicy and its binding, and `geass-required-node-tags-defaults`, a MutatingAdmissionPolicy and its binding (Kubernetes 1.36 or later). Geass creates them the first time that a project requires node tags. See [Compliance node tags](/docs/guides/compliance-tags/).
-  - `geass-pod-bandwidth`, a MutatingAdmissionPolicy and its binding (Kubernetes 1.36 or later). Geass creates it the first time that the limits of an organization name a bandwidth. See [Noisy-neighbour limits](/docs/guides/tenant-limits/#bandwidth).
 
 ```bash title="Inspect the cluster"
 kubectl -n geass-system get geassclusters

@@ -165,7 +165,7 @@ Geass connects only to what the features that you use need:
 - The installer downloads from GitHub and `get.k3s.io`.
 - The Helm controller downloads charts, and containerd pulls images, from public hosts.
 - When you connect them, the operator calls the GitHub, Cloudflare, AWS (S3 and IAM), and PlanetScale APIs.
-- For a connection for machines, the operator calls the API of that cloud: EC2, Azure Resource Manager, DigitalOcean, Compute Engine, Hetzner Cloud, Linode, Oracle Cloud, OVHcloud, Scaleway, UpCloud, Vultr, or your own webhook. The Azure driver also reads the public price list of Azure.
+- For a connection for machines, the operator calls the API of that cloud: EC2, DigitalOcean, Hetzner Cloud, or your own webhook.
 - The operator asks `api.ipify.org`, then `ifconfig.me`, for the public IP of the server. The operator does this only when no node reports a public IP and the operator needs the address for dashboard DNS or for the dashboard at the public IP address.
 - cert-manager talks to Let's Encrypt (`acme-v02.api.letsencrypt.org`) after the certificate issuer exists.
 - Geass posts to the webhook URLs that you add to a project.

@@ -190,7 +190,6 @@ func TestTheProjectIsMadeAgainUnderTheNameItsBackupsAreFiledUnderWithAConnection
 	require.NoError(t, c.Get(context.Background(), client.ObjectKey{Name: "shop", Namespace: platform.SystemNamespace}, &project),
 		"the folder is named for the project, and a restore reads the backups from it")
 	require.Equal(t, "Shop", project.Spec.DisplayName)
-	require.Equal(t, "default", project.Spec.ClusterRef.Name)
 	require.Equal(t, []string{"production"}, project.Spec.Environments)
 	require.NotNil(t, project.Spec.BackupStorage, "so that the databases restored from them are protected where the old ones were")
 	require.Equal(t, "acme-backups", project.Spec.BackupStorage.Bucket)

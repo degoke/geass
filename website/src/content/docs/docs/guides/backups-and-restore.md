@@ -46,18 +46,7 @@ These rules apply:
 - **Remove** leaves the stored backups where they are. A database with no backups yet cannot start backups until you choose storage again.
 - Geass names the bucket `geass-backups-` and 12 random characters, in the region of the connection.
 
-To select the bucket name and the region, use the REST API with a workspace admin token:
-
-```bash
-curl -X POST https://geass.example.com/api/projects/proj-1a2b3c4d/backup-storage \
-  -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json" \
-  --data-urlencode connection=prod-aws \
-  --data-urlencode bucket=acme-storefront-backups \
-  --data-urlencode region=eu-west-1
-```
-
-To clear the choice, send `remove=on`. If you save again with the same connection and no `bucket`, Geass keeps the bucket. A different connection gets a new bucket name. Viewers cannot see which bucket a project uses.
+The dashboard has no control yet to select the bucket name and the region. If you save again with the same connection, Geass keeps the bucket. A different connection gets a new bucket name. Viewers cannot see which bucket a project uses.
 
 :::caution
 Use the generated name unless you know that the name is yours. If another AWS account owns the bucket, Geass reports the bucket as created, and backups then fail with an access error.
@@ -90,7 +79,7 @@ The keys of the connection need permission for these actions:
 
 These changes apply immediately, without a deploy and without a restart. **Keep backups for** sets how far back you can restore. A longer period uses more storage in your AWS account. If you lower it, Geass can remove backups older than the new period.
 
-Through the API, send `backups=on` or `backups=off`, and `backupRetentionDays` (1 to 365), to `POST /api/databases/<ID>/update`.
+Through the API, send `"backups": "on"` or `"backups": "off"`, and `backupRetentionDays` (1 to 365), in `PATCH /api/v1/databases/<ID>`.
 
 When you turn backups off, Geass stops taking backups. It keeps the backups that it has for seven days, and then removes them. The panel says "Backups from before they were turned off are kept until" and the date. If you turn backups on again, a new set starts.
 
@@ -161,10 +150,10 @@ A restore needs room on the cluster, like any new database.
 
 ### Restore from the API
 
-To find the name of the backups of a database, list them:
+To find the name of the backups of a database, read it from the database:
 
 ```bash
-geass api GET /bootstrap | jq -r '.backupArchives.items[].metadata.name'
+geass api GET /databases/orders | jq -r '.status.backup.archive'
 ```
 
 Then start the restore:

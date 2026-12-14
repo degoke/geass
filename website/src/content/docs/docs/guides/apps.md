@@ -212,7 +212,7 @@ service. See [Delete a service](#delete-a-service).
 
 ### Settings only available through the API
 
-The dashboard has no form for these settings. Send them to `POST /api/apps/{id}/update`. See the
+The dashboard has no form for these settings. Send them in `PATCH /api/v1/apps/{id}`. See the
 [REST API](/docs/reference/rest-api/).
 
 | Field | Meaning |
@@ -432,9 +432,9 @@ spec:
 `spec.project` is the project ID, not its name. To edit a service made this way in the dashboard, first click
 **Redeploy** on it. The dashboard forms need the copy that a dashboard deploy records.
 
-Through the API, `POST /api/apps/create` makes a draft from `project`, `environment`, and `image`. For a repository, send
-`source=git` with `repository` and `branch`. For a function, send `source=function` with `runtime`. Add `draft=on` to
-get a generated ID. `POST /api/apps/{id}/deploy` deploys the draft. See the [REST API](/docs/reference/rest-api/).
+Through the API, `POST /api/v1/apps` makes a draft from `project`, `environment`, `"source": "image"`, and `image`. For
+a repository, send `"source": "git"` with `repository` and `branch`. For a function, send `"source": "function"` with
+`runtime`. Add `"draft": true` to get a generated ID. `POST /api/v1/apps/{id}/deploy` deploys the draft. See the [REST API](/docs/reference/rest-api/).
 
 ## Related
 

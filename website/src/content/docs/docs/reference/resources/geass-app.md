@@ -425,13 +425,8 @@ Fields that reference other objects resolve them in different namespaces. A wron
 | `spec.metrics.path` | string | `/metrics` | none | The HTTP path to scrape. |
 | `spec.metrics.port` | string | `http` | none | The name of the Service port to scrape. |
 | `spec.logs.archiveStoreRef.name` | string | none | none | An object store that receives the log of each build. See [GeassBuild](/docs/reference/resources/geass-build/). |
-| `spec.logs.retentionHours` | integer | none | 1 or more | Stored, but nothing reads it. See the caution below. |
 
 The operator creates only one Service port, named `http`. The ServiceMonitor endpoint refers to a Service port by name, so `http` is the only value of `metrics.port` that matches. See [Observability](/docs/guides/observability/).
-
-:::caution
-Do not rely on `spec.logs.retentionHours`. The operator and the dashboard do not read it. The CRD describes it as the retention of archived logs, but nothing uses it. Only `archiveStoreRef` has an effect, and only for build logs.
-:::
 
 ### Build and start command
 
@@ -579,7 +574,7 @@ The dashboard records state in these annotations:
 | `geass.dev/github-deployment` | Where the operator last reported a repository service's deploy to GitHub, as `<commit>:<GitHub deployment ID>:<state>:<deploy revision>`. The state is `created`, `in_progress`, `success`, or `failure`. This annotation prevents a deploy from being reported two times. A deploy that succeeded is not reported again when the service restarts or scales. An ID of `0` is a service that was already running when the operator first looked at it. Such a service gets a record, and nothing is sent. See [Reporting back to GitHub](/docs/guides/github-and-builds/#reporting-back-to-github). |
 | `geass.dev/display-name` | The label that the dashboard shows. |
 
-While `pending-updates` is greater than zero on a deployed service, the operator runs the snapshot in `geass.dev/last-deployed`, not the live spec. This keeps saved edits frozen until you deploy them. A few settings never replace the pods. These settings use the live spec, and they take effect when you save: `replicas`, `autoscaling`, `scaleToZero`, `ingress` (all of it), `metrics`, `logs.retentionHours`, `deploy.failureThreshold`, `deploy.pauseOnFailure`, `deploy.rollbackOnFailure`, and `source.git.watchPatterns`. Everything else waits for a deploy, including a function's mode and schedules. The dashboard labels live settings **Applies instantly**. When you save, the dashboard tells you `Saved. Applied now` or `Saved. Deploy to apply them`.
+While `pending-updates` is greater than zero on a deployed service, the operator runs the snapshot in `geass.dev/last-deployed`, not the live spec. This keeps saved edits frozen until you deploy them. A few settings never replace the pods. These settings use the live spec, and they take effect when you save: `replicas`, `autoscaling`, `scaleToZero`, `ingress` (all of it), `metrics`, `deploy.failureThreshold`, `deploy.pauseOnFailure`, `deploy.rollbackOnFailure`, and `source.git.watchPatterns`. Everything else waits for a deploy, including a function's mode and schedules. The dashboard labels live settings **Applies instantly**. When you save, the dashboard tells you `Saved. Applied now` or `Saved. Deploy to apply them`.
 
 You can add secret variables to a draft. The Secret that `spec.secretRef` names stays in `geass-system` until the first deploy, and the deploy copies it into the namespace. The operator deletes that Secret, and `<app>-secrets`, only when you delete the service.
 

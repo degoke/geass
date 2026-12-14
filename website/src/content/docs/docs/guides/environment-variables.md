@@ -78,9 +78,8 @@ A reference puts the connection details of a database or bucket into the service
 
 On the canvas, a line now joins the service to the database or bucket.
 
-The banner is the only way to open the dialog. After you dismiss the banner, your browser does not show it again. To
-add a reference after that, use the API: `POST /api/apps/{id}/attach`, in the table under
-[Through the API](#through-the-api).
+The banner is the only way to open the dialog. After you dismiss the banner, your browser does not show it again. The
+dashboard has no other control to add a reference yet.
 
 Geass adds these variables for the resource that you select:
 
@@ -197,35 +196,32 @@ deploy immediately. An agent uses the `list_variables`, `set_variable`, and `uns
 
 ## Through the API
 
-All of these requests work with a workspace admin token. They take a form body, except the first, and answer with
-JSON that includes `"ok": true`. A project token can set and delete variables and secrets, replace the variables, and
-delete references for the services in its environment. It cannot change shared variables or add references.
+All of these requests work with a workspace admin token. They take a JSON body and answer with JSON. A project token
+can set and delete variables and secrets for the services in its environment. It cannot set shared variables.
 
 | Action | Request |
 | --- | --- |
-| List the variables of a service | `GET /api/apps/{id}/variables`. It never returns secret values. |
-| Set a variable | `POST /api/apps/{id}/config/set` with `key` and `value` |
-| Delete a variable | `POST /api/apps/{id}/config/delete` with `key` |
-| Replace all variables | `POST /api/apps/{id}/config/raw` with `configJSON`, a JSON object of strings |
-| Set a secret | `POST /api/apps/{id}/secrets/set` with `key` and `value`. Both must have a value. |
-| Delete a secret | `POST /api/apps/{id}/secrets/delete` with `key` |
-| Delete a reference | `POST /api/apps/{id}/env/delete` with `key` |
-| Add a reference | `POST /api/apps/{id}/attach` with `kind` (`database` or `object-store`) and `name` (the resource ID) |
-| Attach shared variables | `POST /api/apps/{id}/shared-variables/save` with one `sharedVariable` per name |
-| Set a shared variable | `POST /api/projects/{project}/variables/save` with `environment`, `name`, `value`, and `secret=on` for a secret |
-| Delete a shared variable | `POST /api/projects/{project}/variables/delete` with `environment` and `name` |
+| List the variables of a service | `GET /api/v1/apps/{id}/variables`. It never returns secret values. |
+| Set a variable | `POST /api/v1/apps/{id}/config/set` with `key` and `value` |
+| Delete a variable | `POST /api/v1/apps/{id}/config/delete` with `key` |
+| Set a secret | `POST /api/v1/apps/{id}/secrets/set` with `key` and `value`. Both must have a value. |
+| Delete a secret | `POST /api/v1/apps/{id}/secrets/delete` with `key` |
+| Set a shared variable | `POST /api/v1/projects/{project}/variables/save` with `environment`, `name`, `value`, and `"secret": true` for a secret |
+
+To replace all variables, add or delete a reference, attach shared variables, or delete a shared variable, use the
+dashboard.
 
 ```bash title="Set a variable and a secret, then deploy"
-curl -X POST https://geass.example.com/api/apps/amber-fern/config/set \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json" \
-  -d key=LOG_LEVEL -d value=info
+curl -X POST https://geass.example.com/api/v1/apps/amber-fern/config/set \
+  -H "Authorization: Bearer $GEASS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"key": "LOG_LEVEL", "value": "info"}'
 
-curl -X POST https://geass.example.com/api/apps/amber-fern/secrets/set \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json" \
-  -d key=STRIPE_KEY --data-urlencode value=sk_test_example
+curl -X POST https://geass.example.com/api/v1/apps/amber-fern/secrets/set \
+  -H "Authorization: Bearer $GEASS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"key": "STRIPE_KEY", "value": "sk_test_example"}'
 
-curl -X POST https://geass.example.com/api/apps/amber-fern/deploy \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json"
+curl -X POST https://geass.example.com/api/v1/apps/amber-fern/deploy \
+  -H "Authorization: Bearer $GEASS_TOKEN"
 ```
 
 See the [REST API](/docs/reference/rest-api/) for authentication and errors.

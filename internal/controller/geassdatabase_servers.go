@@ -18,7 +18,6 @@ package controller
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
 
@@ -35,7 +34,6 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
-	"github.com/degoke/geass/pkg/helmchart"
 	"github.com/degoke/geass/pkg/platform"
 )
 
@@ -67,8 +65,7 @@ const (
 
 	redisDataPath = "/data"
 
-	messageReplacingChart = "Replacing the %s chart with Geass's own server"
-	serverStopGrace       = int64(60)
+	serverStopGrace = int64(60)
 )
 
 // serverSpec is what one engine contributes to the StatefulSet and Services of its server.
@@ -231,28 +228,14 @@ func mysqlServer(db *geassv1alpha1.GeassDatabase, storageClass string) serverSpe
 	}
 }
 
-// reconcileRedis runs the Redis server of a database. A database that was made on the Bitnami chart is moved to
-// the server first: Redis keeps nothing on disk, so the move costs what any restart of the pod does.
+// reconcileRedis runs the Redis server of a database.
 func (r *GeassDatabaseReconciler) reconcileRedis(ctx context.Context, db *geassv1alpha1.GeassDatabase, wsNS string, placement platform.Placement) (ctrl.Result, error) {
-	if waiting, err := r.retireChart(ctx, wsNS, redisDatabaseChartName(db.Name), platform.RedisServerName(db.Name), "Redis"); err != nil {
-		return r.setNotReady(ctx, db, err.Error())
-	} else if waiting != "" {
-		return r.setNotReady(ctx, db, waiting)
-	}
 	return r.reconcileServer(ctx, db, wsNS, redisServer(db), placement, redisDatabaseHost(db, wsNS), platform.RedisDefaultPort, "redis")
 }
 
-// reconcileMySQL runs the MySQL server of a database. One that is still the Bitnami chart is left exactly as it
-// is: its data is on a volume the chart made, and moving it is not done without being asked. One that asks for
-// high availability is a MOCO cluster, and any other is a single server.
+// reconcileMySQL runs the MySQL server of a database. One that asks for high availability is a MOCO cluster, and
+// any other is a single server.
 func (r *GeassDatabaseReconciler) reconcileMySQL(ctx context.Context, db *geassv1alpha1.GeassDatabase, wsNS, storageClass string, placement platform.Placement) (ctrl.Result, error) {
-	_, err := helmchart.Get(ctx, r.Client, mysqlChartName(db.Name))
-	switch {
-	case err == nil:
-		return r.reconcileHelmDatabase(ctx, db, wsNS, mysqlChartName(db.Name), platform.MySQLReleaseChart, platform.MySQLChartRepo, platform.MySQLChartVersion, mysqlValues(db, storageClass, placement), mysqlHost(db, wsNS), platform.MySQLDefaultPort, "mysql", placement)
-	case !apierrors.IsNotFound(err):
-		return r.setNotReady(ctx, db, err.Error())
-	}
 	backend, message, err := r.mysqlBackend(ctx, db, wsNS)
 	switch {
 	case err != nil:
@@ -267,32 +250,6 @@ func (r *GeassDatabaseReconciler) reconcileMySQL(ctx context.Context, db *geassv
 		return r.reconcileMySQLHA(ctx, db, wsNS, storageClass, placement)
 	}
 	return r.reconcileServer(ctx, db, wsNS, mysqlServer(db, storageClass), placement, mysqlHost(db, wsNS), platform.MySQLDefaultPort, "mysql")
-}
-
-// retireChart takes a database off the chart that used to run its server. It returns a message while the chart
-// is still being removed. The server is made only once the chart is gone and has taken its StatefulSet with it:
-// the two use the same names, and a StatefulSet that Helm owns would be deleted with its release.
-func (r *GeassDatabaseReconciler) retireChart(ctx context.Context, wsNS, chartName, serverName, what string) (string, error) {
-	waiting := fmt.Sprintf(messageReplacingChart, what)
-	if _, err := helmchart.Get(ctx, r.Client, chartName); err == nil {
-		if err := helmchart.Delete(ctx, r.Client, chartName); err != nil {
-			return "", err
-		}
-		return waiting, nil
-	} else if !apierrors.IsNotFound(err) {
-		return "", err
-	}
-	sts := &appsv1.StatefulSet{}
-	switch err := r.Get(ctx, client.ObjectKey{Name: serverName, Namespace: wsNS}, sts); {
-	case apierrors.IsNotFound(err):
-		return "", nil
-	case err != nil:
-		return "", err
-	}
-	if sts.Labels[platform.K8sLabelManagedBy] == "Helm" {
-		return waiting, nil
-	}
-	return "", nil
 }
 
 // reconcileServer makes the StatefulSet and Services of a server, waits for its pod, and then publishes the

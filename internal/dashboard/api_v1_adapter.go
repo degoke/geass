@@ -105,7 +105,7 @@ func v1Mutation(r *http.Request) (*http.Request, error) {
 
 	form := url.Values{}
 	if secretInAddress(legacyPath, r.URL.Query()) {
-		return nil, errors.New("send the token, the webhook secret and the password in the body, never in the address, where proxies log them")
+		return nil, errors.New("send the password in the body, never in the address, where proxies log them")
 	}
 	// Query parameters first: a DELETE has no body to carry a confirmation.
 	maps.Copy(form, r.URL.Query())
@@ -174,8 +174,6 @@ func v1LegacyPath(method string, parts []string) (string, map[string]string, boo
 		return "/api/users/remove", map[string]string{formUsername: parts[1]}, true
 	case kind == "users" && len(parts) == 3 && method == http.MethodPost && (parts[2] == formRole || parts[2] == "password"):
 		return "/api/users/" + parts[2], map[string]string{formUsername: parts[1]}, true
-	case kind == tagGitHub && len(parts) >= 3 && parts[1] == kindConnections:
-		return v1GitHubLegacyPath(method, parts[2:])
 	case kind == kindProjects && method == http.MethodPost && len(parts) == 3 && parts[2] == pathEnvironments:
 		// The dashboard adds an environment at .../environments/create, so the path v1 documents is not its own.
 		return "/api/projects/" + parts[1] + "/environments/create", nil, true
@@ -185,31 +183,9 @@ func v1LegacyPath(method string, parts []string) (string, map[string]string, boo
 	return "", nil, false
 }
 
-// secretInAddress is whether a write that takes a secret carries it in its query: a token or a webhook secret for a
-// GitHub App connection, a password for a dashboard user.
+// secretInAddress is whether a write that takes a secret carries it in its query: a password for a dashboard user.
 func secretInAddress(legacyPath string, query url.Values) bool {
-	switch {
-	case strings.HasPrefix(legacyPath, "/api/github/connections/"):
-		return query.Has(formToken) || query.Has(formWebhookSecret)
-	case strings.HasPrefix(legacyPath, "/api/users/"):
-		return query.Has("password")
-	}
-	return false
-}
-
-// v1GitHubLegacyPath maps the writes to a GitHub App connection (the path after /github/connections/) to the dashboard
-// routes that do them: PUT makes or changes, DELETE removes, and the token of an installation is PUT.
-func v1GitHubLegacyPath(method string, rest []string) (string, map[string]string, bool) {
-	base := "/api/github/connections/" + strings.Join(rest, "/")
-	switch {
-	case len(rest) == 1 && method == http.MethodPut, len(rest) == 3 && rest[1] == "installations" && method == http.MethodPut:
-		return base + "/" + verbSave, nil, true
-	case len(rest) == 1 && method == http.MethodDelete, len(rest) == 3 && rest[1] == "installations" && method == http.MethodDelete:
-		return base + "/" + dashboardLiteralDelete, nil, true
-	case len(rest) == 4 && rest[1] == "installations" && rest[3] == formToken && method == http.MethodPut:
-		return base, nil, true
-	}
-	return "", nil, false
+	return strings.HasPrefix(legacyPath, "/api/users/") && query.Has("password")
 }
 
 // v1BodyToForm reads a request body as the form the handlers expect. A form body is taken as it is. A JSON
