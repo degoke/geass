@@ -145,7 +145,7 @@ type AskEtcdSnapshots struct {
 	Choice *EtcdSnapshotsChoice
 	// Flag is --etcd-snapshots.
 	Flag bool
-	// K3sVersion is the release being installed, empty for the current stable one.
+	// K3sVersion is the release being installed.
 	K3sVersion string
 	// NoPrompt means the terminal is not asked: a server that joins a cluster does what the cluster's others do, and
 	// that is for the person to say with --etcd-snapshots.

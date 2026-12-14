@@ -19,6 +19,9 @@ The first public release, open source under the Apache License 2.0.
 
 ### Added
 
+- **A new cluster is built on a tested K3s.** Without `--k3s-version`, the installer installs `v1.36.5+k3s1`, the K3s
+  release that this Geass release is tested on. The installer
+  ignores an `INSTALL_K3S_VERSION` or `INSTALL_K3S_EXEC` that is set in its environment.
 - **Settings > Registry for the platform.** An admin sets where repository builds push, and the login, in the
   dashboard. **Remove registry** takes both away. The v1 API has `GET /settings/registry`,
   `POST /settings/registry/save`, and `POST /settings/registry/clear`. A password in the address gets `400`.
