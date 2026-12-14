@@ -70,10 +70,10 @@ The command in [Install](#install) installs the newest release. To install a spe
 that release, and set `GEASS_VERSION` to the same tag:
 
 ```bash
-curl -sfL https://github.com/degoke/geass/releases/download/v0.1.0/install.sh | sudo env GEASS_VERSION=v0.1.0 sh
+curl -sfL https://github.com/degoke/geass/releases/download/v0.0.1/install.sh | sudo env GEASS_VERSION=v0.0.1 sh
 ```
 
-Replace `v0.1.0` with a tag from the Releases page of the project. To check the files that you download, see
+Replace `v0.0.1` with a tag from the Releases page of the project. To check the files that you download, see
 [How the installer works](/docs/operations/installer/#check-what-you-download).
 
 ## Install the command line (optional)

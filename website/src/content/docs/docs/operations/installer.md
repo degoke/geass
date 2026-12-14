@@ -11,7 +11,7 @@ To install Geass, you do not need this page. See [Install Geass](/docs/getting-s
 Every release has a `SHA256SUMS` file. This file lists the installer, the command line, and the two install scripts, and the scripts check the files against it for you. Each file also has signed build provenance. The provenance shows which workflow run and which commit built the file. You can check a file yourself, from the release page or with the GitHub CLI:
 
 ```bash
-gh release download v0.1.0 --repo degoke/geass --pattern 'geass-linux-amd64' --pattern SHA256SUMS
+gh release download v0.0.1 --repo degoke/geass --pattern 'geass-linux-amd64' --pattern SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 gh attestation verify geass-linux-amd64 --repo degoke/geass
 ```
