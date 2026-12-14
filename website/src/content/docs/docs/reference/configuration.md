@@ -309,7 +309,7 @@ There is one, named `platform`, in `geass-system`. For the schema, see [GeassPla
 | `githubAppRef` | The Secret that holds the GitHub App | **Settings** → **Connectors** → GitHub |
 | `prometheusURL` | Where to query metrics | `kubectl` only |
 | `observability.external` | Metrics and log stores outside the cluster. Prometheus remote-writes to one, and Fluent Bit sends to the other, each with a tenant and credentials from a Secret. The dashboard reads metrics and log history from them. See [Send metrics and logs outside the cluster](/docs/guides/observability/#send-metrics-and-logs-outside-the-cluster) | `kubectl` only |
-| `registry.repository`, `registry.credentialRef` | The image destination and login for repository builds when a service sets none. The nodes also pull the built image with this login | `kubectl` only |
+| `registry.repository`, `registry.credentialRef` | The image destination and login for repository builds when a service sets none. The nodes also pull the built image with this login | **Settings** → **Registry** |
 | `tenancy.sandbox.runtimeClassName`, `.skipOnReservedNodes`, `.databaseRestarts` | Run the services, schedules, builds, and database servers of organizations under a sandboxed runtime (gVisor, Kata). Also say when a running database is restarted into that runtime. See [Sandboxed runtime for organizations](/docs/operations/sandboxed-runtime/) | `kubectl` only |
 | `tenancy.registry.policy` | Never give the builds of organizations the registry login of the platform, and keep the images of each organization apart. See [Registry isolation for organizations](/docs/operations/registry-isolation/) | `kubectl` only |
 

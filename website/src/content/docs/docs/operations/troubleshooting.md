@@ -653,19 +653,11 @@ branch, or use `POST /api/v1/apps/<service>/build`.
 :::note
 Geass builds push to a registry that you configure. Geass has no registry of its own. Without a registry, the service
 does not build and shows `no container registry is set for builds`. The destination comes from
-`spec.build.registry.repository` on the service. Or, for every service, it comes from `spec.registry.repository` on the
-`platform` object. The dashboard has no control for the platform registry yet. To set it, use `kubectl` with a Secret
-of type `kubernetes.io/dockerconfigjson` in `geass-system`, named in `credentialRef`:
-
-```bash
-kubectl -n geass-system patch geassplatformconfig platform --type merge \
-  -p '{"spec":{"registry":{"repository":"ghcr.io/example/storefront","credentialRef":{"name":"registry-credentials"}}}}'
-```
-
-The `platform` object exists after you save a dashboard domain, or connect GitHub or Cloudflare. Before that, the patch
-fails. Geass passes the repository value to Kaniko as the image to push. So if different services need different
-images, set the value for each service. The nodes pull the built image with a copy of the same login. That copy is the
-Secret `<service>-registry-pull` in the environment namespace.
+`spec.build.registry.repository` on the service. Or, for every service, it comes from the platform registry. To set the
+platform registry, click **Settings** → **Registry**. See
+[Set the registry](/docs/guides/github-and-builds/#set-the-registry). Geass passes the repository value to Kaniko as the
+image to push. So if different services need different images, set the value for each service. The nodes pull the built
+image with a copy of the same login. That copy is the Secret `<service>-registry-pull` in the environment namespace.
 :::
 
 ## Domains and certificates

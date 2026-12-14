@@ -5,7 +5,7 @@ import { AddonSettings } from "@/components/AddonSettings";
 import { AlertSettings } from "@/components/AlertSettings";
 import { AuthSettings } from "@/components/AuthSettings";
 import { UsersSettings } from "@/components/UsersSettings";
-import { OrgRegistrySettings } from "@/components/OrgRegistrySettings";
+import { RegistrySettings } from "@/components/RegistrySettings";
 import { AppLink } from "@/components/AppLink";
 import { Button, KeyValueTable } from "@/components/geass-ui";
 import { SETTINGS_LINKS } from "@/lib/platform-nav";
@@ -131,7 +131,7 @@ export function PlatformSettingsPage({ data, page, reload }) {
   if (page === "registry") {
     return (
       <SettingsSection title="Registry" flat>
-        <OrgRegistrySettings mutable={canMutate(data) && !isPlatformSession(data)} />
+        <RegistrySettings mutable={canMutate(data)} platform={isPlatformSession(data)} />
       </SettingsSection>
     );
   }

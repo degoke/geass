@@ -19,6 +19,9 @@ The first public release, open source under the Apache License 2.0.
 
 ### Added
 
+- **Settings > Registry for the platform.** An admin sets where repository builds push, and the login, in the
+  dashboard. **Remove registry** takes both away. The v1 API has `GET /settings/registry`,
+  `POST /settings/registry/save`, and `POST /settings/registry/clear`. A password in the address gets `400`.
 - **First sign-in with a setup link.** The installer creates no user and prints no password. On a cluster whose
   dashboard has no users, it prints a setup link, `https://<public IP>/setup#<token>`. The link opens **Create your
   admin**, where you choose the username and a password of 12 characters or more. Then Geass signs you in. The link

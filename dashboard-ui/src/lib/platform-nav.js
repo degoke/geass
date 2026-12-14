@@ -67,15 +67,14 @@ export const SETTINGS_LINKS = [
   { id: "organizations", label: "Organizations", to: "/settings/organizations", active: (path) => path.startsWith("/settings/organizations") },
   { id: "alerts", label: "Alerts", to: "/settings/alerts", tenant: true, active: (path) => path.startsWith("/settings/alerts") },
   { id: "addons", label: "Add-ons", to: "/settings/addons", active: (path) => path.startsWith("/settings/addons") },
-  // `orgOnly` is shown to organizations and not to the platform, whose registry is set under Connectors.
-  { id: "registry", label: "Registry", to: "/settings/registry", tenant: true, orgOnly: true, active: (path) => path.startsWith("/settings/registry") },
+  { id: "registry", label: "Registry", to: "/settings/registry", tenant: true, active: (path) => path.startsWith("/settings/registry") },
   { id: "object", label: "Object storage", to: "/object-storage", active: (path) => path.startsWith("/object-storage") },
   { id: "databases", label: "Databases", to: "/shared-databases", active: (path) => path.startsWith("/shared-databases") },
 ];
 
 /** The settings links a session is shown: all of them for the platform, and only the organization's own for an organization. */
 export function settingsLinksFor(platform) {
-  return platform ? SETTINGS_LINKS.filter((item) => !item.orgOnly) : SETTINGS_LINKS.filter((item) => item.tenant);
+  return platform ? SETTINGS_LINKS : SETTINGS_LINKS.filter((item) => item.tenant);
 }
 
 export const FOOTER_LINKS = [

@@ -54,6 +54,14 @@ var v1Operations = []v1Operation{
 		{"profile", jsonString, "For monitoring: lite or full", false},
 		{"retentionDays", jsonInteger, "For logging: how many days logs are kept, 1 to 90", false},
 	}, false},
+	{http.MethodGet, "/settings/registry", "Where repository builds push their images when a service names no registry, and whether they log in. The login is never returned. An admin only", accessAdmin, tagService, nil, false},
+	{http.MethodPost, "/settings/registry/save", "Set where repository builds push their images. The login is optional, and is stored in a Secret. An admin only", accessAdmin, tagService, []v1Field{
+		{"repository", jsonString, "The repository images are pushed to, such as ghcr.io/acme/builds", true},
+		{formUsername, jsonString, "The registry username. Send it with password, or send neither", false},
+		{"password", jsonString, "The registry password or token. Send it in the body, never in the address", false},
+		{"keepExisting", jsonBoolean, "true to keep the saved login when username and password are empty", false},
+	}, false},
+	{http.MethodPost, "/settings/registry/clear", "Remove the registry and its saved login. Builds of services that name no registry stop until one is set. An admin only", accessAdmin, tagService, nil, false},
 	{http.MethodPost, "/settings/addons/{name}/retry", "Start the install of an add-on over, when it is Failed because its install job failed or was suspended. The operator deletes the stuck job and K3s makes a new one. An admin only", accessAdmin, tagService, nil, false},
 
 	// ---- signing in ----

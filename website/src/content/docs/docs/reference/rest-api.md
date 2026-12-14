@@ -210,6 +210,9 @@ that a write accepts.
 | `GET /usage` | Any | none | What each project reserves and uses. See [Usage](#usage) |
 | `GET /settings/addons` | Admin | none | The add-ons that you can turn on and off, in the order `serverless`, `longhorn`, `monitoring`, `logging`: `{"addons":[{"name","title","enabled","state","reason","message","installed","canRetry","canDisable","keptWhenOff", "profile","profiles","retentionDays"}],"retryPending"}`. `state` is `Off`, `Installing`, `Ready`, or `Failed`. See [Add-ons](#add-ons) |
 | `POST /settings/addons/{name}/save` | Admin | `enabled` (`true` or `false`), `profile` (`monitoring`: `lite` or `full`), `retentionDays` (`logging`: 1 to 90) | Turns an add-on on or off, or changes its options. A field that you do not send stays as it is. `400` for `longhorn` with `enabled` `false`, because Geass never removes replicated storage |
+| `GET /settings/registry` | Admin | none | Where repository builds push when a service names no registry: `{"repository","configured","hasLogin"}`. The login is never returned |
+| `POST /settings/registry/save` | Admin | `repository` (required), `username` and `password` (both or neither), `keepExisting` (`true` keeps the saved login) | Sets the platform registry. Send `password` in the body. A `password` in the address gets `400` |
+| `POST /settings/registry/clear` | Admin | none | Removes the platform registry and the login that the dashboard saved |
 | `POST /settings/addons/{name}/retry` | Admin | none | Asks the operator to start the install of an add-on over. `409` when the add-on is not `Failed` with a reason that a new job can put right, or when another retry waits |
 
 #### Sign-in and tokens

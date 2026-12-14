@@ -183,9 +183,10 @@ func v1LegacyPath(method string, parts []string) (string, map[string]string, boo
 	return "", nil, false
 }
 
-// secretInAddress is whether a write that takes a secret carries it in its query: a password for a dashboard user.
+// secretInAddress is whether a write that takes a secret carries it in its query: a password for a dashboard user or a
+// registry.
 func secretInAddress(legacyPath string, query url.Values) bool {
-	return strings.HasPrefix(legacyPath, "/api/users/") && query.Has("password")
+	return (strings.HasPrefix(legacyPath, "/api/users/") || strings.HasPrefix(legacyPath, "/api/settings/registry/")) && query.Has("password")
 }
 
 // v1BodyToForm reads a request body as the form the handlers expect. A form body is taken as it is. A JSON

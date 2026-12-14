@@ -122,7 +122,17 @@ Geass uses the first of these registries that is set:
 1. The registry of the service itself. Only a manifest can set it. See [Under the hood](#under-the-hood).
 2. For a project of an [organization](/docs/guides/organizations-and-workspaces/#builds-and-the-registry), the registry
    of the organization. An organization admin sets it under **Settings** → **Registry**.
-3. The platform registry. The dashboard has no control for it yet.
+3. The platform registry. An admin sets it under **Settings** → **Registry**.
+
+To set the platform registry, do these steps:
+
+1. Click **Settings** → **Registry**.
+2. Click **Set a registry**.
+3. In **Repository**, enter the repository that builds push to, such as `ghcr.io/acme/builds`.
+4. If the registry needs a login, enter **Username** and **Password or token**.
+5. Click **Save**.
+
+To remove the platform registry and its login, click **Remove registry**.
 
 Know these facts about the registry:
 

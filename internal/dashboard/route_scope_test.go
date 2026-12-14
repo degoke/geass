@@ -119,8 +119,8 @@ func TestEveryRouteTheV1APIDocumentsIsClassified(t *testing.T) {
 		switch path {
 		case "/api/v1/nodes", "/api/v1/cluster/metrics", "/api/v1/operator/metrics":
 			continue
-		case "/api/v1/settings/addons":
-			// What the cluster runs and how it is doing: the platform's administrators' (addons_test.go).
+		case "/api/v1/settings/addons", "/api/v1/settings/registry":
+			// What the cluster runs and where its builds push: the platform's administrators'.
 			continue
 		case "/api/v1/users":
 			// The people who sign in with a password are the platform's (TestDashboardUsersAreThePlatformsAlone).

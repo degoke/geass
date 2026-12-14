@@ -6,16 +6,16 @@ import { alertError, notify } from "@/lib/notify";
 import { Badge, Button, Field, Input, Muted } from "@/components/geass-ui";
 
 /**
- * Where an organization's builds push their images. Without a registry of its own, its builds use the platform's, with the
- * platform's login in their namespace; with one, they push there with a login that is the organization's and is kept in a
- * Secret, never sent back to the browser.
+ * Where builds push their images: the platform's registry, or an organization's own. The login is kept in a Secret and is
+ * never sent back to the browser.
  */
-export function OrgRegistrySettings({ mutable }) {
-  const registry = useQuery({ queryKey: ["org-registry"], queryFn: () => api("/api/registry"), enabled: mutable, staleTime: 0, refetchOnMount: "always" });
+export function RegistrySettings({ mutable, platform }) {
+  const base = platform ? "/settings/registry" : "/registry";
+  const registry = useQuery({ queryKey: [platform ? "platform-registry" : "org-registry"], queryFn: () => api(`/api${base}`), enabled: mutable, staleTime: 0, refetchOnMount: "always" });
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState("");
 
-  if (!mutable) return <Muted size="sm" className="rw-settings-empty-inline">Only organization administrators can manage the registry.</Muted>;
+  if (!mutable) return <Muted size="sm" className="rw-settings-empty-inline">Only administrators can manage the registry.</Muted>;
   if (registry.isLoading) return <Muted size="sm" className="rw-settings-empty-inline">Loading…</Muted>;
   if (registry.isError) return <Muted size="sm" className="rw-settings-empty-inline">{registry.error.message}</Muted>;
   const saved = registry.data;
@@ -38,14 +38,14 @@ export function OrgRegistrySettings({ mutable }) {
   const save = async (event) => {
     event.preventDefault();
     const keep = saved.hasLogin && form.username === "" && form.password === "";
-    if (await run("save", "/registry/save", { repository: form.repository.trim(), username: form.username.trim(), password: form.password, ...(keep ? { keepExisting: "on" } : {}) }, "Registry saved")) setForm(null);
+    if (await run("save", `${base}/save`, { repository: form.repository.trim(), username: form.username.trim(), password: form.password, ...(keep ? { keepExisting: "on" } : {}) }, "Registry saved")) setForm(null);
   };
 
   return (
     <div className="rw-webhooks">
       <Group gap="sm">
         <Text fw={600} size="sm">Registry</Text>
-        <Badge tone={saved.configured ? "success" : "neutral"}>{saved.configured ? "Your own" : saved.platformRepository ? "The platform's" : "None"}</Badge>
+        <Badge tone={saved.configured ? "success" : "neutral"}>{saved.configured ? (platform ? "Set" : "Your own") : saved.platformRepository ? "The platform's" : "None"}</Badge>
       </Group>
       {saved.configured ? <Muted size="sm">Images are pushed to {saved.repository}{saved.hasLogin ? ", with a saved login." : ", without a login."}</Muted> : null}
       {!saved.configured && !saved.platformRepository ? <Muted size="sm">No registry set, so builds do not run.</Muted> : null}
@@ -72,7 +72,7 @@ export function OrgRegistrySettings({ mutable }) {
       ) : (
         <Group gap="sm">
           <Button onClick={edit}>{saved.configured ? "Change registry" : "Set a registry"}</Button>
-          {saved.configured ? <Button variant="outline" loading={busy === "clear"} disabled={Boolean(busy)} onClick={() => run("clear", "/registry/clear", {}, "Registry removed")}>Use the platform&apos;s</Button> : null}
+          {saved.configured ? <Button variant="outline" loading={busy === "clear"} disabled={Boolean(busy)} onClick={() => run("clear", `${base}/clear`, {}, "Registry removed")}>{platform ? "Remove registry" : "Use the platform's"}</Button> : null}
         </Group>
       )}
     </div>

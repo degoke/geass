@@ -240,9 +240,9 @@ While `CloudflareReady` is true, services without a host get a default host unde
 | **Settings** → **Alerts** → **Set up mail server**, **Remove** | `alerting.smtp` (and `alerting.smtp.credentialRef`, the Secret `geass-alert-smtp`, key `password`). **Remove** clears it and deletes that Secret. |
 | **Settings** → **Alerts** → **Slack channel**, **Email**, a channel's **Edit**, **Pause**, **Delete** | An entry of `alerting.channels`. The webhook URL of a Slack channel is the key of its ID in the Secret `geass-alert-channels`. **Delete** removes that key. See [Alerts](/docs/guides/alerts/). |
 | **Settings** → **Sign-in** → **Save**, **Use ... to sign in**, **Remove** | `auth.oidc` (and `auth.oidc.credentialRef`, the Secret `platform-auth`, key `clientSecret`), then `auth.mode`. **Switch back to passwords** sets `auth.mode` to `local`. **Remove** clears `auth` and deletes that Secret. |
+| **Settings** → **Registry** → **Save**, **Remove registry** | `registry.repository` and `registry.credentialRef` (the Secret `platform-registry`, key `.dockerconfigjson`). **Remove registry** clears `registry` and deletes that Secret. |
 
-The dashboard has no screen for `prometheusURL`, `observability`, or `registry`. Set them with `kubectl`. The login of
-`registry` is a Secret such as `platform-registry`, with the key `.dockerconfigjson`.
+The dashboard has no screen for `prometheusURL` or `observability`. Set them with `kubectl`.
 
 ## Editing by hand
 
