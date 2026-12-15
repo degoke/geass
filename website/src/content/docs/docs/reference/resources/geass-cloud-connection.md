@@ -11,8 +11,8 @@ two kinds of use:
 - The AWS connection of a project serves buckets and database backups. A PlanetScale connection serves PlanetScale
   databases.
 - A connection for machines, with the purpose `Compute`, belongs to the cluster. With that connection,
-  [node pools](/docs/guides/node-pools/) and single servers can create machines at Amazon EC2, Azure, DigitalOcean,
-  Google Cloud, Hetzner, Linode, Oracle Cloud, OVHcloud, Scaleway, UpCloud, Vultr, or through a webhook.
+  [node pools](/docs/guides/node-pools/) and single servers can create machines at Amazon EC2, DigitalOcean,
+  Hetzner, or through a webhook.
 
 The resource holds no secrets. It points at a Secret in `geass-system`, and it records what the provider said about
 that Secret.
@@ -128,7 +128,7 @@ spec:
 
 | Field | Type | Default | Validation | Meaning |
 | --- | --- | --- | --- | --- |
-| `spec.provider` | string | none | Required. `AWS`, `PlanetScale`, `GCP`, `DigitalOcean`, `Hetzner`, `OVHcloud`, `Vultr`, `Linode`, `Scaleway`, `Azure`, `OCI`, `UpCloud`, or `Webhook` | The vendor. Every vendor except `PlanetScale` can create machines. |
+| `spec.provider` | string | none | Required. `AWS`, `PlanetScale`, `DigitalOcean`, `Hetzner`, or `Webhook` | The vendor. `AWS`, `DigitalOcean`, `Hetzner`, and `Webhook` can create machines. `PlanetScale` cannot. |
 | `spec.secretRef.name` | string | none | Required | A Secret in `geass-system` with the credentials. |
 | `spec.project` | string | none | none | The ID of the project that can use the connection. In practice, it is required for buckets, backups, and databases, and it **must be empty** for `Compute`. See the rule below. |
 | `spec.org` | string | none | `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`, at most 63 characters | A [GeassOrganization](/docs/reference/resources/geass-organization/) that owns the connection, when the connection names no project. Every project of that organization can use the connection, and no other project can. Geass ignores this field when `spec.project` is set. Not for `Compute`, which belongs to the cluster. |
@@ -204,7 +204,7 @@ own.
 | `status.account` | string | The account, project, or tenant that the credentials act on, as the cloud reports it. For `Compute` only. |
 | `status.message` | string | What the last check found, or why it could not tell. |
 | `status.verifiedAt` | date-time | When the cloud last accepted the credentials. |
-| `status.expiresAt` | date-time | When the credentials stop working. Set for the clouds that report it (an OVHcloud project, a webhook that reports it), and for an AWS connection that holds an `expiresAt`. |
+| `status.expiresAt` | date-time | When the credentials stop working. Set for a webhook that reports it, and for an AWS connection that holds an `expiresAt`. |
 | `status.warnings` | list | Things that work now and are likely to fail later, at most 10. See [Cloud connections for machines](/docs/guides/connectors/clouds/#what-the-connection-says-about-itself). |
 
 | Condition | Status | Reason | Meaning |
@@ -232,8 +232,8 @@ clouds cannot say whether the credentials can create a machine without creating 
 | The connectors list | Shows each connection with its project (`Platform` if empty), and **Ready** or **Pending** from `status.available`. |
 | The **Bucket** and **Database** menus, and project **Settings** → **Backups** | Offer a provider only when the project has a connection of that kind with `status.available` true. |
 
-The REST endpoints are `POST /api/cloud-connections/create` for the AWS or PlanetScale connection of a project. For the
-other connections, they are `GET`, `POST`, `PATCH`, and `DELETE /api/v1/connections`. See
+To connect AWS or PlanetScale to a project, use the dashboard. For the other connections, the REST endpoints are
+`GET`, `POST`, `PATCH`, and `DELETE /api/v1/connections`. See
 [REST API](/docs/reference/rest-api/#machines-clouds-pools-and-servers).
 
 ## What uses a connection

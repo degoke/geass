@@ -60,7 +60,7 @@ With no options the installer does what this machine needs: it builds a cluster 
 updates the Geass that is already here, keeping everything it holds. It never removes a cluster unless it is told to.
 
   --upgrade              update the existing cluster (the default when there is one)
-  --k3s-version <name>   a new cluster: install this K3s release instead of the current stable one
+  --k3s-version <name>   a new cluster: install this K3s release instead of the one Geass is tested on
                          an existing cluster: also upgrade the control plane's K3s to it, then the workers (the
                          full name, such as v1.36.5+k3s1, one minor version at a time)
   --allow-untested-k3s   allow a K3s version outside the range this release's add-ons are known to run on

@@ -47,7 +47,7 @@ geass scale web --sleep-after 10m   # stop after 10 minutes without requests (30
 geass scale web --always-on         # keep it running again
 ```
 
-An AI agent uses the `set_sleep_when_idle` tool. A script calls `POST /api/apps/<service>/update` with `scaleToZero=on`, `idleSeconds` (30 to 86400), and `scaleToZeroMax` (1 to 100). `scaleToZeroMax` is the most copies that run when the service is busy. The default is 3. See [Command line](/docs/guides/command-line/), [MCP server](/docs/guides/mcp-server/), and the [REST API](/docs/reference/rest-api/).
+An AI agent uses the `set_sleep_when_idle` tool. A script calls `PATCH /api/v1/apps/<service>` with `"scaleToZero": "on"`, `idleSeconds` (30 to 86400), and `scaleToZeroMax` (1 to 100). `scaleToZeroMax` is the most copies that run when the service is busy. The default is 3. See [Command line](/docs/guides/command-line/), [MCP server](/docs/guides/mcp-server/), and the [REST API](/docs/reference/rest-api/).
 
 While the service can sleep, **Replicas** does not apply. It applies again when you turn off sleep.
 

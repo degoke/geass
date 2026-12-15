@@ -46,7 +46,7 @@ see [Install](/docs/getting-started/install/). For updates, see [Upgrade Geass](
 | `GEASS_MESH` | none | `wireguard` or `tailscale`. `wireguard` is the same as `GEASS_MULTI_SITE=1`, and it also records `spec.network.mesh`. That field turns on the checks of the mesh by the operator, and the installer then refuses an address that no other machine can use. `tailscale` joins a Tailscale or Headscale network and needs `GEASS_TAILSCALE_AUTH_KEY_FILE`. This machine must already be on the tailnet. The installer refuses `tailscale` together with `GEASS_MULTI_SITE=1`, and an additional server refuses it. [Mesh networking](/docs/operations/mesh-networking/) |
 | `GEASS_TAILSCALE_AUTH_KEY_FILE` | none | With `GEASS_MESH=tailscale`: a file that holds the auth key that nodes join the tailnet with. The key is 8 to 256 letters, digits, dashes, and underscores. The installer writes the key to `/etc/rancher/k3s/vpn-auth` (mode 600) and stores it in the Secret `geass-mesh-auth`. The key is never logged |
 | `GEASS_TAILSCALE_CONTROL_URL` | none | With `GEASS_MESH=tailscale`: an `https` address of a Headscale server. Empty means the Tailscale service itself |
-| `GEASS_K3S_VERSION` | the current `stable` K3s | The full K3s release (`v1.36.5+k3s1`) to build a new cluster on. For a new cluster, it is the same as `--k3s-version`. When you update a cluster that exists, the installer ignores it and shows a warning. So a value left over from the install does not upgrade K3s. To upgrade K3s, pass `--k3s-version` |
+| `GEASS_K3S_VERSION` | `v1.36.5+k3s1`, the K3s release that Geass is tested on | The full K3s release (`v1.36.5+k3s1`) to build a new cluster on. For a new cluster, it is the same as `--k3s-version`. When you update a cluster that exists, the installer ignores it and shows a warning. So a value left over from the install does not upgrade K3s. To upgrade K3s, pass `--k3s-version` |
 | `GEASS_JOIN_SERVER` | none | The address of a server of a cluster, for example `https://10.0.0.5:6443`. With this variable, the installer does not build a cluster. It makes this machine an additional control plane server of that cluster. It is the same as `--join-server`. It also needs the K3s release that the cluster runs, in `GEASS_K3S_VERSION` or `--k3s-version`. See [High availability](/docs/operations/high-availability/#run-three-control-plane-servers) |
 | `GEASS_JOIN_TOKEN` | none | The server token of the cluster, from `/var/lib/rancher/k3s/server/token` on its first server. Needed with `GEASS_JOIN_SERVER`. Pass it here, not as `--join-token`. Other users of the machine can read `--join-token` in the process list |
 | `GEASS_ETCD_SNAPSHOTS` | off | `1`, `true`, `yes`, or `on`: the same as `--etcd-snapshots`. If you set a bucket (next row), copies are also turned on |
@@ -309,14 +309,9 @@ There is one, named `platform`, in `geass-system`. For the schema, see [GeassPla
 | `githubAppRef` | The Secret that holds the GitHub App | **Settings** → **Connectors** → GitHub |
 | `prometheusURL` | Where to query metrics | `kubectl` only |
 | `observability.external` | Metrics and log stores outside the cluster. Prometheus remote-writes to one, and Fluent Bit sends to the other, each with a tenant and credentials from a Secret. The dashboard reads metrics and log history from them. See [Send metrics and logs outside the cluster](/docs/guides/observability/#send-metrics-and-logs-outside-the-cluster) | `kubectl` only |
-| `defaultClusterRef` | The cluster that new projects use when there are several | `kubectl` only |
-| `registry.repository`, `registry.credentialRef` | The image destination and login for repository builds when a service sets none. The nodes also pull the built image with this login | The REST API (`/api/settings/registry/save`) or `kubectl`. The dashboard has no form for it yet |
-| `usage.enabled` | Meter what each organization reserves, hour by hour, for billing. See [Usage by organization](/docs/guides/usage-and-capacity/#usage-by-organization-for-billing) | `kubectl` only |
+| `registry.repository`, `registry.credentialRef` | The image destination and login for repository builds when a service sets none. The nodes also pull the built image with this login | **Settings** → **Registry** |
 | `tenancy.sandbox.runtimeClassName`, `.skipOnReservedNodes`, `.databaseRestarts` | Run the services, schedules, builds, and database servers of organizations under a sandboxed runtime (gVisor, Kata). Also say when a running database is restarted into that runtime. See [Sandboxed runtime for organizations](/docs/operations/sandboxed-runtime/) | `kubectl` only |
-| `tenancy.egress.mail`, `.allowedPorts`, `.blockedPorts`, `.allow` | Close mail and other ports to addresses outside the cluster for the pods of organizations. See [Outbound limits](/docs/guides/outbound-limits/) | `kubectl` only |
-| `tenancy.mail.relay` (`enabled`, `upstream`, `limits`, `allowedSenderDomains`, `requireSenderDomain`, `deniedRecipientDomains`) | Run a mail relay that gives each organization a login and limits, and sends through your mail service. See [Mail relay](/docs/guides/mail-relay/) | `kubectl` only |
 | `tenancy.registry.policy` | Never give the builds of organizations the registry login of the platform, and keep the images of each organization apart. See [Registry isolation for organizations](/docs/operations/registry-isolation/) | `kubectl` only |
-| `defaultDomain`, `traefikAccessLogs` | Present in the schema. No code reads them | Not used |
 
 :::caution
 Set `build.registry.repository` on each service, with a tag, instead of the platform default. For repository builds, Geass passes the
@@ -408,15 +403,14 @@ For a service, database, or bucket, Geass applies some edits immediately, and ho
 
 | Applied immediately | Waits for a deploy |
 | --- | --- |
-| The replica count, autoscaling, and sleep-when-idle settings of a service. Host, path, and TLS. Metrics scraping. Log retention. Failure threshold, and the pause and rollback flags. Repository watch patterns | The source of a service (including the code, mode, and schedules of a function), port, variables and secrets, command and arguments, resources, probes, and build settings |
+| The replica count, autoscaling, and sleep-when-idle settings of a service. Host, path, and TLS. Metrics scraping. Failure threshold, and the pause and rollback flags. Repository watch patterns | The source of a service (including the code, mode, and schedules of a function), port, variables and secrets, command and arguments, resources, probes, and build settings |
 | The backup settings of a database | The version, volume size, CPU, and memory of a database |
 | None for buckets | Every bucket setting |
 
 Variables and secrets always need a deploy. See [Projects and environments](/docs/guides/projects-and-environments/).
 
 :::note
-One of the live settings does nothing yet. Geass accepts and saves the spec field `logs.retentionHours`, but nothing enforces the log
-retention. The same is true of `build.argsFrom`: builds take no build arguments from Secrets.
+Geass accepts and saves the spec field `build.argsFrom`, but builds take no build arguments from Secrets.
 :::
 
 ## Versions Geass pins

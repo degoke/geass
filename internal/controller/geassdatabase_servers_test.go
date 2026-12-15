@@ -122,19 +122,6 @@ func (e *serverEnv) secret(name string) *corev1.Secret {
 	return &secret
 }
 
-func chartOf(name string) *helmv1.HelmChart {
-	return &helmv1.HelmChart{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: platform.HelmChartNamespace}}
-}
-
-func helmStatefulSet(name string) *appsv1.StatefulSet {
-	return &appsv1.StatefulSet{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testDevTargetNS, Labels: map[string]string{platform.K8sLabelManagedBy: "Helm"}},
-		Spec: appsv1.StatefulSetSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
-			Containers: []corev1.Container{{Name: "redis", Image: "docker.io/bitnami/redis:7.4.2-debian-12-r2"}},
-		}}},
-	}
-}
-
 // --- Redis ---------------------------------------------------------------------------------------
 
 func TestRedisRunsAsOneStatefulSetNamedAsTheChartNamedIt(t *testing.T) {
@@ -243,30 +230,6 @@ func TestServerFollowsThePlacementOfItsDatabase(t *testing.T) {
 	require.NotEmpty(t, pod.Tolerations)
 }
 
-func TestRedisMovesOffItsChartBeforeItsServerIsMade(t *testing.T) {
-	e := newServerEnv(t, geassv1alpha1.DatabaseEngineRedis, chartOf("geass-redis-db-orders"), helmStatefulSet(redisServerName))
-
-	// The chart is asked to go, and what it made is left alone: Helm uninstalls it.
-	first := e.reconcileRedis()
-	require.Equal(t, "Replacing the Redis chart with Geass's own server", first.message)
-	require.False(t, platform.ReconcileFailureShouldCount(first.message), "waiting for Helm is not a failure")
-	require.False(t, e.exists(chartOf(""), "geass-redis-db-orders"), "the chart was deleted")
-	require.Equal(t, "Helm", e.sts(redisServerName).Labels[platform.K8sLabelManagedBy])
-	require.Equal(t, "docker.io/bitnami/redis:7.4.2-debian-12-r2", e.sts(redisServerName).Spec.Template.Spec.Containers[0].Image,
-		"a StatefulSet that Helm owns must not be adopted, it would be deleted with the release")
-
-	// The chart is gone but its StatefulSet is not yet.
-	require.Equal(t, "Replacing the Redis chart with Geass's own server", e.reconcileRedis().message)
-	require.Equal(t, "Helm", e.sts(redisServerName).Labels[platform.K8sLabelManagedBy])
-
-	// Helm has finished: the server is made.
-	require.NoError(t, e.client.Delete(context.Background(), e.sts(redisServerName)))
-	require.Equal(t, "Service is starting", e.reconcileRedis().message)
-	moved := e.sts(redisServerName)
-	require.Equal(t, platform.ManagedByValue, moved.Spec.Template.Labels[platform.K8sLabelManagedBy])
-	require.Equal(t, platform.RedisImage, moved.Spec.Template.Spec.Containers[0].Image)
-}
-
 func TestRedisServerIsLeftAloneOnceItIsGeassOwn(t *testing.T) {
 	e := newServerEnv(t, geassv1alpha1.DatabaseEngineRedis)
 	e.reconcileRedis()
@@ -356,20 +319,6 @@ func TestMySQLIsReadyOncePodRunsAndPublishesItsConnection(t *testing.T) {
 		string(e.secret("orders-connection").Data[platform.ConnectionKeyURI]))
 }
 
-func TestMySQLOnTheBitnamiChartIsLeftExactlyAsItIs(t *testing.T) {
-	chart := chartOf("geass-mysql-orders")
-	chart.Spec = helmv1.HelmChartSpec{Chart: "mysql", Repo: platform.MySQLChartRepo, Version: platform.MySQLChartVersion, ValuesContent: "kept: as-is\n"}
-	e := newServerEnv(t, geassv1alpha1.DatabaseEngineMySQL, chart)
-
-	e.reconcileMySQL("")
-
-	require.False(t, e.exists(&appsv1.StatefulSet{}, mysqlServerName), "its data is on a volume the chart made: Geass does not start a second server on it")
-	require.False(t, e.exists(&corev1.Service{}, "geass-mysql-orders-headless"))
-	var kept helmv1.HelmChart
-	require.NoError(t, e.client.Get(context.Background(), client.ObjectKey{Name: "geass-mysql-orders", Namespace: platform.HelmChartNamespace}, &kept))
-	require.Equal(t, platform.MySQLChartVersion, kept.Spec.Version)
-}
-
 func TestTheVolumeOfAMySQLServerGrowsAndNeverShrinks(t *testing.T) {
 	claim := &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{Name: mysqlClaimName, Namespace: testDevTargetNS},
@@ -440,7 +389,7 @@ func TestDeletingADatabaseRemovesItsServersAndVolume(t *testing.T) {
 	require.True(t, e.exists(&corev1.PersistentVolumeClaim{}, "someone-elses"))
 }
 
-func TestAMySQLVolumeClassIsReadFromItsClaimWhetherChartOrServerMadeIt(t *testing.T) {
+func TestAMySQLVolumeClassIsReadFromItsClaim(t *testing.T) {
 	class := "geass-replicated-eu"
 	claim := &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{Name: mysqlClaimName, Namespace: testDevTargetNS},
@@ -451,12 +400,6 @@ func TestAMySQLVolumeClassIsReadFromItsClaimWhetherChartOrServerMadeIt(t *testin
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, class, got)
-
-	onlyChart := newServerEnv(t, geassv1alpha1.DatabaseEngineMySQL, chartOf("geass-mysql-orders"))
-	got, found, err = onlyChart.r.existingVolumeClass(context.Background(), onlyChart.db, testDevTargetNS)
-	require.NoError(t, err)
-	require.True(t, found, "a chart whose claim is not there yet still has a volume coming")
-	require.Empty(t, got)
 
 	neither := newServerEnv(t, geassv1alpha1.DatabaseEngineMySQL)
 	_, found, err = neither.r.existingVolumeClass(context.Background(), neither.db, testDevTargetNS)
@@ -481,7 +424,7 @@ func TestRedisRefusesHighAvailabilityAndMoreThanOneInstance(t *testing.T) {
 			e := newServerEnv(t, tc.engine,
 				&geassv1alpha1.GeassProject{
 					ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
-					Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{testEnvDev}},
+					Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{testEnvDev}},
 					Status: geassv1alpha1.GeassProjectStatus{
 						Environments: []geassv1alpha1.GeassProjectEnvironmentStatus{{Name: string(geassv1alpha1.EnvironmentDev), Namespace: testDevTargetNS}},
 						Conditions:   []metav1.Condition{{Type: platform.ConditionReady, Status: metav1.ConditionTrue}},

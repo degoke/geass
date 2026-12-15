@@ -1,10 +1,3 @@
-export function workloadKind(type, kind) {
-  if (type === "service") return "service";
-  if (kind === "logical") return "logical";
-  if (kind === "planetscale" || kind === "awsdb" || kind === "s3") return "external";
-  if (kind === "cluster") return "bucket";
-  return kind;
-}
 
 export function defaultSizeForKind(type, kind) {
   if (kind === "sqlite" || type === "service") return { cpu: "100m", memory: "128Mi" };
@@ -97,32 +90,6 @@ export function sizeSummary(data, resources) {
     return ceiling ? `${text} (up to ${sizeLabel(sizes, ceiling, ceiling)})` : text;
   };
   return `${part(cpuSizes, cpu, "0.1 CPU", "cpu")} · ${part(memorySizes, memory, "128 MB", "memory")}`;
-}
-
-export function resourceEstimate(data, type, kind, ha) {
-  const estimates = data?.platform?.capacity?.estimates || {};
-  const key = ha && (kind === "postgres" || kind === "mysql" || kind === "mariadb" || kind === "redis") ? `${kind}-ha` : workloadKind(type, kind);
-  return estimates[key] || estimates[workloadKind(type, kind)];
-}
-
-export function liveEstimate(data, type, kind, form) {
-  const catalog = resourceEstimate(data, type, kind, form.highAvailability);
-  if (!catalog || (!catalog.cpuMillis && !catalog.memoryBytes)) return catalog;
-  const copies = type === "service"
-    ? (form.autoscaling ? Math.max(Number(form.maxReplicas) || 3, Number(form.replicas) || 1) : Number(form.replicas) || 1)
-    : (catalog.replicas || 1);
-  const cpu = form.cpu || catalog.perCpu;
-  const memory = form.memory || catalog.perMemory;
-  return {
-    ...catalog,
-    cpu,
-    memory,
-    replicas: copies,
-    cpuMillis: cpuMillis(cpu) * copies,
-    memoryBytes: memoryBytes(memory) * copies,
-    perCpuMillis: cpuMillis(cpu),
-    perMemoryBytes: memoryBytes(memory),
-  };
 }
 
 export function capacityFits(capacity, estimate) {

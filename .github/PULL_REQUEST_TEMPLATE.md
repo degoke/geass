@@ -9,7 +9,7 @@
 ## Checklist
 
 - [ ] `make lint-fix` and `make test` pass
-- [ ] Changed `api/` types or `+kubebuilder` markers: ran `make manifests generate build-installer crd-compat`, and the change only adds (nothing removed, renamed, retyped or tightened)
+- [ ] Changed `api/` types or `+kubebuilder` markers: ran `make manifests generate crd-compat`, and the change only adds (nothing removed, renamed, retyped or tightened)
 - [ ] Documentation in `website/` updated for what a user will see
 - [ ] User-visible change: a line under **Unreleased** in `CHANGELOG.md`
 - [ ] No secrets, tokens or private addresses in the change, the tests or the logs

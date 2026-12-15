@@ -191,11 +191,11 @@ The API server fills in the defaults marked "CRD default". The operator applies 
 | Field | Type | Required or default | Validation | Meaning |
 | --- | --- | --- | --- | --- |
 | `spec.project` | string | Optional | None | The owning project. If it is empty, this database is the cluster-wide shared server, which runs in `geass-system`. |
-| `spec.org` | string | Optional | Pattern `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`, max length 63 | Makes a shared server (one with no project) the server of an [organization](/docs/reference/resources/geass-organization/). Only the projects of that organization can take logical databases on it, and only its people see it. It runs where the organization requires its work to run (its region and node tags). Geass ignores this field when `spec.project` is set. Empty means that the server belongs to the platform. While organizations are on, a platform server is only for the projects of no organization, so that a server never holds the data of two organizations. While organizations are off, it is for every project. A platform administrator changes this field with `POST /api/shared-databases/{name}/org`. This call refuses while the server holds a database of another owner. See [Shared database servers](/docs/guides/shared-database-servers/#organizations). |
+| `spec.org` | string | Optional | Pattern `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`, max length 63 | Makes a shared server (one with no project) the server of an [organization](/docs/reference/resources/geass-organization/). Only the projects of that organization can take logical databases on it, and only its people see it. It runs where the organization requires its work to run (its region and node tags). Geass ignores this field when `spec.project` is set. Empty means that the server belongs to the platform. While organizations are on, a platform server is only for the projects of no organization, so that a server never holds the data of two organizations. While organizations are off, it is for every project. The dashboard has no control yet to change this field after setup. See [Shared database servers](/docs/guides/shared-database-servers/#organizations). |
 | `spec.environment` | string | Optional. Required in practice for a project database. | Pattern `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`, max length 63 | The project environment. It must be one of the `spec.environments` of the project. Empty for a shared server. |
 | `spec.engine` | string | Required | Enum `Postgres`, `MySQL`, `SQLite`, `Redis`, `MariaDB` | The database engine. `MariaDB` runs the official image under the MariaDB operator. `SQLite` runs rqlite, which serves SQLite over HTTP on port 4001. `Redis` runs without a volume. A PlanetScale database can be `MySQL` or `Postgres`. |
 | `spec.placement` | string | CRD default `InCluster` | Enum `InCluster`, `External` | `InCluster` runs the database in the cluster. `External` connects to a database somewhere else. |
-| `spec.provider` | string | Optional | Enum `PlanetScale`, `AWS` | The external provider. It has an effect only with `placement: External`. `PlanetScale` with `mode: Create` makes Geass create the database on PlanetScale. `AWS` only labels the status message, because Geass has no RDS client. |
+| `spec.provider` | string | Optional | Enum `PlanetScale`, `AWS` | The external provider. It has an effect only with `placement: External`. `PlanetScale` with `mode: Create` makes Geass create the database on PlanetScale. `AWS` connects to a database that exists, because Geass has no RDS client. It also names the provider in the status message. |
 | `spec.mode` | string | Optional | Enum `Create`, `Connect` | Only `Create` with `provider: PlanetScale` changes behavior. `Connect` and an empty value behave the same: Geass uses the host, username, and password that you give it. |
 | `spec.highAvailability` | boolean | `false` | None | Asks for a multi-instance topology. Only in the cluster. Needs a ready [GeassHAReadiness](/docs/reference/resources/geass-ha-readiness/) report. Postgres, MySQL, and MariaDB only. Not supported for SQLite or Redis. |
 | `spec.connectionRef` | LocalObjectReference | Optional | None | A [GeassCloudConnection](/docs/reference/resources/geass-cloud-connection/) in `geass-system`. It must be scoped to the same project. |
@@ -203,7 +203,7 @@ The API server fills in the defaults marked "CRD default". The operator applies 
 | `spec.databaseName` | string | Optional. The controller uses the resource name. | None | The database name. Geass uses it for Postgres (`initdb`), for MySQL and MariaDB, for the `database` key of the connection Secret, and as the PlanetScale database name. |
 | `spec.externalHost` | string | Optional | None | Host of an external database. Used for `placement: External`. |
 | `spec.externalPort` | integer (int32) | Optional. The controller uses the default port of the engine (5432, 3306, 6379, or 4001). | None | Port of an external database. |
-| `spec.clusterSize` | string | Optional. Empty leaves the size to PlanetScale. | None in the CRD. The dashboard API rejects a size on a database that is not on PlanetScale. When it can check, it also rejects a name that PlanetScale does not offer for the engine | The PlanetScale cluster size that Geass creates the database with, for example `PS_10`. Geass reads it only when it creates the database on PlanetScale (`provider: PlanetScale`, `mode: Create`). A later change does not resize the database. After the connection Secret exists, the dashboard API refuses the change. The dashboard API lists the sizes at `GET /api/planetscale/cluster-sizes?project=<project>&connection=<connection>&engine=MySQL` (or `Postgres`). The dashboard has no field for it. |
+| `spec.clusterSize` | string | Optional. Empty leaves the size to PlanetScale. | None in the CRD. The dashboard API rejects a size on a database that is not on PlanetScale. When it can check, it also rejects a name that PlanetScale does not offer for the engine | The PlanetScale cluster size that Geass creates the database with, for example `PS_10`. Geass reads it only when it creates the database on PlanetScale (`provider: PlanetScale`, `mode: Create`). A later change does not resize the database. After the connection Secret exists, the dashboard API refuses the change. The dashboard has no field for it. |
 | `spec.username` | string | Optional | None | Login for an external database. |
 | `spec.passwordSecretRef` | SecretKeySelector | Optional | None | Secret in `geass-system` that holds the external password. If the key is empty, its default is `password`. |
 | `spec.passwordSecretRef.name` | string | CRD default `""` | None | Secret name. |
@@ -252,7 +252,7 @@ A MySQL or MariaDB database runs 1, 3, or 5 instances, because MOCO and the Mari
 
 ### External databases
 
-Geass never creates a database with `placement: External` in your cluster. Geass reads the host, port, username, and password from the spec, writes the connection Secret, and reports `Ready`. It does not test the connection.
+Geass never creates a database with `placement: External` in your cluster. Geass reads the host, port, and username from the spec, and the password from `passwordSecretRef`. Then it writes the connection Secret and reports `Ready`. It does not test the connection. The `uri` key escapes the characters of the username and password that have a meaning in a URL.
 
 For `provider: PlanetScale` with `mode: Create`, Geass calls the PlanetScale API with the token from the connection:
 
@@ -262,9 +262,19 @@ For `provider: PlanetScale` with `mode: Create`, Geass calls the PlanetScale API
 
 The port is `spec.externalPort`, or the default of the engine (`3306` for MySQL, `5432` for Postgres). If you delete the connection Secret, Geass issues a new login. For Postgres, the `database` key of the Secret is the database name that PlanetScale gives the role.
 
-:::caution
-Create AWS RDS and PlanetScale databases with `kubectl` or the REST API. The **AWS RDS** choice of the dashboard creates a draft with `provider`, `engine`, and `connectionRef`, but no `mode`, `externalHost`, `username`, or password. The settings screen has no fields for them. If you deploy such a database from the dashboard alone, it reports `external database host, username, and password are required`. The **PlanetScale** choice is grayed out ("Coming soon"). `provider: AWS` is connect-only: no code creates an RDS instance.
-:::
+`provider: AWS` connects to a database that exists. No code creates an RDS instance, and the dashboard API refuses `provider: AWS` with `mode: Create`. The dashboard API sets `mode: Connect` for `provider: AWS`. A database that connects needs no `connectionRef`.
+
+The **AWS RDS** choice of the dashboard creates a draft. Its **Settings** have a **Connection** block with the **Engine** (`Postgres` or `MySQL`), **Host**, **Port**, **Database name**, **Username**, and **Password** fields. The dashboard API checks these values:
+
+- `host` is required. It must be a hostname or an IP address, with no scheme or port.
+- `port` is optional. It must be from 1 to 65535.
+- `databaseName` has 63 characters or fewer, and no spaces.
+- `username` is required.
+- `password` is required when no password is stored yet. An empty `password` keeps the stored one.
+
+The dashboard API writes the password to the Secret `<name>-external` in `geass-system`, with the key `password`. The `GeassDatabase` owns this Secret, so Kubernetes deletes the Secret with the database. The spec holds only `passwordSecretRef`. A new password also sets the annotation `geass.dev/external-password-changed`, so the operator reads the new password immediately. Until the host, username, and password are set, the dashboard refuses the deploy with `Enter the host, username, and password in settings before you deploy`.
+
+The **PlanetScale** choice is grayed out ("Coming soon").
 
 ## Drafts and the Deploy flow
 
@@ -330,7 +340,7 @@ These are the `Ready` messages that you can see, in the order that Geass checks 
 | `cloud connection "<name>" was not found`, `... is scoped to project "<project>"`, `... must be scoped to a project` | `spec.connectionRef` is wrong. |
 | `High availability requires a cluster with at least three healthy nodes` | See [Troubleshooting](#troubleshooting). |
 | `Storage is starting`, `Storage is unavailable` | Waiting for the Longhorn storage class. See [Troubleshooting](#troubleshooting). |
-| `Installing Postgres operator chart`, `Installing MySQL operator chart`, `Installing MariaDB operator chart`, `Installing MySQL database chart` | Helm is installing a chart. Only a MySQL database on the old Bitnami chart shows `Installing MySQL database chart`. |
+| `Installing Postgres operator chart`, `Installing MySQL operator chart`, `Installing MariaDB operator chart` | Helm is installing a chart. |
 | `PlanetScale database is starting` | PlanetScale is still creating the database. For up to 30 minutes, this wait does not count as a failure. |
 | `Postgres database is starting`, `Service is starting`, `Starting service` | Pods are starting. |
 | `Could not pull the database image <image> (<reason>)` | The pod of a MySQL or Redis server cannot get its image. `<reason>` is `ErrImagePull`, `ImagePullBackOff`, or `InvalidImageName`. A pull that is only slow shows `Service is starting`. This message counts as a failure, but only after 10 minutes. |
@@ -355,7 +365,7 @@ The condition tells you how the pods of the server run.
 | `False` | `ReservedNodes` | `Runs without the sandbox, on nodes reserved for the organization (tag …)` | `skipOnReservedNodes` is on, and the server can run only on nodes reserved for its organization. |
 | `False` | `RuntimeClassMissing` | `Waiting for the sandboxed runtime: …` | The RuntimeClass is missing. Geass does not make a new server, and the new server is not ready. Geass leaves a server that runs exactly as it is, and its `Ready` keeps what it last said. Geass records a `Warning` event `SandboxRuntimeClassMissing` when the wait begins. |
 | `False` or `True` | `RestartPending` | `Runs without the sandbox until it is restarted into RuntimeClass gvisor, …` (or `Runs under RuntimeClass … until it is restarted …`) | The server ran before the setting, or before the setting changed. It waits for approval of its restart with the annotation `geass.dev/sandbox-restart`, or for `databaseRestarts: Immediate`. The status is `True` while the server still runs under a RuntimeClass. Geass records a `Warning` event `SandboxRestartPending` when the wait begins, and a `SandboxRestart` event when the server restarts. |
-| `False` | `EngineCannotBeSandboxed` | `This database cannot run in the sandbox: …` | PostgreSQL or MariaDB, whose operators cannot give their pods a RuntimeClass, or MySQL that is still on the Bitnami chart. Geass refuses a server that is not made yet, and `Ready` says the same. Geass holds a server that was made before: it changes or deletes nothing of that server, its pods continue to run outside the sandbox, and its `Ready` keeps what it last said. Geass records a `Warning` event `SandboxEngineUnsupported` one time. |
+| `False` | `EngineCannotBeSandboxed` | `This database cannot run in the sandbox: …` | PostgreSQL or MariaDB, whose operators cannot give their pods a RuntimeClass. Geass refuses a server that is not made yet, and `Ready` says the same. Geass holds a server that was made before: it changes or deletes nothing of that server, its pods continue to run outside the sandbox, and its `Ready` keeps what it last said. Geass records a `Warning` event `SandboxEngineUnsupported` one time. |
 
 Without the setting, the condition is not there, and nothing about the server changes.
 
@@ -364,12 +374,13 @@ Without the setting, the condition is not there, and nothing about the server ch
 | Where | What it does to the `GeassDatabase` |
 | --- | --- |
 | **+ Add resource** > **Database** > **Database server** > **PostgreSQL**, **MySQL**, **MariaDB**, **Redis** or **SQLite** | Creates a draft with a generated name, for example `falling-mist`. It sets `project`, `environment`, `engine`, `placement: InCluster`, `resources` (250m and 512Mi, or 100m and 128Mi for SQLite), and `storageSize` (`10Gi`, or `1Gi` for SQLite, none for Redis). For Postgres, MySQL, and SQLite, it also sets `backup: {enabled: true, retentionDays: 7}`. The dashboard saves a `runOn` choice only from a dashboard admin. |
-| **+ Add resource** > **Database** > **Database server** > **PlanetScale** or **AWS RDS** | Creates a draft with `placement: External`, `provider`, `connectionRef`, and an `engine` (`MySQL` for PlanetScale, `Postgres` for AWS RDS). See the caution under [External databases](#external-databases). |
+| **+ Add resource** > **Database** > **Database server** > **AWS RDS** | Creates a draft with `placement: External`, `provider: AWS`, `mode: Connect`, and `engine: Postgres`. Enter the connection in **Settings** > **Database** > **Connection**, and then deploy. See [External databases](#external-databases). |
+| **+ Add resource** > **Database** > **Database server** > **PlanetScale** | Grayed out ("Coming soon"). |
 | **+ Add resource** > **Database** > **Logical database** > a server | Creates a [GeassLogicalDatabase](/docs/reference/resources/geass-logical-database/), not a `GeassDatabase`. |
 | Resource panel, **Settings** tab, **Database** section | **Version** writes `spec.version`. **Resources** writes `spec.resources`. The sizes are 0.1, 0.25, 0.5, 1, or 2 CPU, and 128 MB to 4 GB. **Size** under **Storage** writes `spec.storageSize`. These changes wait for a deploy. |
 | **Settings** tab, **Scale** section, **Run on** | Writes `spec.runOn.tags`. You can edit it only before the first deploy. After that, the dashboard refuses with `A database keeps its data on the nodes it was first deployed to, so which nodes it runs on cannot change after that`. |
 | **Settings** tab, **Backups** section (also the **Backups** tab) | **Back up this database** and **Keep backups for** write `spec.backup`. They apply immediately. |
-| **Deploy changes** in the top bar | Runs the deploy flow for every pending resource of the environment. It first checks that the cluster has room for the database, or for three instances. The API deploys one database with `POST /api/databases/<name>/deploy`. |
+| **Deploy changes** in the top bar | Runs the deploy flow for every pending resource of the environment. It first checks that the cluster has room for the database, or for three instances. The API deploys one database with `POST /api/v1/databases/<name>/deploy`. |
 | **Retry** | Resets a `ProvisionFailed` database. |
 | **Console** tab, **Run query** | Runs your SQL in the database pod with `psql -c`, `mysql -e`, or `redis-cli`. For SQLite, it sends the SQL to the HTTP API of rqlite. It is not a field of the resource. |
 | **Restore** buttons on the **Backups** tab | Creates a new database with `spec.restoreFrom`. Geass deploys it immediately, without a draft. |
@@ -509,7 +520,7 @@ Every in-cluster engine has these objects:
 Each engine also has these objects:
 
 - **Postgres**: a HelmChart `geass-cloudnative-pg` in `kube-system` installs the CloudNativePG operator into `cnpg-system`. Then a CNPG `Cluster` `<name>` runs in the namespace of the database. It has pods `<name>-1` and `<name>-2`, a volume for each pod, and the Services `<name>-rw`, `<name>-ro`, and `<name>-r`. With backups, there is a `ScheduledBackup` `<name>`. On delete, there is a `Backup` named `<name>-final`. A Postgres database that hosts logical databases also gets a `<name>-superuser` Secret.
-- **MySQL**: a StatefulSet `geass-mysql-<name>` of one pod, the Services `geass-mysql-<name>` and `geass-mysql-<name>-headless`, and the volume claim `data-geass-mysql-<name>-0`. The logins of the pod come from the `<name>-bootstrap` Secret. A MySQL database made on an earlier development build of Geass is still a HelmChart `geass-mysql-<name>` in `kube-system`. That HelmChart is the Bitnami chart, whose images Bitnami has removed from Docker Hub. Geass leaves it exactly as it is.
+- **MySQL**: a StatefulSet `geass-mysql-<name>` of one pod, the Services `geass-mysql-<name>` and `geass-mysql-<name>-headless`, and the volume claim `data-geass-mysql-<name>-0`. The logins of the pod come from the `<name>-bootstrap` Secret.
 - **MariaDB**: a HelmChart `geass-mariadb-operator-crds` and a HelmChart `geass-mariadb-operator` in `kube-system` install the MariaDB operator into `mariadb-system`. The operator has two copies of each of its three parts. Then a `MariaDB` `<name>` runs in the namespace of the database. It has the StatefulSet `<name>`, its pods `<name>-0` and higher, and a claim `storage-<name>-<index>` for each pod. It also has the Service `<name>` (standalone), or the Services `<name>-primary` and `<name>-secondary` (with high availability).
   - The operator makes the `app` login and the database from the `<name>-bootstrap` Secret. It also makes the root login from the same Secret.
   - With high availability, there is a suspended `PhysicalBackup` `<name>-recovery`. With backups on, there are the objects of the backups (see the Backups section) and a staging volume `<name>-backup-staging` that the operator makes.
@@ -517,7 +528,7 @@ Each engine also has these objects:
   - The annotation `geass.dev/mariadb-initialized` is put on the `GeassDatabase` the first time that the operator says that the database is ready. The annotation `geass.dev/credentials-origin` is put on a database restored from the backups of a replicated database. It names the database whose password the restored database carries.
   - The `MariaDB` has `geass.dev/promotion-started` while Geass waits for a promotion that it asked for. It has `geass.dev/promotion-abandoned` for half an hour after Geass gave up a promotion.
 - **MySQL with high availability**: a HelmChart `geass-moco` in `kube-system` installs MOCO into `moco-system`, with two controller pods, after cert-manager is running. Then a `MySQLCluster` `<name>` runs in the namespace of the database. It has the StatefulSet `moco-<name>`, its pods `moco-<name>-0` and higher, a claim `mysql-data-moco-<name>-<index>` for each pod, and the Services `moco-<name>-primary` and `moco-<name>-replica`. A Job `<name>-login-<id>` makes the login and the database of the application. The Job uses the writing login of MOCO, `moco-writable`. The password of that login is in the Secret `moco-<name>`, which MOCO owns. Geass gives each server at least 1 GiB of memory.
-- **Redis**: a StatefulSet `geass-redis-db-<name>-master` of one pod, and the Services `geass-redis-db-<name>-master` and `geass-redis-db-<name>-headless`, with no volume. A Redis database made on an earlier development build used the Bitnami chart `geass-redis-db-<name>`. Geass moves that database to this server the next time that it reconciles the database. Geass removes the chart and makes the server in its place, with the message `Replacing the Redis chart with Geass's own server`. Redis keeps no data on disk, so the move costs the same as a restart of its pod.
+- **Redis**: a StatefulSet `geass-redis-db-<name>-master` of one pod, and the Services `geass-redis-db-<name>-master` and `geass-redis-db-<name>-headless`, with no volume.
 - **SQLite**: a Deployment `<name>`, a Service `<name>` on port 4001, and a PVC `<name>-sqlite`.
 - **External**: only the connection Secret.
 
@@ -592,7 +603,7 @@ Geass continues to try for up to 5 failures or 3 minutes, and the message names 
 
 ### A PlanetScale or external database is not ready
 
-- `external database host, username, and password are required`: set `externalHost`, `username`, and `passwordSecretRef`. Or use `mode: Create` with a PlanetScale connection.
+- `external database host, username, and password are required`: set `externalHost`, `username`, and `passwordSecretRef`. In the dashboard, enter them in **Settings** > **Database** > **Connection**. Or use `mode: Create` with a PlanetScale connection.
 - `external password secret "<name>" is unavailable`: the Secret is missing from `geass-system`.
 - `a PlanetScale connection is required`: `spec.connectionRef` is empty.
 - `connection "<name>" is not a PlanetScale connection`: the provider of the connection is `AWS`.
@@ -627,10 +638,6 @@ In a test, the same image (rqlite v8.36.16) with a fixed `-node-id` on a volume 
 ### A MySQL server in the sandbox is Ready, but its logins are refused
 
 Two new MySQL 8.4.11 servers of 512 MiB, the default size of Geass, were killed for lack of memory during their first start under gVisor. They were left with only `root@localhost`, no password for it, and no `app` login. The first logical database on them stayed at "creating logical database". A server made with 1 GiB started cleanly. See [What it costs](/docs/operations/sandboxed-runtime/#what-it-costs).
-
-### MySQL volumes remain after deletion
-
-This entry applies only to a MySQL database that still runs on the old Bitnami chart. Geass deletes the HelmChart object and the claim `data-geass-mysql-<name>-0`. It does not delete other persistent volume claims that the chart created. After you delete such a database, check `kubectl -n <namespace> get pvc`. For a MySQL database that Geass runs itself, Geass deletes the volume claims of its servers.
 
 ## Related
 

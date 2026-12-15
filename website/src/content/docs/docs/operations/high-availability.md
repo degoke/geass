@@ -118,10 +118,9 @@ You click the button one time for each cluster. Until then, **Ready for HA** sho
 **On a project database.** The create dialog has no high availability option. Use the API:
 
 ```bash
-curl -sS -X POST https://geass.example.com/api/databases/create \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json" \
-  -d name=orders -d project=morning-beach -d environment=production \
-  -d engine=Postgres -d highAvailability=on
+curl -sS -X POST https://geass.example.com/api/v1/databases \
+  -H "Authorization: Bearer $GEASS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "orders", "project": "morning-beach", "environment": "production", "engine": "Postgres", "highAvailability": true}'
 ```
 
 A database that you create through the API is a draft. To start it, click **Deploy changes**. You cannot change a database between one instance and high availability later.

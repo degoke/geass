@@ -132,13 +132,8 @@ After organizations are on, a platform administrator assigns a project in the da
 To give a project back to the platform, select **None: the platform's**. A project that the people of an organization
 create belongs to their organization and workspace from the start.
 
-Before organizations are on, the dashboard does not show **Visibility**. To assign projects before you turn
-organizations on, use the API with a **Full access** token:
-
-```bash
-curl -X POST "$GEASS/api/projects/proj-5c2c6d05/assign" -H "Authorization: Bearer $TOKEN" \
-  -d org=org-1a2b3c4d -d workspace=ws-a1b2c3
-```
+Before organizations are on, the dashboard does not show **Visibility**. Assign the projects in the dashboard after
+you turn organizations on.
 
 ### 4. Tell Geass how the token lists them, and test it
 
@@ -244,21 +239,6 @@ A platform administrator sets limits and policy on an organization:
 | **Region** | Where its projects run when they name no region. |
 | **Required node tags** | Every service of the organization runs only on servers with all of these tags. With tagged and reserved servers, an organization gets servers of its own. |
 | **Allowed domains** | Its services can use hostnames only under these domains, and the hostname that Geass gives a service. Two organizations cannot have domains that overlap. |
-
-Geass has no dashboard or command-line setting for three more policies yet. See [Under the hood](#under-the-hood).
-
-- **Noisy-neighbour limits**: what each environment can run, its temporary disk, and its bandwidth. See
-  [Noisy-neighbour limits](/docs/guides/tenant-limits/).
-- **Outbound limits**: the ports that its services can reach outside the cluster. See
-  [Outbound limits](/docs/guides/outbound-limits/).
-- **Abuse detection**: what Geass does with suspect services of the organization. See
-  [Abuse detection](/docs/guides/abuse-detection/).
-
-## Billing what each organization reserves
-
-The platform can record what the projects of each organization reserve, hour by hour: CPU, memory, and storage.
-Only platform administrators can read these records, with `GET /api/v1/usage/hours`. See
-[Usage by organization, for billing](/docs/guides/usage-and-capacity/#usage-by-organization-for-billing).
 
 ## Alerts
 
@@ -366,17 +346,12 @@ Not built: running the projects of an organization on another cluster.
 ## Under the hood
 
 - An organization is a `GeassOrganization`. Its limits are `maxProjects`, `quota`, `region`, `requiredTags`, and
-  `allowedDomains`. The policies without a dashboard setting are `limits`, `egress`, and `abuse`. See
+  `allowedDomains`. See
   [GeassOrganization](/docs/reference/resources/geass-organization/).
-- The organization switch is `spec.auth.tenancy` of the platform configuration. Billing records need
-  `spec.usage.enabled`. The sandboxed runtime is `spec.tenancy.sandbox`, and registry isolation is
-  `spec.tenancy.registry`.
+- The organization switch is `spec.auth.tenancy` of the platform configuration. The sandboxed runtime is
+  `spec.tenancy.sandbox`, and registry isolation is `spec.tenancy.registry`.
 - The builds of an organization run in the namespace `geass-build-<organization>`.
 - The client secret of the own provider of an organization is in the Secret `org-idp-<organization>`.
-- The API can also create organizations and workspaces: `POST /api/orgs/create` and
-  `POST /api/orgs/{name}/workspaces/create`, with `displayName` and `idpID`.
-- To set the noisy-neighbour limits, the outbound limits, or abuse detection of an organization, edit `spec.limits`,
-  `spec.egress`, or `spec.abuse` of its `GeassOrganization` on the server.
 - To turn organizations off when you cannot use the dashboard, run this command on the server:
 
   ```bash title="Turn organizations off"

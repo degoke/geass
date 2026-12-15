@@ -73,6 +73,12 @@ export function ResourceSettings({ item, kind, name, data, project, reload, navi
   const [bucketName, setBucketName] = useState(item.spec?.buckets?.[0] || "");
   const [createBucket, setCreateBucket] = useState(Boolean(item.spec?.createBucket));
   const [connectionRef, setConnectionRef] = useState(item.spec?.connectionRef?.name || "");
+  const [externalEngine, setExternalEngine] = useState(item.spec?.engine === "MySQL" ? "MySQL" : "Postgres");
+  const [externalHost, setExternalHost] = useState(item.spec?.externalHost || "");
+  const [externalPort, setExternalPort] = useState(item.spec?.externalPort ? String(item.spec.externalPort) : "");
+  const [externalDatabase, setExternalDatabase] = useState(item.spec?.databaseName || "");
+  const [externalUsername, setExternalUsername] = useState(item.spec?.username || "");
+  const [externalPassword, setExternalPassword] = useState("");
   const isApp = kind === "apps";
   const isGitSource = Boolean(item.spec?.source?.git);
   const [containerImage, setContainerImage] = useState(
@@ -88,6 +94,8 @@ export function ResourceSettings({ item, kind, name, data, project, reload, navi
   const isExternalBucket = isBucket && (item.spec?.placement === "External" || item.spec?.engine === "S3");
   const awsConnections = availableConnections(data, "AWS", item.spec?.project);
   const inCluster = kind === "apps" || (kind === "databases" && item.spec?.placement !== "External");
+  const connects = kind === "databases" && item.spec?.placement === "External" && item.spec?.mode !== "Create";
+  const passwordSaved = Boolean(item.spec?.passwordSecretRef?.name);
   const showScale = (isApp || (inCluster && !isBucket && !isLogical));
   const showDatabase = kind === "databases";
   const showBackups = kind === "databases" && supportsBackups(item);
@@ -126,7 +134,7 @@ export function ResourceSettings({ item, kind, name, data, project, reload, navi
         id: "database",
         label: "Database",
         icon: Database,
-        keywords: ["database", "version", item.spec?.engine],
+        keywords: ["database", "version", "connection", "host", "username", "password", item.spec?.engine],
       });
     }
     if (showBackups) {
@@ -174,7 +182,17 @@ export function ResourceSettings({ item, kind, name, data, project, reload, navi
   const save = (event) => {
     event.preventDefault();
     const values = { project: item.spec?.project, environment: item.spec?.environment };
-    if (kind === "databases" && item.spec?.engine === "Postgres") values.version = version;
+    if (kind === "databases" && inCluster && item.spec?.engine === "Postgres") values.version = version;
+    if (connects) {
+      Object.assign(values, {
+        engine: externalEngine,
+        host: externalHost,
+        port: externalPort,
+        databaseName: externalDatabase,
+        username: externalUsername,
+      });
+      if (externalPassword) values.password = externalPassword;
+    }
     if (kind === "apps") {
       Object.assign(values, {
         cpu,
@@ -370,7 +388,56 @@ export function ResourceSettings({ item, kind, name, data, project, reload, navi
             {show("database") && (
               <ResourceSettingsSection id="database" icon={Database} title="Database">
                 <FormStack className="rw-rail-form" onSubmit={save}>
-                  {item.spec?.engine === "Postgres" ? (
+                  {connects && (
+                    <ResourceSettingsBlock title="Connection">
+                      <SettingsPanel>
+                        <Field label="Engine">
+                          <Select aria-label="Engine" value={externalEngine} onChange={(event) => setExternalEngine(event.target.value)}>
+                            <option value="Postgres">PostgreSQL</option>
+                            <option value="MySQL">MySQL</option>
+                          </Select>
+                        </Field>
+                        <Field label="Host">
+                          <Input
+                            required
+                            aria-label="Host"
+                            value={externalHost}
+                            onChange={(event) => setExternalHost(event.target.value)}
+                            placeholder="mydb.abc123.us-east-1.rds.amazonaws.com"
+                          />
+                        </Field>
+                        <Field label="Port">
+                          <Input
+                            type="number"
+                            min="1"
+                            max="65535"
+                            aria-label="Port"
+                            value={externalPort}
+                            onChange={(event) => setExternalPort(event.target.value)}
+                            placeholder={externalEngine === "MySQL" ? "3306" : "5432"}
+                          />
+                        </Field>
+                        <Field label="Database name">
+                          <Input aria-label="Database name" value={externalDatabase} onChange={(event) => setExternalDatabase(event.target.value)} placeholder={name} />
+                        </Field>
+                        <Field label="Username">
+                          <Input required aria-label="Username" value={externalUsername} onChange={(event) => setExternalUsername(event.target.value)} autoComplete="off" />
+                        </Field>
+                        <Field label="Password">
+                          <Input
+                            type="password"
+                            aria-label="Password"
+                            required={!passwordSaved}
+                            value={externalPassword}
+                            onChange={(event) => setExternalPassword(event.target.value)}
+                            placeholder={passwordSaved ? "Saved" : ""}
+                            autoComplete="new-password"
+                          />
+                        </Field>
+                      </SettingsPanel>
+                    </ResourceSettingsBlock>
+                  )}
+                  {!inCluster ? null : item.spec?.engine === "Postgres" ? (
                     <ResourceSettingsBlock title="Version" description="Applied on the next deploy.">
                       <SettingsPanel>
                         <Field label="Version">

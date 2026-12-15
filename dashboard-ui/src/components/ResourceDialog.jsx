@@ -227,10 +227,10 @@ export function ResourceDialog({ project, environment, data }) {
       engine: row.engine || "Postgres",
       placement: row.placement || "InCluster",
       provider: row.provider || "",
+      mode: row.mode || "",
     });
     if (!values) return missingProject();
     if (row.provider === "PlanetScale" && planetConnections[0]) values.connectionRef = resourceName(planetConnections[0]);
-    if (row.provider === "AWS" && awsConnections[0]) values.connectionRef = resourceName(awsConnections[0]);
     return action("/databases/create", values)
       .then((result) => afterCreate(result, "databases", "Added database"))
       .catch((error) => alertError(error.message));
@@ -310,9 +310,8 @@ export function ResourceDialog({ project, environment, data }) {
           disabled: true,
         },
         {
-          key: "awsdb", label: "AWS RDS", engine: "Postgres", placement: "External", provider: "AWS",
-          description: awsConnections.length ? "Managed Postgres" : "Needs an AWS connection",
-          disabled: awsConnections.length === 0,
+          key: "awsdb", label: "AWS RDS", engine: "Postgres", placement: "External", provider: "AWS", mode: "Connect",
+          description: "Connect to an existing database",
         },
       ];
       return dbRows

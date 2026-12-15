@@ -86,7 +86,6 @@ func TestANodeBecomingReadyIsRecordedOnce(t *testing.T) {
 	require.NoError(t, r.Get(context.Background(), client.ObjectKeyFromObject(node), stored))
 	require.Equal(t, geassv1alpha1.NodePhaseReady, stored.Status.Phase)
 	require.Equal(t, "worker-1", stored.Status.NodeName)
-	require.True(t, stored.Status.LastHeartbeatTime.IsZero(), "the unused heartbeat is no longer written")
 
 	_, err = r.checkJoined(context.Background(), stored)
 	require.NoError(t, err)

@@ -201,8 +201,8 @@ AWS and PlanetScale credentials are **cloud connections**. Each cloud connection
 project can use it.
 
 A cloud connection can also be for creating machines. Such a connection belongs to the
-cluster, never to a project, and only an admin can use it. Geass can create machines at Amazon EC2, Azure,
-DigitalOcean, Google Cloud, Hetzner, Linode, Oracle Cloud, OVHcloud, Scaleway, UpCloud, and Vultr. Through a webhook,
+cluster, never to a project, and only an admin can use it. Geass can create machines at Amazon EC2,
+DigitalOcean, and Hetzner. Through a webhook,
 it can create machines at any other provider. Creating machines is experimental.
 
 Geass stores the credentials on your servers. See [Cloud connectors](/docs/guides/connectors/).

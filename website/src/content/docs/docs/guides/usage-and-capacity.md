@@ -236,58 +236,7 @@ The **Usage** section in the **Settings** of a project shows the same table for 
 geass nodes list
 ```
 
-A script can read the same data at `GET /api/usage` with an API token. See [Users and tokens](/docs/guides/users-and-tokens/) and the [REST API](/docs/reference/rest-api/).
-
-## Usage by organization, for billing
-
-More than one [organization](/docs/guides/organizations-and-workspaces/) can share a cluster. Geass can record what each organization reserved, hour by hour, so that the platform can bill it. This meter is off by default. Only platform administrators can read it. Geass has no dashboard option or command to turn on the meter yet. See
-[Under the hood](#under-the-hood).
-
-### What is metered
-
-Every minute, Geass adds what is reserved to the current hour:
-
-| Figure | What it is | Unit |
-| --- | --- | --- |
-| CPU | What the services and databases reserve, from the time they start until they stop. | Core-hours |
-| Memory | The same, for memory. | GiB-hours |
-| Storage | The size of each volume. | GiB-hours |
-| Egress | Not metered. Always `null`. | |
-
-A service belongs to an organization through its project. Builds of an organization belong to it, under the workspace `""`. That workspace also holds the projects that are in no workspace. Geass keeps two more totals:
-
-- **unassigned**: the projects that belong to no organization.
-- **platform**: everything that belongs to no project. That is Geass, its add-ons, and the shared database and bucket servers.
-
-The meter does not measure these items:
-
-- **What is used.** An idle service that reserves 0.25 CPU is billed 0.25 CPU. A service that reserves nothing is billed nothing. With [noisy-neighbour limits](/docs/guides/tenant-limits/#how-a-containers-defaults-are-worked-out), such a service gets a default reservation, and that reservation is billed.
-- **Traffic.** Geass has no number for traffic that leaves the cluster.
-- **Shared servers by organization.** A database on a shared server, and the bytes in buckets, count under **platform**.
-- **Servers.** If you bill an organization for its own servers, bill them from their pool.
-
-### How it is kept
-
-Geass keeps each hour (UTC) for 62 days. An hour is **closed** when it is metered to its end, or five minutes after its end. After that, the hour never changes. If Geass was off for a time, the hour shows less than 3600 `meteredSeconds`.
-
-When you turn off the meter, Geass keeps the stored hours. When you turn it on again, Geass deletes the hours older than 62 days. Geass has no dashboard option to delete every hour. See [Under the hood](#under-the-hood).
-
-### Read it
-
-`GET /api/v1/usage/hours` returns every hour from `from` to `to`, in RFC 3339. Add `?org=` for one organization. The default is the last 24 hours, and the maximum is 31 days. The request needs a platform administrator or an install-wide admin token.
-
-```bash title="What each organization reserved this morning"
-curl -fsS -H "Authorization: Bearer $GEASS_TOKEN" \
-  "https://geass.example.com/api/v1/usage/hours?from=2026-10-23T09:00:00Z&to=2026-10-23T12:00:00Z" \
-  | jq -r '.hours[] | .start as $hour | .orgs[] | [$hour, .org, .workspace, .cpuCoreHours, .memoryGiBHours, .storageGiBHours] | @tsv'
-```
-
-To bill as you go, do these steps:
-
-1. About every hour, ask from the `next` value of the last answer.
-2. Store each hour by its start, organization, and workspace. Replace what you stored for that hour before.
-
-An open hour (`"closed": false`) comes again in the next answer, until it closes. See the [REST API](/docs/reference/rest-api/#usage-by-organization).
+A script can read the same data at `GET /api/v1/usage` with an API token. See [Users and tokens](/docs/guides/users-and-tokens/) and the [REST API](/docs/reference/rest-api/).
 
 ## Troubleshooting
 
@@ -331,18 +280,6 @@ kubectl uncordon <node>
 To check K3s on a server that is not ready, run `systemctl status k3s` on a control plane server, or `systemctl status k3s-agent` on a worker. For `NetworkUnavailable`, restart K3s on the server with `sudo systemctl restart k3s`, or `sudo systemctl restart k3s-agent` on a worker. For `PIDPressure`, `kubectl top pod` finds the service with the most processes.
 
 For `DiskPressure`, free space on the server itself: unused container images (`sudo k3s crictl rmi --prune`), old logs, or large files.
-
-To turn on the meter of usage by organization, run this command on the control plane server:
-
-```bash
-sudo k3s kubectl -n geass-system patch geassplatformconfig platform --type merge -p '{"spec":{"usage":{"enabled":true}}}'
-```
-
-To delete every stored hour of the meter, run this command:
-
-```bash
-sudo k3s kubectl -n geass-system delete configmap -l geass.dev/usage-hour
-```
 
 ## Related
 

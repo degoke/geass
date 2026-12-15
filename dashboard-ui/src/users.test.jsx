@@ -4,7 +4,6 @@ import { MantineProvider } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { GeassDashboard } from "@/GeassDashboard";
-import { MANAGED_AREAS } from "@/lib/managed";
 import { configureTransport } from "@/lib/transport";
 import { geassTheme } from "@/theme";
 
@@ -20,7 +19,7 @@ const json = (body, status = 200) =>
 const ADMIN = { username: "admin", role: "admin", current: true };
 const MARA = { username: "mara", role: "viewer" };
 
-function bootstrap(managed) {
+function bootstrap() {
   return {
     projects: { items: [] },
     platformConfig: { items: [{ metadata: { name: "platform" }, spec: { rootDomain: "example.com", dashboardURL: "https://geass.example.com" } }] },
@@ -28,12 +27,11 @@ function bootstrap(managed) {
       session: { username: "admin", role: "admin", canMutate: true, platformAdmin: true },
       hasDashboardURL: true,
       release: { geass: "v0.1.0", k3s: "v1.31.0+k3s1" },
-      ...(managed ? { managed } : {}),
     },
   };
 }
 
-function geassApi({ users = [ADMIN, MARA], managed, created, failure } = {}) {
+function geassApi({ users = [ADMIN, MARA], created, failure } = {}) {
   const writes = [];
   const fetchStub = vi.fn(async (url, init = {}) => {
     const path = String(url).replace("/proxy/c1", "");
@@ -44,7 +42,7 @@ function geassApi({ users = [ADMIN, MARA], managed, created, failure } = {}) {
       return json(created || { ok: true });
     }
     switch (path) {
-      case "/api/bootstrap": return json(bootstrap(managed));
+      case "/api/bootstrap": return json(bootstrap());
       case "/api/users": return json({ items: users });
       case "/api/events": return new Response(new ReadableStream({ start() {} }), { status: 200 });
       default: return json({}, 200);
@@ -65,8 +63,6 @@ function mount(options) {
   );
   return { writes, ...view };
 }
-
-const usable = (element) => !element.disabled && !element.closest("fieldset[disabled]");
 
 afterEach(() => {
   configureTransport();
@@ -165,12 +161,5 @@ describe("Users", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Sign out everyone" }));
     expect(writes).toEqual([]);
     expect(await screen.findByText(/Every session ends, yours too/)).toBeTruthy();
-  });
-
-  it("is shown as it is, and cannot be changed, when the platform manages sign-in", async () => {
-    const { container } = mount({ managed: { enabled: true, provider: "rungeass", locked: [...MANAGED_AREAS] } });
-    await screen.findByText("Managed by rungeass");
-    const page = container.querySelector("fieldset.geass-managed-fieldset");
-    for (const control of page.querySelectorAll("button, input, select")) expect(usable(control)).toBe(false);
   });
 });

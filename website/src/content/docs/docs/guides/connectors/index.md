@@ -15,7 +15,7 @@ A connection holds the credentials that Geass uses to call another service for y
   connections belong to the whole platform. The button on a card shows **Configure** until you set up the
   connection. After that, the button shows **Manage**.
 - **Server clouds**: [connections for machines](/docs/guides/connectors/clouds/). With these connections, Geass can
-  create and delete servers at 11 clouds, or through a webhook of your own. These connections belong to the whole
+  create and delete servers at Amazon EC2, DigitalOcean, and Hetzner Cloud, or through a webhook of your own. These connections belong to the whole
   cluster. This feature is experimental. To add a connection, click **Connect a cloud**.
 - **Storage and databases**: [**AWS**](/docs/guides/connectors/aws/) for S3 buckets and database backups, and
   [**PlanetScale**](/docs/guides/connectors/planetscale/) for a managed database. Each of these connections belongs

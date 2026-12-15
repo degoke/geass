@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MantineProvider } from "@mantine/core";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { GeassDashboard } from "@/GeassDashboard";
-import { SELF_HOSTED_ONLY } from "@/lib/options";
 import { configureTransport } from "@/lib/transport";
 import { geassTheme } from "@/theme";
 
@@ -91,23 +90,7 @@ describe("GeassDashboard", () => {
     await screen.findByText("General settings");
   });
 
-  it("leaves out what the host hides, from the menu and from the page that is asked for", async () => {
-    const { fetchStub } = geassApi();
-    const { container } = mount({ fetchStub, path: "/acme/clusters/c1/settings", props: { hide: SELF_HOSTED_ONLY } });
-    await screen.findByText("General settings");
-    const labels = [...container.querySelectorAll(".rw-settings-platform-link")].map((node) => node.textContent);
-    expect(labels).toEqual(expect.arrayContaining(["Connectors"]));
-    for (const hidden of ["Domain", "Tokens", "Sign-in", "Organizations", "Alerts"]) expect(labels).not.toContain(hidden);
-    expect(container.querySelector(".rw-top-avatar")).toBeNull();
-  });
-
-  it("says a hidden page is not available, even for a link that was kept", async () => {
-    const { fetchStub } = geassApi();
-    mount({ fetchStub, path: "/acme/clusters/c1/settings/auth", props: { hide: SELF_HOSTED_ONLY } });
-    await screen.findByText("Not available here");
-  });
-
-  it("shows everything, and the account menu, when nothing is hidden", async () => {
+  it("shows every settings link and the account menu", async () => {
     const { fetchStub } = geassApi();
     const { container } = mount({ fetchStub, path: "/acme/clusters/c1/settings" });
     await screen.findByText("General settings");
@@ -116,18 +99,11 @@ describe("GeassDashboard", () => {
     expect(container.querySelector(".rw-top-avatar")).not.toBeNull();
   });
 
-  it("leaves out the Version section and adding a server on Usage when the host hides them, and shows them otherwise", async () => {
+  it("shows the Version section and adding a server on Usage", async () => {
     const release = { platform: { session: { username: "t", role: "admin", canMutate: true, platformAdmin: true }, release: { geass: "v0.1.0", k3s: "v1.31.0" } } };
-    const api = () => geassApi({ "/api/bootstrap": () => json(bootstrap(release)) });
-    const shown = mount({ fetchStub: api().fetchStub, path: "/acme/clusters/c1/cluster" });
+    mount({ fetchStub: geassApi({ "/api/bootstrap": () => json(bootstrap(release)) }).fetchStub, path: "/acme/clusters/c1/cluster" });
     await screen.findByRole("button", { name: "Add server" });
     expect(screen.getByText("K3s (control plane)")).toBeTruthy();
-    shown.unmount();
-
-    mount({ fetchStub: api().fetchStub, path: "/acme/clusters/c1/cluster", props: { hide: ["upgrade", "servers"] } });
-    await screen.findByText("Nodes");
-    expect(screen.queryByRole("button", { name: "Add server" })).toBeNull();
-    expect(screen.queryByText("K3s (control plane)")).toBeNull();
   });
 
   it("lists a server that did not join with its error, and retries it from the table", async () => {
@@ -223,16 +199,10 @@ describe("GeassDashboard", () => {
     expect(within(storage).getByText("Passed")).toBeTruthy();
   });
 
-  it("leaves out a project's Tokens section when the host hides tokens, and shows it otherwise", async () => {
-    const path = "/acme/clusters/c1/projects/proj-1/settings";
-    const shown = mount({ fetchStub: geassApi().fetchStub, path });
+  it("shows a project's Tokens section", async () => {
+    mount({ fetchStub: geassApi().fetchStub, path: "/acme/clusters/c1/projects/proj-1/settings" });
     await screen.findByText("Compliance");
     expect(screen.queryByText("Tokens")).not.toBeNull();
-    shown.unmount();
-
-    mount({ fetchStub: geassApi().fetchStub, path, props: { hide: ["tokens"] } });
-    await screen.findByText("Compliance");
-    expect(screen.queryByText("Tokens")).toBeNull();
   });
 
   it("asks the host for a new token when the API turns the token away, instead of showing a sign-in page", async () => {

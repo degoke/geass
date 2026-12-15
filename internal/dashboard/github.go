@@ -72,8 +72,7 @@ func (s *Server) listGitHubRepositories(ctx context.Context, connection *geassv1
 	if err != nil {
 		return nil, err
 	}
-	_, external := s.githubTokenResolver().ExternalAppSlug(ctx, secret)
-	if githubapp.InstallationIDFromSecret(secret) > 0 && (external || s.githubAppConfigured(ctx)) {
+	if githubapp.InstallationIDFromSecret(secret) > 0 && s.githubAppConfigured(ctx) {
 		repos, err := s.githubAppClient().ListInstallationRepositories(token)
 		if err != nil {
 			return nil, err
@@ -112,15 +111,6 @@ func (s *Server) handleProjectGitHubInstall(w http.ResponseWriter, r *http.Reque
 		environment = strings.TrimSpace(r.URL.Query().Get("environment"))
 	}
 	fallback = workspaceCreateURL(project, environment, "app-git")
-	// With a provider's App the installation is made at the provider's, and the project is connected to one of the
-	// installations it gave this cluster.
-	if connections, err := s.externalGitHubConnections(r.Context()); err != nil {
-		redirectFormInternalError(w, r, fallback)
-		return
-	} else if len(connections) > 0 {
-		s.handleProjectGitHubInstallExternal(w, r, project, environment, connections)
-		return
-	}
 	if err := s.platformGitHubReadyError(r.Context()); err != nil {
 		redirectFormUserError(w, r, fallback, err)
 		return
@@ -306,8 +296,6 @@ func (s *Server) saveGitHubInstallation(ctx context.Context, project, environmen
 		secret.Data["installation_id"] = []byte(strconv.FormatInt(installationID, 10))
 		secret.Data["account"] = []byte(installation.Account.Login)
 		secret.Data["account_type"] = []byte(installation.Account.Type)
-		// The installation is the cluster's own App's now, whatever it was reached through before.
-		delete(secret.Data, githubapp.SecretKeyExternalConnection)
 	})
 }
 

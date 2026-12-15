@@ -303,7 +303,6 @@ Jobs that make and drop that database are sandboxed.
 | PostgreSQL | The CloudNativePG operator that Geass installs (chart 0.23.2, CloudNativePG 1.25.1), as a `Cluster` | No. The `Cluster` has no `runtimeClassName` and no pod template. Only a `Pooler` has one, and Geass does not use a `Pooler`. CloudNativePG 1.26 added the `cnpg.io/podPatch` annotation. This annotation can patch the instance pods, but not the Jobs that make, restore, and join instances. It also does not restart the instance pods by itself. 1.30 has nothing more | Not made. Held as it is when made before |
 | MySQL, one server | Geass's own StatefulSet `geass-mysql-<name>`, from the official image | Yes | In the sandbox |
 | MySQL, highly available | MOCO (chart 0.27.0, MOCO 0.37.0), as a `MySQLCluster`. Its `spec.podTemplate.spec` is a whole pod spec, from which MOCO makes the pod of each server | Yes. `spec.podTemplate.spec.runtimeClassName` gets to the pod of every server, including MOCO's agent beside it | In the sandbox |
-| MySQL still on the Bitnami chart that made it | The chart, which Geass leaves as it is | Geass changes nothing in it | Held as it is |
 | MariaDB | mariadb-operator 26.10.1, as a `MariaDB` | No. No field of its `MariaDB`, or of any other kind that it has (`PhysicalBackup`, `PointInTimeRecovery`, `Backup`, `Restore`, `SqlJob`, `MaxScale`), names a RuntimeClass, up to 26.10.2, the newest | Not made. Held as it is when made before |
 | Redis | Geass's own StatefulSet, from the official image | Yes | In the sandbox |
 | SQLite | Geass's own Deployment of an [rqlite](https://rqlite.io) server on a volume. It is a server of its own, not a file in the app's pod, so the app's sandbox does not cover it | Yes | In the sandbox |
@@ -353,8 +352,8 @@ While the sandbox is on, Geass never runs an organization's PostgreSQL or MariaD
   sandbox: …. It was made before, so it keeps running as it is, outside the sandbox, but Geass changes nothing of it
   …". It also gets one `Warning` event `SandboxEngineUnsupported`. You can delete the server as usual. When the
   sandbox is turned off, Geass manages the server again immediately.
-- **A shared PostgreSQL or MariaDB server is not given to an organization**. Geass refuses
-  `POST /api/shared-databases/{name}/org` with `409`.
+- **A shared PostgreSQL or MariaDB server is not given to an organization**. Geass refuses to give such a server to
+  an organization.
 
 To end a hold, move the data to a MySQL server, or turn the sandbox off. To move the data, dump and load it, as for
 any change of engine. A CloudNativePG of 1.26 or later could put the RuntimeClass on the instance pods of Postgres
@@ -463,7 +462,7 @@ the Job that made it ran.
   `release-20261019.0` with `innodb_use_native_aio` on and `innodb_flush_method` `O_DIRECT`. Before you move a
   database, test a copy of it under the RuntimeClass, with its own settings and data. Keep its backups.
 - **Memory and CPU.** A RuntimeClass `overhead` is also added to every database pod, and to what the project's quota
-  and the usage meter count.
+  counts.
 - **MySQL needed more than 512 MiB to start.** Geass's default size for a database is 250m CPU and 512 MiB, with the
   limit equal to the request. Two new MySQL 8.4.11 servers of that size were killed for lack of memory (`OOMKilled`,
   exit code 137). This occurred about a minute into their first start under gVisor, and the servers restarted. The
@@ -499,18 +498,16 @@ the Job that made it ran.
   other organization. The work itself is sandboxed, because its organization does not require the tag. But it runs
   beside the owner's pods, which are not sandboxed with `skipOnReservedNodes`.
 - **Capacity.** The check that a new service or database fits counts the nodes of its region and tags. The check does
-  not count the `scheduling` of the RuntimeClass. A RuntimeClass `overhead` is added to every pod, to what the
-  project's quota counts, and to what the
-  [usage meter](/docs/guides/usage-and-capacity/#usage-by-organization-for-billing) bills the organization.
+  not count the `scheduling` of the RuntimeClass. A RuntimeClass `overhead` is added to every pod, and to what the
+  project's quota counts.
 - **Compatibility.** gVisor implements most of Linux, but not all. Some system calls and `/proc` files behave
   differently, and I/O-heavy work runs slower. A service that does not start under gVisor shows the usual
   `The service cannot start: …`, or stays starting. Read its pod's events. A database server that does not start
   shows `Service is starting` until it starts. Read its pod's events and logs, and see [What it costs](#what-it-costs).
 - **Watching what the pods do.** A tool on the node that watches system calls (Falco, Tetragon) sees gVisor's own
   process, not the program inside. gVisor handles the organization's system calls, and they never get to the node's
-  kernel. So such a tool cannot report a miner in a sandboxed pod. But what a pod uses is still measured. So the CPU
-  signal of [abuse detection](/docs/guides/abuse-detection/) works under the sandbox. On K3s v1.36.4+k3s1, the metrics
-  server measured a busy loop in a pod under gVisor at its 100m limit, and the signal suspected the pod.
+  kernel. So such a tool cannot report a miner in a sandboxed pod. But what a pod uses is still measured. On K3s
+  v1.36.4+k3s1, the metrics server measured a busy loop in a pod under gVisor at its 100m limit.
 
 ## Related
 
@@ -519,4 +516,4 @@ the Job that made it ran.
 - [Security](/docs/operations/security/)
 - [GeassPlatformConfig](/docs/reference/resources/geass-platform-config/)
 - [Scaling and placement](/docs/guides/scaling-and-placement/)
-- [Noisy-neighbour limits](/docs/guides/tenant-limits/), [Outbound limits](/docs/guides/outbound-limits/), [Registry isolation for organizations](/docs/operations/registry-isolation/), and [Abuse detection](/docs/guides/abuse-detection/), the other settings for a cluster that organizations share
+- [Registry isolation for organizations](/docs/operations/registry-isolation/), the other setting for a cluster that organizations share

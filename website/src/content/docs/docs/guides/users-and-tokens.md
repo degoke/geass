@@ -419,7 +419,7 @@ Use a workspace token, or do the action in the dashboard.
 **`403` with `viewer role cannot access this`.** The user or token cannot do this action. Use an admin identity.
 
 **`403` with `only project tokens can use this endpoint`.** A workspace token called the token deploy route. Call
-`POST /api/projects/{project}/deploy` with an `environment` field.
+`POST /api/v1/projects/{project}/deploy` with an `environment` field.
 
 **`403` with `API tokens can only be managed from the dashboard by an admin`.** A token tried to manage tokens or
 approve a sign-in. Do it from the dashboard as an admin.

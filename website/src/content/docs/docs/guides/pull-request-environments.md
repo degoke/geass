@@ -37,14 +37,6 @@ If the project is not linked to GitHub, the block tells you to link it first und
 If you turn off the switch, Geass creates no new environments. Geass still removes the existing ones when their pull
 requests close.
 
-To turn on the feature through the API, use a workspace admin token:
-
-```bash title="Turn on pull request environments"
-curl -X POST https://geass.example.com/api/projects/proj-1a2b3c4d/pr-environments/save \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json" \
-  -d enabled=on -d baseEnvironment=production -d maxOpen=5
-```
-
 ## What happens when a pull request opens
 
 Geass creates an environment when a pull request opens, reopens, or becomes ready for review. A draft pull request also
@@ -169,8 +161,7 @@ To remove an environment earlier, do these steps:
 3. Confirm in **Close pull request environment?**.
 
 Geass does not change the pull request on GitHub. Use **Close**, not **Delete** in the list of environments. **Close**
-also removes the pull request from the list. Through the API, call
-`POST /api/projects/{project}/pr-environments/close` with `number` and `repository`.
+also removes the pull request from the list.
 
 ## Limits and cost
 

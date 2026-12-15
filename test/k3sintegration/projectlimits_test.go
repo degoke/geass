@@ -187,7 +187,7 @@ func TestProjectLimitsOnK3s(t *testing.T) {
 	}
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: limitsProject, Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: "default"}, Environments: []string{limitsEnv}},
+		Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{limitsEnv}},
 	}
 	if err := c.Create(ctx, project); err != nil && !apierrors.IsAlreadyExists(err) {
 		t.Fatal(err)
@@ -464,7 +464,6 @@ func TestProjectLimitsOnK3s(t *testing.T) {
 		wideProject := &geassv1alpha1.GeassProject{
 			ObjectMeta: metav1.ObjectMeta{Name: wide, Namespace: platform.SystemNamespace},
 			Spec: geassv1alpha1.GeassProjectSpec{
-				ClusterRef:   corev1.LocalObjectReference{Name: "default"},
 				Environments: []string{"dev", "staging"},
 				ProjectQuota: &geassv1alpha1.GeassProjectQuota{CPU: &cpuTotal},
 			},

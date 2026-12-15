@@ -18,11 +18,6 @@ provider.
 
 [API tokens](/docs/guides/users-and-tokens/), deploy hooks, and `geass login` work the same with a provider.
 
-:::note
-On a Geass that a platform runs for you, with [managed mode](/docs/operations/managed-mode/) on, the platform controls
-how people sign in. The settings on this page are read-only.
-:::
-
 ## What changes and what does not
 
 | | Passwords (the default) | Through an identity provider |

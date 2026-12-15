@@ -36,8 +36,6 @@ metadata:
   namespace: geass-system
 spec:
   displayName: storefront
-  clusterRef:
-    name: default
   environments:
     - production
 ```
@@ -59,8 +57,6 @@ metadata:
   namespace: geass-system
 spec:
   displayName: storefront
-  clusterRef:
-    name: default
   region: eu
   requiredTags:
     - hipaa
@@ -111,8 +107,7 @@ Required fields are marked. Every other field is optional.
 | Field | Type | Default | Validation | Meaning |
 | --- | --- | --- | --- | --- |
 | `spec.displayName` | string | none | none | The name that the dashboard shows. The dashboard stores it as a lowercase slug such as `morning-beach`, and generates one when it creates a project. The operator does not read it. |
-| `spec.clusterRef.name` | string | none | Required | The `GeassCluster` that owns the project, looked up in `geass-system`. The installer creates a cluster named `default`. You cannot change this field after the project has been reconciled. |
-| `spec.org` | string | empty | Pattern `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`, 63 characters at most | The organization that owns the project: the name of a [GeassOrganization](/docs/reference/resources/geass-organization/). Empty means that the project belongs to no organization. After [organizations are on](/docs/guides/organizations-and-workspaces/), only the administrators of the platform can see such a project. A project that the people of an organization make has this field from the start. The platform assigns the other projects with `POST /api/projects/{project}/assign`. |
+| `spec.org` | string | empty | Pattern `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`, 63 characters at most | The organization that owns the project: the name of a [GeassOrganization](/docs/reference/resources/geass-organization/). Empty means that the project belongs to no organization. After [organizations are on](/docs/guides/organizations-and-workspaces/), only the administrators of the platform can see such a project. A project that the people of an organization make has this field from the start. A platform administrator assigns the other projects in the dashboard. |
 | `spec.workspace` | string | empty | Pattern `^ws-[a-f0-9]{6}$` | The workspace of the organization that the project is in. Empty means that the project belongs to the organization as a whole. Only the administrators of the organization can see such a project. |
 | `spec.region` | string | empty | Pattern `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`, 40 characters at most | Restricts the workloads of the project to nodes in this region. Empty means the default region of the cluster (`spec.defaultRegion` on the [GeassCluster](/docs/reference/resources/geass-cluster/)). If the cluster has no default region, empty means any node. |
 | `spec.requiredTags` | list of strings | empty | At most 8 unique items. Each matches `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`, 40 characters at most | Node tags that everything the project runs must run on, such as `hipaa`. A node needs all of them. See [Required node tags](#required-node-tags). |
@@ -291,7 +286,7 @@ Without this block, databases that turn on backups report that they need storage
 | `spec.network.allowFromProjects` | list of strings | empty | At most 20 unique items. Each matches `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`, 63 characters at most | Other projects, by project ID, whose services can reach the services of this project. It has no effect when isolation is `None`. |
 | `spec.network.blockNodeAddresses` | boolean | none: `false` when absent | none | `true` stops the services of the project from opening connections to the machines of the cluster. This block covers every node address and the two lowest addresses of the pod range of every node. The Kubernetes API stays open on the control plane. This field is independent of `isolation`. Geass keeps the rule in step with the nodes when they join and leave. Projects created by the dashboard or the API set it to `true`. A project that existed before this field does not have it. |
 
-A project with no `spec.network` is isolated, and it is not blocked from the machines. The policies apply to every environment of the project, and they change within seconds of a save. See [Network isolation](/docs/guides/network-isolation/). A project of an organization might also be held to the [outbound limits](/docs/guides/outbound-limits/) of the organization. These limits are not a setting of the project.
+A project with no `spec.network` is isolated, and it is not blocked from the machines. The policies apply to every environment of the project, and they change within seconds of a save. See [Network isolation](/docs/guides/network-isolation/).
 
 ### Quota
 
@@ -317,10 +312,9 @@ A field that you leave out is not capped. The caps count requests, not use. Each
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `status.clusterRef` | string | The cluster that the operator observed. It is set after the first successful reconcile, and it prevents a project from moving to another cluster. |
 | `status.environments[].name` | string | The environment name. At most 100 entries. |
 | `status.environments[].namespace` | string | The namespace of that environment. |
-| `status.conditions` | list | The `Ready` condition, `TenantLimitsApplied` for a project of an organization with noisy-neighbour limits, and `EgressLimitsApplied` for a project with outbound limits. See below. |
+| `status.conditions` | list | The `Ready` condition. See below. |
 | `status.reconcileRetry.reconcileFailures` | integer | Consecutive errors counted toward the retry limit. |
 | `status.reconcileRetry.reconcileFailureStarted` | time | When the current streak of errors began. |
 | `status.reconcileRetry.reconcileFailureGeneration` | integer | The `metadata.generation` at which the project was marked `ProvisionFailed`. |
@@ -329,43 +323,24 @@ A field that you leave out is not capped. The caps count requests, not use. Each
 
 ### Conditions
 
-The operator sets the condition type `Ready`. It also sets `TenantLimitsApplied` and `EgressLimitsApplied`, which are described below the table.
+The operator sets the condition type `Ready`.
 
 | Status | Reason | Message | Meaning |
 | --- | --- | --- | --- |
 | `True` | `ProjectReady` | `Project environments are ready` | Every environment in `spec.environments` has a namespace with its policies and shared variables. |
-| `False` | `ReconcileError` | `Referenced GeassCluster is not available` | The cluster named in `spec.clusterRef` does not exist in `geass-system`. |
-| `False` | `ReconcileError` | `Referenced GeassCluster is not ready` | The cluster exists, but its `Ready` condition is not `True`. The operator checks again every 30 seconds and does not stop. |
-| `False` | `ReconcileError` | `Changing a project's clusterRef is not supported` | `spec.clusterRef` differs from `status.clusterRef`. |
+| `False` | `ReconcileError` | `The GeassCluster is not available` | No `GeassCluster` exists in `geass-system`. |
+| `False` | `ReconcileError` | `The GeassCluster is not ready` | The cluster exists, but its `Ready` condition is not `True`. The operator checks again every 30 seconds and does not stop. |
 | `False` | `ReconcileError` | `Project environments must be unique` | `spec.environments` contains a duplicate. |
 | `False` | `ReconcileError` | `invalid project "..."`, `invalid environment "..."`, or `project/environment namespace "..." is invalid` | A name is not a valid DNS label, or the combined namespace name is too long. |
 | `False` | `ProvisionFailed` | `Provisioning failed after repeated errors. Update settings or platform configuration, then save or redeploy to try again.` | The same kind of error repeated 5 times or for 3 minutes. The operator stops retrying until you change the spec. |
 
-A project of an organization that has [noisy-neighbour limits](/docs/guides/tenant-limits/) also carries `TenantLimitsApplied`. This condition has these values:
-
-- `True` (`Applied`): the limits are in every environment.
-- `False` with `InvalidLimits`: Geass cannot hold the limits as written. Each environment keeps what it had.
-- `False` with `NotApplied`: Geass could not write the limits of an environment. The operator tries again.
-- `False` with `BandwidthNotApplied`: the cluster has no mutating admission policies.
-
-`TenantLimitsApplied` does not change `Ready`. A project of an organization without limits has no such condition.
-
-A project of an organization that has [outbound limits](/docs/guides/outbound-limits/) also carries `EgressLimitsApplied`. This condition has these values:
-
-- `True` (`Applied`): the limits are in the network policy of every environment, and the cluster enforces network policies. The `NetworkPolicyEnforced` condition of the cluster shows this enforcement.
-- `False` with `NotEnforced`: the cluster does not enforce network policies.
-- `Unknown` with `EnforcementUnknown`: the cluster has not been checked yet, or the check could not tell.
-- `False` with `InvalidLimits`: Geass cannot apply the limits as written. Each environment keeps the policy that it had.
-
-`EgressLimitsApplied` does not change `Ready`. A project without such limits has no such condition.
-
-The operator retries a failing project every 30 seconds. The operator treats some errors as temporary, and it retries them without a limit. These errors are a cluster that is not ready, a cluster change, and a duplicate environment. Other errors count toward a limit. After 5 errors in a row, or 3 minutes, the project becomes `ProvisionFailed`. The controller then pauses until `metadata.generation` changes, that is, until you edit `spec`. The dashboard has no **Retry** button for projects. Any change to `spec` raises `metadata.generation` and resumes reconciliation.
+The operator retries a failing project every 30 seconds. The operator treats some errors as temporary, and it retries them without a limit. These errors are a cluster that is not ready and a duplicate environment. Other errors count toward a limit. After 5 errors in a row, or 3 minutes, the project becomes `ProvisionFailed`. The controller then pauses until `metadata.generation` changes, that is, until you edit `spec`. The dashboard has no **Retry** button for projects. Any change to `spec` raises `metadata.generation` and resumes reconciliation.
 
 ## How the dashboard maps to this resource
 
 | Dashboard | What it does to the project |
 | --- | --- |
-| **Projects** page, **New project** | Creates a project with one environment, `production`. The ID is generated, `spec.displayName` is a random slug such as `morning-beach`, and `spec.clusterRef` is the default cluster. The region selector next to the button sets `spec.region`. The selector appears only when the cluster has regions to select from. |
+| **Projects** page, **New project** | Creates a project with one environment, `production`. The ID is generated, and `spec.displayName` is a random slug such as `morning-beach`. The region selector next to the button sets `spec.region`. The selector appears only when the cluster has regions to select from. |
 | **Project Settings**, **General**, **Update** | Saves `spec.displayName` (normalized to a lowercase slug) and `spec.region`. The dashboard rejects a region change when the project has an in-cluster database. |
 | **Project Settings**, **Environments**, **New Environment** | Appends an environment to `spec.environments`. |
 | **Project Settings**, **Environments**, **Delete**, then **Delete environment** | Removes the environment from the list, removes its shared variables, and deletes every service, database, logical database, and bucket in it. The operator then deletes the namespace. A project must keep at least one environment. |
@@ -377,13 +352,13 @@ The operator retries a failing project every 30 seconds. The operator treats som
 | **Project Settings**, **Limits** | Writes `spec.projectQuota` (**Whole project**) and `spec.environmentQuota` (**Each environment**). The fields in each are **CPU**, **Memory**, **Storage**, and **Pods**. If you empty a field, the dashboard removes that limit. |
 | **Project Settings**, **Compliance** | Writes `spec.requiredTags`. The list is the tags that nodes in the region of the project carry. **Save** applies the checks above. Only an admin can save. |
 | **Project Settings**, **GitHub**, **Connect to GitHub** or **Disconnect** | Sets or clears `spec.githubConnectionRef`. **Disconnect** does not delete the connection object or its Secret. |
-| **Project Settings**, **GitHub**, **Report to GitHub** | Writes `spec.githubReporting`. The card appears when the project is connected to GitHub. Through the API, it is `POST /api/projects/<project>/github-reporting/save`. Send `enabled=on` to turn it on, and no `enabled` to turn it off. |
+| **Project Settings**, **GitHub**, **Report to GitHub** | Writes `spec.githubReporting`. The card appears when the project is connected to GitHub. |
 | **Project Settings**, **Danger**, **Manage Services**, **Remove** | Deletes one service, database, logical database, or bucket of the project, after a confirmation. |
 | **Project Settings**, **Danger**, **Delete Project**, then **Delete** and **Delete permanently** | Deletes the services, databases, logical databases, buckets, and cloud connections of the project. Then deletes the GitHub connection object, then the project. Revokes the API tokens of the project. To confirm, you enter the project name. |
 
 Changes to a project take effect immediately. The draft and **Deploy changes** flow applies to services, databases, and buckets, not to the project itself. The top bar button **Deploy changes** deploys the pending changes of the resources in the selected environment. It does not touch the `spec` of the project.
 
-Read-only dashboard users see a project without these items: its shared variables, GitHub connection, GitHub reporting switch, webhooks, and backup storage. Workspace tokens with the admin role can set the required tags through `POST /api/projects/<project>/compliance`, and read the report from `GET`. Project tokens cannot.
+Read-only dashboard users see a project without these items: its shared variables, GitHub connection, GitHub reporting switch, webhooks, and backup storage. Workspace tokens with the admin role can set the required tags through `POST /api/v1/projects/<project>/compliance`, and read the report from `GET`. Project tokens cannot.
 
 ## Editing by hand
 
@@ -404,7 +379,7 @@ If you edit by hand, delete the objects of an environment yourself. When you rem
 If you delete only the `GeassProject` with `kubectl delete`, Geass removes its namespaces and the two Secrets `<project>-shared-secrets` and `<project>-webhooks`. The services and databases of the project stay in `geass-system`, and they report that the project does not exist.
 :::
 
-`spec.clusterRef` cannot change after the first successful reconcile. The dashboard blocks a region change for projects with databases, but the operator does not. Thus, if you move a project with databases to another region by hand, their data stays stranded on the old nodes.
+The dashboard blocks a region change for projects with databases, but the operator does not. Thus, if you move a project with databases to another region by hand, their data stays stranded on the old nodes.
 
 ## What happens under the hood
 
@@ -444,9 +419,9 @@ kubectl get secret storefront-webhooks storefront-shared-secrets -n geass-system
 
 ## Troubleshooting
 
-**The project stays `False` with `Referenced GeassCluster is not ready`.** The `GeassCluster` named in `spec.clusterRef` has not reached `Ready`. Run `kubectl get geassclusters -n geass-system`, and read the conditions of the cluster. The project becomes ready automatically after the cluster is ready. See the [GeassCluster](/docs/reference/resources/geass-cluster/) reference.
+**The project stays `False` with `The GeassCluster is not ready`.** The `GeassCluster` of the install has not reached `Ready`. Run `kubectl get geassclusters -n geass-system`, and read the conditions of the cluster. The project becomes ready automatically after the cluster is ready. See the [GeassCluster](/docs/reference/resources/geass-cluster/) reference.
 
-**The project is `ProvisionFailed` and the message mentions repeated errors.** The cause was a counted error, such as a cluster that does not exist. Fix the cause. Then change the spec so that `metadata.generation` increases. A correction to `spec.clusterRef` does this. The operator log has the underlying message: `kubectl logs -n geass-system deployment/geass-controller-manager -c manager`. If your operator Deployment has a different name, list it with `kubectl get deploy -n geass-system`.
+**The project is `ProvisionFailed` and the message mentions repeated errors.** The cause was a counted error, such as a cluster that does not exist. Fix the cause. Then change the spec so that `metadata.generation` increases. The operator log has the underlying message: `kubectl logs -n geass-system deployment/geass-controller-manager -c manager`. If your operator Deployment has a different name, list it with `kubectl get deploy -n geass-system`.
 
 **A new service says `project "..." is not ready`, or `project "..." has no <environment> environment`.** Services deploy only into a project that meets two conditions. Its `Ready` condition is `True`, and its `spec.environments` lists the environment of the service. Check the project with `kubectl get geassproject <name> -n geass-system`. A service that waits about 2 minutes for a project that is not ready can end up `ProvisionFailed`. After the project is ready, use **Retry** on the service.
 

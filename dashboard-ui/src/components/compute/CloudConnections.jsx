@@ -132,7 +132,7 @@ function ConnectionForm({ providers, connection, existingNames, onDone, onCancel
             required
           >
             <option value="">Choose a cloud…</option>
-            {sorted.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            {sorted.map((item) => <option key={item.id} value={item.id}>{item.label}{item.experimental ? " (experimental)" : ""}</option>)}
           </Select>
         </Field>
       ) : (
@@ -230,6 +230,7 @@ function ConnectionCard({ connection, providers, scope, mutable, canEdit, verify
         <div className="cp-conn-title">
           <strong>{connection.name}</strong>
           <span className="cp-conn-cloud">{cloudLabel(providers, connection)}</span>
+          {providerOf(providers, connection.provider)?.experimental ? <Badge tone="warning">Experimental</Badge> : null}
           {(connection.purposes || []).map((purpose) => <Badge key={purpose}>{PURPOSE_LABEL[purpose] || purpose}</Badge>)}
         </div>
         {checking ? (

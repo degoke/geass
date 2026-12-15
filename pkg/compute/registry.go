@@ -65,8 +65,9 @@ type Descriptor struct {
 	FreeSettings bool
 	// RegionHelp says what region means for the provider and gives examples.
 	RegionHelp string
-	// Purposes are what the provider can do for Geass. Every descriptor here can create machines.
-	New func(creds Credentials, options Options) (Provider, error)
+	// Experimental means the provider has run only against a fake of its API.
+	Experimental bool
+	New          func(creds Credentials, options Options) (Provider, error)
 }
 
 var (

@@ -191,33 +191,6 @@ lint-fix: golangci-lint ## Run golangci-lint linter and perform fixes
 lint-config: golangci-lint ## Verify golangci-lint linter configuration
 	"$(GOLANGCI_LINT)" config verify
 
-##@ CI
-
-.PHONY: ci
-ci: go-mod-tidy ci-lint ci-test ci-build ci-build-geass ci-e2e ## Run all CI checks (requires Docker and Kind).
-
-.PHONY: ci-local
-ci-local: go-mod-tidy ci-lint ci-test ci-build ## Run CI checks without Docker or Kind.
-
-.PHONY: go-mod-tidy
-go-mod-tidy: ## Tidy go.mod and go.sum.
-	go mod tidy
-
-.PHONY: ci-lint
-ci-lint: lint-config lint ## Run the CI lint job.
-
-.PHONY: ci-test
-ci-test: test ## Run the CI unit test job.
-
-.PHONY: ci-build
-ci-build: build ## Build the manager binary.
-
-.PHONY: ci-build-geass
-ci-build-geass: build-geass ## Build the geass installer (requires Docker).
-
-.PHONY: ci-e2e
-ci-e2e: test-e2e ## Run the CI e2e job (requires Docker and Kind).
-
 ##@ Build
 
 .PHONY: dashboard-build
@@ -363,12 +336,6 @@ docker-buildx: ## Build and push docker image for the manager for cross-platform
 	$(CONTAINER_TOOL) buildx use geass-builder
 	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --build-arg VERSION=$(GEASS_VERSION) --tag ${IMG} .
 	- $(CONTAINER_TOOL) buildx rm geass-builder
-
-.PHONY: build-installer
-build-installer: manifests generate kustomize ## Generate a consolidated YAML with CRDs and deployment.
-	mkdir -p dist
-	cd config/manager && "$(KUSTOMIZE)" edit set image geass-operator=${IMG}
-	"$(KUSTOMIZE)" build config/default > dist/install.yaml
 
 ##@ Deployment
 

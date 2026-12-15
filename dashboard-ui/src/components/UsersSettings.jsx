@@ -5,7 +5,6 @@ import { Copy, MoreVertical, Plus, User } from "lucide-react";
 import { action, api } from "@/lib/api";
 import { alertError, notify } from "@/lib/notify";
 import { Badge, Button, Field, Input, Muted, Select } from "@/components/geass-ui";
-import { ManagedArea } from "@/components/ManagedNotice";
 
 const ROLE_LABELS = { admin: "Admin", viewer: "Viewer" };
 
@@ -13,10 +12,8 @@ const ROLE_LABELS = { admin: "Admin", viewer: "Viewer" };
  * The people who sign in with a password: the users in the Secret geass-dashboard-auth, changed here instead of with kubectl.
  * A password that Geass makes up is shown once, in a dialog, and is not kept anywhere the page can read it again. The server
  * refuses to remove or demote the last admin, and says why.
- *
- * `managed` is set when the platform that runs this Geass keeps sign-in for itself (see lib/managed.js).
  */
-export function UsersSettings({ mutable, managed = null }) {
+export function UsersSettings({ mutable }) {
   const users = useQuery({
     queryKey: ["dashboard-users"],
     queryFn: () => api("/api/users"),
@@ -112,7 +109,7 @@ export function UsersSettings({ mutable, managed = null }) {
   if (!mutable) return <Muted size="sm" className="rw-settings-empty-inline">Only admins can manage users.</Muted>;
 
   return (
-    <ManagedArea managed={managed}>
+    <>
       <div className="rw-tokens">
         <Muted size="sm">
           These users sign in with a username and a password. An admin can change everything. A viewer can only look.
@@ -288,6 +285,6 @@ export function UsersSettings({ mutable, managed = null }) {
           <Button variant="danger" loading={busy} onClick={signOutEveryone}>Sign out everyone</Button>
         </Group>
       </Modal>
-    </ManagedArea>
+    </>
   );
 }

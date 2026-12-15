@@ -122,24 +122,21 @@ Geass uses the first of these registries that is set:
 1. The registry of the service itself. Only a manifest can set it. See [Under the hood](#under-the-hood).
 2. For a project of an [organization](/docs/guides/organizations-and-workspaces/#builds-and-the-registry), the registry
    of the organization. An organization admin sets it under **Settings** → **Registry**.
-3. The platform registry. A platform admin sets it through the API.
+3. The platform registry. An admin sets it under **Settings** → **Registry**.
 
-The dashboard has no form for the platform registry yet. To set it, use the API with a workspace admin token. The login
-is optional:
+To set the platform registry, do these steps:
 
-```bash title="Set one registry for all builds"
-curl --fail -X POST https://geass.example.com/api/settings/registry/save \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json" \
-  -d repository=ghcr.io/acme/geass-builds -d username=acme-bot --data-urlencode password="$GHCR_TOKEN"
+1. Click **Settings** → **Registry**.
+2. Click **Set a registry**.
+3. In **Repository**, enter the repository that builds push to, such as `ghcr.io/acme/builds`.
+4. If the registry needs a login, enter **Username** and **Password or token**.
+5. Click **Save**.
 
-curl https://geass.example.com/api/settings/registry -H "Authorization: Bearer $GEASS_TOKEN"
-# {"repository":"ghcr.io/acme/geass-builds","configured":true,"hasLogin":true}
-```
-
-`POST /api/settings/registry/clear` removes the registry and its login. To change the repository and keep the login,
-send `keepExisting=on` and no username or password. Geass never returns the login.
+To remove the platform registry and its login, click **Remove registry**.
 
 Know these facts about the registry:
+
+- Geass never returns the login of a registry.
 
 - Geass pushes to the repository with the tag `latest`. All services that share a repository push into it. The service
   runs its image by digest, so a later push does not change what runs.
@@ -224,7 +221,7 @@ These events start a build:
 **Redeploy** does not start a build. It restarts the service on the same image. A deploy of pending changes, from the
 dashboard or with a project token, also does not build a newer commit.
 
-To cancel the current build while it waits or runs, call `POST /api/apps/{id}/build/cancel`. You cannot cancel a build
+To cancel the current build while it waits or runs, call `POST /api/v1/apps/{id}/build/cancel`. You cannot cancel a build
 that has finished.
 
 **Build one commit.** To build one commit and ignore later pushes, pin it. The dashboard and the command line have no
@@ -357,10 +354,6 @@ push runs the builds again.
 - The webhook URL of the app matches the dashboard address.
 - The app has the [permissions](#permissions) that Geass needs.
 
-The GitHub App can also be an app that a provider runs. In that case, the provider forwards the events. See
-[GitHub through a provider](/docs/guides/connectors/github/#github-through-a-provider) and
-[Forwarded GitHub events](/docs/reference/rest-api/#forwarded-github-events).
-
 ### From your CI to Geass
 
 If your CI can send a header, use an API token:
@@ -380,12 +373,12 @@ seconds. See [Deploy hooks](/docs/guides/users-and-tokens/#deploy-hooks).
 For a service that runs an image, set the new image and deploy in one call. This is the usual CI step:
 
 ```bash title="Deploy a new image from CI"
-curl --fail -X POST https://geass.example.com/api/apps/amber-fern/update \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json" \
-  -d image=ghcr.io/acme/storefront:$GIT_SHA -d deploy=on
+curl --fail -X PATCH https://geass.example.com/api/v1/apps/amber-fern \
+  -H "Authorization: Bearer $GEASS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"image": "ghcr.io/acme/storefront:'"$GIT_SHA"'", "deploy": true}'
 ```
 
-To deploy all that is pending in the environment of the token, call `POST /api/token/deploy`. With the command line,
+To deploy all that is pending in the environment of the token, call `POST /api/v1/token/deploy`. With the command line,
 `geass deploy amber-fern --wait` deploys and waits. If the service does not come up, the command exits with `5` or `6`.
 See [Command line](/docs/guides/command-line/#scripts-and-ci).
 
@@ -507,8 +500,7 @@ or more is final. Geass does not follow redirects.
 cloud metadata address. A webhook also cannot point at a private network address, unless the platform allows it with
 `GEASS_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`. See [Configuration](/docs/reference/configuration/).
 
-Through the API, use `POST /api/projects/{project}/webhooks/save` with `url`, repeated `event`, `disabled`, and `id` to
-update. `…/delete`, `…/rotate`, and `…/test` each take `id`. See the [REST API](/docs/reference/rest-api/).
+To manage webhooks, use **Settings** → **Webhooks** of the project.
 
 ## Troubleshooting
 

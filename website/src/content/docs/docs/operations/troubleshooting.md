@@ -266,8 +266,9 @@ organizations that the token named, and whether each one is set up. Make sure th
 See [Organizations and workspaces](/docs/guides/organizations-and-workspaces/#if-something-goes-wrong).
 
 **After you turn organizations on, projects are missing.**
-Only the administrators of the platform can see a project that belongs to no organization. Assign the project
-(`POST /api/projects/{project}/assign`), or sign in as a platform administrator. An admin who signs in with a password
+Only the administrators of the platform can see a project that belongs to no organization. Assign the project under
+**Settings** → **General** → **Visibility**, or sign in as a platform administrator. See
+[Give projects to organizations](/docs/guides/organizations-and-workspaces/#3-give-projects-to-organizations). An admin who signs in with a password
 is a platform administrator.
 
 **An organization's administrator gets "only the platform's administrators can do this".**
@@ -389,16 +390,14 @@ Each machine that fails costs at least the time that it lived. See
 - The settings are not valid, for example `maxNodes` below `minNodes`, or a missing size.
 - The connection does not exist, is not for Compute, or belongs to a project.
 - The cloud does not accept the credentials of the connection.
-- The pool sets a setting that the cloud does not read, or it does not set a setting that the cloud needs. Azure and
-  Oracle Cloud need `subnetId`.
+- The pool sets a setting that the cloud does not read, or it does not set a setting that the cloud needs.
 
 Fix the problem, and the pool continues. See
 [Cloud connections for machines](/docs/guides/connectors/clouds/#troubleshooting).
 
 **A connection is not accepted.** `geass connections show NAME` shows the message from the cloud. Check the
 credentials against the section for that cloud in [Cloud connections for machines](/docs/guides/connectors/clouds/).
-Then ask again with `geass connections verify NAME`. Credentials expire. The client secret of Azure and the token of
-UpCloud expire, and Geass cannot count the days.
+Then ask again with `geass connections verify NAME`. Credentials expire, and Geass cannot always count the days.
 
 **A node stays `Creating`.** Read its message.
 
@@ -638,7 +637,7 @@ An hour after a build finishes, its job is removed, and with the job its pod and
 `GeassBuild`. The log is archived when the service asks for that. So read `kubectl logs` soon, or use **Build Logs**.
 Geass keeps the 10 newest finished builds of a service and deletes older ones. Geass never deletes the build that the
 service runs. A finished build does not run again, because its job is gone. To start the build over, push to the
-branch, or use `POST /api/apps/<service>/build`.
+branch, or use `POST /api/v1/apps/<service>/build`.
 
 | Symptom | Cause and fix |
 | --- | --- |
@@ -647,34 +646,18 @@ branch, or use `POST /api/apps/<service>/build`.
 | `failureReason` "GitHub API returned <status>" or "GitHub did not return a commit for branch …" | Before it builds, Geass gets the commit for the branch from GitHub. When **Wait for CI** is on, Geass also reads the checks of the commit. The branch name, the token of the GitHub connection, or its access to the repository is wrong. See [GitHub and builds](/docs/guides/github-and-builds/). |
 | The `git` container fails | The branch or repository name is wrong, or the connection cannot read a private repository. |
 | `failureReason` "kaniko Job failed" | The build itself failed. Read the `kaniko` log. Look for a Dockerfile error, a wrong **Dockerfile path** or root directory, or a failed push. |
-| `failureReason` "Kaniko completed without an immutable image digest" | The build finished, but Geass found no digest. The termination message of the `kaniko` container was empty, and its log has no `Pushed <repository>@sha256:…` line. Read the `kaniko` log for a push error. A build that failed this way before Geass read the termination message did push its image. Run it again with a push or `POST /api/apps/<service>/build`. |
+| `failureReason` "Kaniko completed without an immutable image digest" | The build finished, but Geass found no digest. The termination message of the `kaniko` container was empty, and its log has no `Pushed <repository>@sha256:…` line. Read the `kaniko` log for a push error. A build that failed this way before Geass read the termination message did push its image. Run it again with a push or `POST /api/v1/apps/<service>/build`. |
 | `failureReason` "no container registry is set for builds" | Neither the service nor the platform names a registry. See below. |
 | No `geass/build/<service>` status, GitHub Deployment or pull request comment on GitHub | The build and the deploy are fine. Geass reports back to GitHub on the side, and never holds up the build or the deploy for the report. Look at the GitHub connection of the project: `kubectl -n geass-system get geassgithubconnection <project>-github -o yaml`. A `GitHubReporting` condition that is `False` with the reason `PermissionMissing` means that the GitHub App lacks permissions. The app was registered before Geass reported to GitHub, and it lacks **Commit statuses**, **Deployments**, or **Pull requests** at read and write. **Test GitHub App** in **Settings** → **Connectors** lists them. See [Give an existing GitHub App the new permissions](/docs/guides/github-and-builds/#give-an-existing-github-app-the-new-permissions). Also make sure that **Report to GitHub** is on in **GitHub** for the project. |
 
 :::note
 Geass builds push to a registry that you configure. Geass has no registry of its own. Without a registry, the service
 does not build and shows `no container registry is set for builds`. The destination comes from
-`spec.build.registry.repository` on the service. Or, for every service, it comes from `spec.registry.repository` on the
-`platform` object. An admin sets the platform registry with the REST API. The dashboard has no form for the registry
-yet. The API also stores the login as a Docker registry Secret:
-
-```bash
-curl --fail -X POST https://geass.example.com/api/settings/registry/save \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json" \
-  -d repository=ghcr.io/example/builds -d username=builder --data-urlencode password="$REGISTRY_TOKEN"
-```
-
-Or use `kubectl` with a Secret of type `kubernetes.io/dockerconfigjson` in `geass-system`, named in `credentialRef`:
-
-```bash
-kubectl -n geass-system patch geassplatformconfig platform --type merge \
-  -p '{"spec":{"registry":{"repository":"ghcr.io/example/storefront","credentialRef":{"name":"registry-credentials"}}}}'
-```
-
-The `platform` object exists after you save a dashboard domain, or connect GitHub or Cloudflare. Before that, the patch
-fails. Geass passes the repository value to Kaniko as the image to push. So if different services need different
-images, set the value for each service. The nodes pull the built image with a copy of the same login. That copy is the
-Secret `<service>-registry-pull` in the environment namespace.
+`spec.build.registry.repository` on the service. Or, for every service, it comes from the platform registry. To set the
+platform registry, click **Settings** → **Registry**. See
+[Set the registry](/docs/guides/github-and-builds/#set-the-registry). Geass passes the repository value to Kaniko as the
+image to push. So if different services need different images, set the value for each service. The nodes pull the built
+image with a copy of the same login. That copy is the Secret `<service>-registry-pull` in the environment namespace.
 :::
 
 ## Domains and certificates

@@ -92,8 +92,7 @@ See [Install Geass](/docs/getting-started/install/#run-the-installer-again).
 ### Which providers and operating systems work?
 
 Any Linux server on `amd64` or `arm64` that K3s supports, at any provider. Geass can also create machines at Amazon
-EC2, Azure, DigitalOcean, Google Cloud, Hetzner, Linode, Oracle Cloud, OVHcloud, Scaleway, UpCloud, and Vultr, or through
-a webhook. The creation of machines is experimental. A cluster with servers at different providers is also experimental.
+EC2, DigitalOcean, and Hetzner, or through a webhook. The creation of machines is experimental. A cluster with servers at different providers is also experimental.
 See [Requirements](/docs/getting-started/requirements/) and
 [Cloud connections for machines](/docs/guides/connectors/clouds/).
 
@@ -185,7 +184,7 @@ Nothing to install Geass or to deploy a service. Each account adds features:
 AWS and PlanetScale credentials belong to one project. Credentials for machines belong to the cluster, and only an admin
 can use them. See [Cloud connectors](/docs/guides/connectors/).
 
-### Does Geass create servers, or work with Google Cloud or Azure?
+### Does Geass create servers at a cloud?
 
 Yes, as an experimental feature. With a [connection for machines](/docs/guides/connectors/clouds/), Geass creates
 servers at the clouds in the previous answer. Click **Add server** on the **Usage** page for one server, or create a

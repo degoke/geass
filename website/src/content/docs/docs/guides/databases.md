@@ -79,32 +79,25 @@ To rename the database, edit its title. This change affects the display name onl
 Use a workspace token with the admin role. Project tokens cannot create resources. See [Users and tokens](/docs/guides/users-and-tokens/). The request creates a draft, so deploy it afterwards.
 
 ```bash
-curl -X POST https://geass.example.com/api/databases/create \
+curl -X POST https://geass.example.com/api/v1/databases \
   -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json" \
-  --data-urlencode project=proj-1a2b3c4d \
-  --data-urlencode environment=production \
-  --data-urlencode name=orders \
-  --data-urlencode engine=Postgres \
-  --data-urlencode storageSize=20Gi \
-  --data-urlencode cpu=500m \
-  --data-urlencode memory=1Gi
+  -H "Content-Type: application/json" \
+  -d '{"project": "proj-1a2b3c4d", "environment": "production", "name": "orders", "engine": "Postgres", "storageSize": "20Gi", "cpu": "500m", "memory": "1Gi"}'
 
-curl -X POST https://geass.example.com/api/databases/orders/deploy \
-  -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json"
+curl -X POST https://geass.example.com/api/v1/databases/orders/deploy \
+  -H "Authorization: Bearer $GEASS_TOKEN"
 ```
 
 The project ID is in the address of the project pages (`/projects/proj-1a2b3c4d`). The first response is `{"ok":true,"name":"orders","kind":"databases"}`.
 
-From the command line, `geass api` calls the versioned API with JSON bodies:
+From the command line, `geass api` sends the same requests:
 
 ```bash
 geass api POST /databases -d '{"project": "proj-1a2b3c4d", "environment": "production", "name": "orders", "engine": "Postgres", "storageSize": "20Gi"}'
 geass api POST /databases/orders/deploy
 ```
 
-These rules apply to both APIs:
+These rules apply to both commands:
 
 - The resource ID (`name`) must be unique in the cluster. If you leave it out, Geass generates one and returns it.
 - `cpu` takes `100m`, `250m`, `500m`, `1`, or `2`. `memory` takes `128Mi`, `256Mi`, `512Mi`, `1Gi`, `2Gi`, or `4Gi`.
@@ -128,7 +121,7 @@ The reference adds the variable `DATABASE_URL`, or `REDIS_URL` for Redis. Its va
 - The list shows only the databases and buckets of the same project and environment.
 - An app can have one `DATABASE_URL` reference. A second database replaces the first.
 - For more than one database, add the values as secret variables yourself. See [Environment variables](/docs/guides/environment-variables/).
-- The hint shows only while the environment has a database or a bucket. If you dismiss the hint, your browser remembers it, and the dashboard has no other **Add Reference** button. The API still works: send `kind=database` and `name=<resource ID>` to `POST /api/apps/<app ID>/attach`.
+- The hint shows only while the environment has a database or a bucket. If you dismiss the hint, your browser remembers it, and the dashboard has no other **Add Reference** button.
 
 The connection string has this form:
 
@@ -195,36 +188,29 @@ To change **CPU** and **Memory**, open **Settings**, and then **Database** or **
 
 **Disk size** is for each instance. The dashboard offers 1, 5, 10, 20, 50, 100, 200, and 500 GB. These sizes are gibibytes (`10Gi`). The API accepts any size of `1Gi` or more. After the first deploy, you can only make the disk larger, and only on replicated storage. [Resize a database volume](/docs/guides/storage/#resize-a-database-volume) gives the steps and the errors.
 
-With the API, send the new values to the update route, and then deploy:
+With the API, send the new values in a `PATCH` request, and then deploy:
 
 ```bash
-curl -X POST https://geass.example.com/api/databases/orders/update \
+curl -X PATCH https://geass.example.com/api/v1/databases/orders \
   -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json" \
-  --data-urlencode storageSize=50Gi \
-  --data-urlencode cpu=1 \
-  --data-urlencode memory=2Gi
+  -H "Content-Type: application/json" \
+  -d '{"storageSize": "50Gi", "cpu": "1", "memory": "2Gi"}'
 
-curl -X POST https://geass.example.com/api/databases/orders/deploy \
-  -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json"
+curl -X POST https://geass.example.com/api/v1/databases/orders/deploy \
+  -H "Authorization: Bearer $GEASS_TOKEN"
 ```
 
 ## Instances and high availability
 
 By default, a database runs one instance. A high-availability (HA) database runs three instances that copy data to each other, so it survives the loss of a server. HA is available for PostgreSQL, MySQL, and MariaDB. Each instance has its own disk, and each instance reserves the CPU and memory that you selected. So an HA database needs three times the capacity.
 
-The dashboard has no HA switch for a project database. To create an HA database, send `highAvailability=on` through the API, and then deploy it:
+The dashboard has no HA switch for a project database. To create an HA database, send `"highAvailability": true` through the API, and then deploy it:
 
 ```bash
-curl -X POST https://geass.example.com/api/databases/create \
+curl -X POST https://geass.example.com/api/v1/databases \
   -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json" \
-  --data-urlencode project=proj-1a2b3c4d \
-  --data-urlencode environment=production \
-  --data-urlencode name=orders-ha \
-  --data-urlencode engine=Postgres \
-  --data-urlencode highAvailability=on
+  -H "Content-Type: application/json" \
+  -d '{"project": "proj-1a2b3c4d", "environment": "production", "name": "orders-ha", "engine": "Postgres", "highAvailability": true}'
 ```
 
 Redis and SQLite run one instance only. Geass refuses HA for them with "High availability requires PostgreSQL, MySQL, or MariaDB: Redis runs as a single instance. Turn it off, or choose PostgreSQL, MySQL, or MariaDB" or "SQLite does not support high availability".
@@ -300,38 +286,43 @@ To list each database of a project with the tags that it is missing, run `geass 
 
 An external database is a database that Geass does not run. Apps connect to it like any other database, with **Add Reference**. You can record a database that you already host, or have Geass create a database in PlanetScale.
 
-The dashboard lists two external rows, **AWS RDS** and **PlanetScale**. **AWS RDS** is unavailable until the project has an AWS connection. **PlanetScale** always shows "Coming soon". Create both kinds with the REST API.
+The dashboard lists two external rows, **AWS RDS** and **PlanetScale**. **AWS RDS** connects to a PostgreSQL or MySQL database that you host. **PlanetScale** always shows "Coming soon". Create a PlanetScale database with the REST API.
 
 External databases have no storage, size, or backups in Geass. Use the backups of your provider.
 
 ### Connect to a database you host
 
-With `mode=Connect`, you record the host, port, login, and password of a database that you created. Geass never creates or deletes that database. The project needs no connection. **AWS RDS** is a label: it works for any Postgres that you host.
+You record the host, port, login, and password of a database that you created. Geass never creates or deletes that database. The project needs no AWS connection. **AWS RDS** is a label: it works for any PostgreSQL or MySQL database that your servers can reach.
 
-:::caution
-Create external databases with the REST API, as shown below, and delete any draft that the dashboard made. The **AWS RDS** row saves a draft with no host, port, login, or password, and the dashboard has no field for them. That draft shows "external database host, username, and password are required".
-:::
+To connect to the database in the dashboard, do these steps:
+
+1. Open the project and environment.
+2. Click **+ Add resource**, and then select **Database**.
+3. Select **Database server**, and then select **AWS RDS**. Geass saves a draft and opens its **Settings**.
+4. In **Database** > **Connection**, select the **Engine**: **PostgreSQL** or **MySQL**.
+5. Enter the **Host**, for example `orders.abc123.eu-north-1.rds.amazonaws.com`. Do not add a scheme or a port.
+6. Optional: enter the **Port**. If you leave it empty, Geass uses `5432` for PostgreSQL and `3306` for MySQL.
+7. Optional: enter the **Database name**. If you leave it empty, Geass uses the resource ID.
+8. Enter the **Username** and the **Password**.
+9. Click **Save changes**.
+10. In the top bar of the project, click **Deploy changes**.
+
+Geass stores the password apart from the other settings, and the dashboard does not show it again. After you save a password, the **Password** field shows "Saved". To keep the saved password, leave the field empty. To change it, enter a new password and click **Save changes**. Geass uses the new password immediately, without a deploy.
+
+Geass does not test the connection. The status becomes **Ready** when Geass has written the connection details. If your app cannot connect, check the host, the login, and the security group of the database. The security group must allow traffic from your servers.
+
+To do the same with the REST API, send all the fields in one request, and then deploy the database:
 
 ```bash
-curl -X POST https://geass.example.com/api/databases/create \
+curl -X POST https://geass.example.com/api/v1/databases \
   -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json" \
-  --data-urlencode project=proj-1a2b3c4d \
-  --data-urlencode environment=production \
-  --data-urlencode name=orders-rds \
-  --data-urlencode engine=Postgres \
-  --data-urlencode placement=External \
-  --data-urlencode provider=AWS \
-  --data-urlencode mode=Connect \
-  --data-urlencode host=orders-db.example.com \
-  --data-urlencode port=5432 \
-  --data-urlencode username=app \
-  --data-urlencode password='change-me' \
-  --data-urlencode databaseName=orders
+  -H "Content-Type: application/json" \
+  -d '{"project": "proj-1a2b3c4d", "environment": "production", "name": "orders-rds", "engine": "Postgres",
+       "placement": "External", "provider": "AWS", "mode": "Connect", "host": "orders-db.example.com",
+       "port": 5432, "username": "app", "password": "change-me", "databaseName": "orders"}'
 
-curl -X POST https://geass.example.com/api/databases/orders-rds/deploy \
-  -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json"
+curl -X POST https://geass.example.com/api/v1/databases/orders-rds/deploy \
+  -H "Authorization: Bearer $GEASS_TOKEN"
 ```
 
 If you leave out `port`, Geass uses the default port of the engine.
@@ -347,39 +338,23 @@ When you deploy a `mode=Create` database, Geass does these steps:
 3. Geass creates a login on the `main` branch. For Postgres, the login can run migrations.
 4. Geass publishes the connection details, so apps can connect with **Add Reference**.
 
-To select the size, send `clusterSize`, for example `PS_10`. If you leave it out, PlanetScale uses its own default. You cannot change the size after Geass creates the database. To list the sizes that your organization can use, send this request with a workspace admin token:
-
-```bash
-curl "https://geass.example.com/api/planetscale/cluster-sizes?project=proj-1a2b3c4d&connection=prod-planetscale&engine=MySQL" \
-  -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json"
-```
-
-The response is `{"items":[...]}`. Send the `name` of an item as `clusterSize`. When PlanetScale gives prices, `monthlyUsd` is the monthly cost of a primary and two replicas, in US dollars. `replicaMonthlyUsd` is the cost of one server. Geass refuses a size that PlanetScale does not offer for the engine.
+To select the size, send `clusterSize`, for example `PS_10`. If you leave it out, PlanetScale uses its own default. You cannot change the size after Geass creates the database. The dashboard has no control yet to list the sizes that your organization can use. Geass refuses a size that PlanetScale does not offer for the engine.
 
 To create a MySQL database in PlanetScale and deploy it:
 
 ```bash
-curl -X POST https://geass.example.com/api/databases/create \
+curl -X POST https://geass.example.com/api/v1/databases \
   -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json" \
-  --data-urlencode project=proj-1a2b3c4d \
-  --data-urlencode environment=production \
-  --data-urlencode name=orders-ps \
-  --data-urlencode engine=MySQL \
-  --data-urlencode placement=External \
-  --data-urlencode provider=PlanetScale \
-  --data-urlencode mode=Create \
-  --data-urlencode connectionRef=prod-planetscale \
-  --data-urlencode databaseName=orders \
-  --data-urlencode clusterSize=PS_10
+  -H "Content-Type: application/json" \
+  -d '{"project": "proj-1a2b3c4d", "environment": "production", "name": "orders-ps", "engine": "MySQL",
+       "placement": "External", "provider": "PlanetScale", "mode": "Create",
+       "connectionRef": "prod-planetscale", "databaseName": "orders", "clusterSize": "PS_10"}'
 
-curl -X POST https://geass.example.com/api/databases/orders-ps/deploy \
-  -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json"
+curl -X POST https://geass.example.com/api/v1/databases/orders-ps/deploy \
+  -H "Authorization: Bearer $GEASS_TOKEN"
 ```
 
-For a Postgres database, send `engine=Postgres`, and take the size from the list for `engine=Postgres`.
+For a Postgres database, send `"engine": "Postgres"`, and a size that PlanetScale offers for Postgres.
 
 ### Deleting an external database
 
@@ -404,10 +379,8 @@ When you delete a project, Geass deletes its databases and its connections in on
 With the API, send the resource ID as `confirmName`:
 
 ```bash
-curl -X POST https://geass.example.com/api/databases/orders/delete \
-  -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json" \
-  --data-urlencode confirmName=orders
+curl -X DELETE "https://geass.example.com/api/v1/databases/orders?confirmName=orders" \
+  -H "Authorization: Bearer $GEASS_TOKEN"
 ```
 
 Databases in a pull request environment are empty copies with one instance and no backups. See [Pull request environments](/docs/guides/pull-request-environments/).
@@ -456,9 +429,9 @@ These are the fields that the API accepts. The [resource reference](/docs/refere
 | `storageSize` | Disk for each instance, at least `1Gi` | `10Gi` (`1Gi` for SQLite) |
 | `cpu`, `memory` | CPU and memory for each instance | `250m` and `512Mi` (SQLite `100m` and `128Mi`) |
 | `backups`, `backupRetentionDays` | Backups `on` or `off`, and days to keep. Read on update only | On, 7 days |
-| `connectionRef` | An AWS or PlanetScale connection | None |
+| `connectionRef` | A PlanetScale connection. An AWS RDS database does not need one | None |
 | `databaseName` | The database in the server | The resource ID |
-| `host`, `port`, `username`, `password` | External only | The port of the engine |
+| `host`, `port`, `username`, `password` | External only. `host` is a hostname or an IP address, with no scheme or port. Geass stores `password` in a Secret | The port of the engine |
 
 ## Under the hood
 
@@ -491,8 +464,6 @@ kubectl get pods,pvc -n "$NS"
 
 You can also apply a `GeassDatabase` manifest. Such a database starts immediately, with backups off unless you set `spec.backup`. Set `spec.deploy.enabled: true`, or the command line and the API list it as `draft`.
 
-A MySQL database made on an early development build still uses the Bitnami chart. When you delete it, check `kubectl get pvc -n <namespace>` for a left-over volume.
-
 ## Troubleshooting
 
 The dashboard shows the status message of the database. It rewrites some messages into plainer words.
@@ -513,7 +484,7 @@ Run the readiness check, as described in [The readiness gate](#the-readiness-gat
 Replicated storage is starting or does not work. Geass waits up to 15 minutes, and then counts the problem as a failure. In a region or a project with required tags, the wait has no limit. See [Storage and volumes](/docs/guides/storage/#troubleshooting).
 
 **"Provisioning failed after repeated errors".**
-After five failures in a row, or three minutes of failures, Geass stops. To read the error, open the **Deployments** tab. Fix the cause, and then click **Retry**. With the API, use `POST /api/databases/<ID>/retry-provision`.
+After five failures in a row, or three minutes of failures, Geass stops. To read the error, open the **Deployments** tab. Fix the cause, and then click **Retry**.
 
 **A MySQL or Redis database shows "Object storage is starting." for a long time.**
 The dashboard shows these words for every engine while the database server starts. A first MySQL start can take a few minutes. If it takes longer, an admin can read the events of the pod. See [Under the hood](#under-the-hood).
@@ -542,8 +513,8 @@ Geass is setting up MySQL with HA. The servers need access to `cybozu-go.github.
 **"Replacing the Redis chart with Geass's own server".**
 Geass is moving an old Redis database to its current setup. This move takes about a minute. Geass does not count the wait as a failure.
 
-**"external database host, username, and password are required".**
-Create the external database through the API, as described in [Connect to a database you host](#connect-to-a-database-you-host).
+**"Enter the host, username, and password in settings before you deploy" or "external database host, username, and password are required".**
+Enter the connection details in **Settings**, as described in [Connect to a database you host](#connect-to-a-database-you-host).
 
 **"PlanetScale database is starting" for a long time.**
 PlanetScale is still setting up the database. Geass waits up to 30 minutes. Check the database in PlanetScale, and then click **Retry**.

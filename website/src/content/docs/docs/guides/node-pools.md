@@ -13,8 +13,8 @@ The servers come from a cloud, where Geass creates the machines, or from a list 
 
 :::caution
 Start with a small **Most nodes** on a cluster that you can afford to break, and watch the first machines start. Pools
-and the cloud drivers are experimental. Only the Amazon EC2 driver has run against a live account. The other eleven
-drivers were tested only against a simulation of the cloud API. See
+and the cloud drivers are experimental. Only the Amazon EC2 driver has run against a live account. The DigitalOcean and
+Hetzner Cloud drivers were tested only against a simulation of the cloud API. See
 [How far to trust it](/docs/guides/connectors/clouds/#how-far-to-trust-it).
 :::
 
@@ -92,7 +92,7 @@ The form has these settings:
 | **Region** | The place at the cloud, in the words of that cloud. Empty means the region of the connection, or the choice of the cloud. |
 | **Machine size** | The size name of the cloud. |
 | **Fallback sizes**, **Fallback regions** | Up to five each. See [Fallback sizes and regions](#fallback-sizes-and-regions). |
-| **Use spot machines** | Cheaper machines that the cloud can take back. AWS, Azure, Google Cloud, Oracle Cloud, and the webhook driver use this setting. |
+| **Use spot machines** | Cheaper machines that the cloud can take back. AWS and the webhook driver use this setting. |
 | **Fewest nodes** | 0 to 200. A fixed pool has exactly this number. |
 | **Most nodes** | 0 to 200. The pool never has more. |
 | **Data on these nodes** | `None` (default) or `Allow`. |
@@ -214,11 +214,9 @@ use. A fallback can cost more. Select only fallbacks that you are willing to pay
 - **The cap.** A pool never has more than **Most nodes** machines. The page of the pool shows the cost now and the most
   that the pool can cost.
 - **The estimate.** The estimate is the number of machines times the list price of the size. Geass cannot show it for
-  Amazon, Google Cloud, Oracle Cloud, or OVHcloud, because their API gives no price. The estimate does not include taxes,
+  Amazon, because its API gives no price. The estimate does not include taxes,
   traffic, public IPv4 addresses, or disks that the cloud bills separately.
-- **Hours.** Linode, OVHcloud, and Vultr bill each started hour. Oracle Cloud bills each second, with a one-minute
-  minimum. For other clouds, read the terms of your provider. Where a started hour is billed, set **Keep every node at
-  least** to 55.
+- **Hours.** Read the terms of your provider. Where a started hour is billed, set **Keep every node at least** to 55.
 - **Idle cost.** **Fewest nodes** and **Keep empty nodes ready** cost money while they wait. If cost is more important
   than speed, keep both at 0.
 
@@ -232,7 +230,7 @@ These network paths must be open:
 
 | From | To | Port | Who opens it |
 | --- | --- | --- | --- |
-| The first server | The new machine | 22/tcp and 10250/tcp | Geass, in a firewall that it creates at the cloud. You open them on Oracle Cloud and OVHcloud, or when you name your own firewall in the settings of the pool. |
+| The first server | The new machine | 22/tcp and 10250/tcp | Geass, in a firewall that it creates at the cloud. You open them when you name your own firewall in the settings of the pool. |
 | The new machine | The first server | 6443/tcp | You, unless you [let Geass open the control plane](#let-geass-open-the-control-plane). |
 | Every server | Every other server | 51820/udp, in a multi-site cluster | Geass, in the firewall that it creates. |
 
@@ -371,7 +369,7 @@ To remove the connection, do these steps:
 | --- | --- |
 | `Degraded`, and the connection "is not for compute" | Add the Compute purpose to the connection, or make a connection for it. For AWS, use a connection different from the one for buckets. |
 | `Degraded`, and the connection "belongs to project ..." | A connection for machines must not belong to a project. Make one for the cluster. |
-| `Degraded`, and "... does not read the setting ..." or "... needs the settings ..." | Remove the setting, or add it. Azure and Oracle Cloud need `subnetId`. `geass providers CLOUD` lists the settings. |
+| `Degraded`, and "... does not read the setting ..." or "... needs the settings ..." | Remove the setting, or add it. `geass providers CLOUD` lists the settings. |
 | `Degraded`, with the message of the connection | The cloud refuses the credentials. Run `geass connections show NAME`, and see [Troubleshooting](/docs/guides/connectors/clouds/#troubleshooting). |
 | `Paused` | Read the message, fix the cause, and [resume](#pause-and-resume). |
 | Services wait, and the pool adds nothing | Check these items: **Autoscale** is on, the pool is not suspended or paused, and the wait is longer than **Wait before adding a node**. The placement of the pool must match the projects, and the services must fit the size. The pool must also be below **Most nodes**. A service made before the first pool needs its one restart. |

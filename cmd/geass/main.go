@@ -155,8 +155,12 @@ func installSteps(opts installer.Options) ([]installer.Step, func() installer.Ne
 	// GEASS_ACME_EMAIL is the contact address for the cluster's Let's Encrypt account. Without it the
 	// cluster installs with no certificate issuer, so no ingress gets an HTTPS certificate.
 	acmeEmail := installer.ACMEEmailFromEnv()
+	k3sVersion := opts.K3sVersion
+	if k3sVersion == "" {
+		k3sVersion = release.DefaultK3s
+	}
 	checks := &installer.SystemChecks{
-		Network: network, ACMEEmail: acmeEmail, K3sVersion: opts.K3sVersion, AllowUntestedK3s: opts.Upgrade.AllowUntestedK3s,
+		Network: network, ACMEEmail: acmeEmail, K3sVersion: k3sVersion, AllowUntestedK3s: opts.Upgrade.AllowUntestedK3s,
 	}
 	applyCluster := &installer.ClusterCRApply{Network: network, ACMEEmail: acmeEmail}
 	// Whether K3s sends copies of the cluster's state to an S3 bucket of the person's own. It is never on unless it was
@@ -179,10 +183,10 @@ func installSteps(opts installer.Options) ([]installer.Step, func() installer.Ne
 		// The iSCSI initiator, which Longhorn needs on every node.
 		&installer.NodePrerequisites{},
 		// Ask whether the cluster's state is kept off this machine, and if so tell K3s so before it starts.
-		&installer.AskEtcdSnapshots{Choice: snapshots, Flag: opts.EtcdSnapshots.Enable, K3sVersion: opts.K3sVersion},
+		&installer.AskEtcdSnapshots{Choice: snapshots, Flag: opts.EtcdSnapshots.Enable, K3sVersion: k3sVersion},
 		&installer.WriteEtcdSnapshotsDropIn{Choice: snapshots},
 		// Download the get.k3s.io installer and run it in server mode.
-		&installer.K3sInstall{Network: network, Version: opts.K3sVersion},
+		&installer.K3sInstall{Network: network, Version: k3sVersion},
 		// Poll until /etc/rancher/k3s/k3s.yaml exists.
 		&installer.WaitForK3s{},
 		// A copy of the cluster is only readable with this machine's server token, which the disk that the copies are

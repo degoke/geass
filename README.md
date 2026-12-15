@@ -62,8 +62,8 @@ and no premium price. Geass is for these users:
 - **Scaling and placement.** Set replicas and CPU autoscaling. Use regions and node tags to select where a workload
   runs. Use [compliance tags](https://rungeass.com/docs/guides/compliance-tags/) to keep a project on the machines that
   you select. Let [idle services sleep](https://rungeass.com/docs/guides/scale-to-zero/).
-- **Machines at a cloud (experimental).** Connect Amazon EC2, Azure, DigitalOcean, Google Cloud, Hetzner, Linode,
-  Oracle Cloud, OVHcloud, Scaleway, UpCloud, Vultr, or your own webhook. Geass can then create a server at that cloud.
+- **Machines at a cloud (experimental).** Connect Amazon EC2, DigitalOcean, Hetzner, or your own webhook. Geass can
+  then create a server at that cloud.
   It can also run a [node pool](https://rungeass.com/docs/guides/node-pools/). A node pool adds machines when pods
   cannot start, and it removes idle machines. It never goes above the maximum that you set. You can also join servers
   that you already have, over SSH.

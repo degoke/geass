@@ -144,8 +144,7 @@ The dashboard only reads archives.
 | Project **Settings** > **Backups** > **Recently deleted databases** | Lists archives whose database is gone and that have a `spec.deleteAfter`, as `Deleted · restorable until <date>`. Each one has a **Restore** button. |
 | Project **Settings** > **Backups** > **Backup storage** (**Use this connection**) | Sets the `spec.backupStorage` of the project. New archives copy it into `spec.storage`. |
 
-A viewer in the dashboard sees archives with `spec.storage` cleared. The API reads them as `backupArchives` in
-`GET /api/bootstrap` (`geass api GET /bootstrap`). A token that cannot change things gets the same cleared copy. The
+A viewer in the dashboard sees archives with `spec.storage` cleared. The
 command line and the MCP server have no archive command or tool. A restore from them goes through
 `POST /api/v1/databases/restore`, which creates the new database with `spec.restoreFrom.archive`.
 

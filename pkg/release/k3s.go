@@ -18,6 +18,11 @@ const (
 	K3sMaxMinor = 36
 )
 
+// DefaultK3s is the K3s release a new cluster is built on when none is asked for. It is the release this Geass release's
+// tests run on, so a new install never takes an upstream release that nothing has tested. Raise it, and K3sMaxMinor for a
+// new minor, only after the add-ons have run on the newer release.
+const DefaultK3s = "v1.36.5+k3s1"
+
 // k3sVersion matches a K3s release as the install script and `k3s --version` spell it: v1.36.5+k3s1.
 var k3sVersion = regexp.MustCompile(`^v1\.(\d+)\.(\d+)\+k3s(\d+)$`)
 

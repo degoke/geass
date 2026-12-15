@@ -40,10 +40,11 @@ const (
 
 func init() {
 	compute.Register(compute.Descriptor{
-		ID:      ID,
-		Label:   "Hetzner Cloud",
-		Summary: "An API token with Read & Write access, from a Hetzner Cloud Project that Geass has to itself. A token belongs to one Project, so nothing outside it can be touched.",
-		Fields:  []compute.Field{{Key: keyToken, Label: "API token", Secret: true, Help: "Project > Security > API tokens, with Read & Write permission."}},
+		ID:           ID,
+		Label:        "Hetzner Cloud",
+		Experimental: true,
+		Summary:      "An API token with Read & Write access, from a Hetzner Cloud Project that Geass has to itself. A token belongs to one Project, so nothing outside it can be touched.",
+		Fields:       []compute.Field{{Key: keyToken, Label: "API token", Secret: true, Help: "Project > Security > API tokens, with Read & Write permission."}},
 		Settings: []compute.Setting{
 			{Key: SettingFirewallID, Label: "Firewall ID", Help: "Use this existing firewall instead of the one Geass makes."},
 			{Key: SettingNetworkID, Label: "Private network ID", Help: "Attach the machine to this private network as well."},

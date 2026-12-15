@@ -44,17 +44,12 @@ kind: GeassHAReadiness
 metadata:
   name: platform
   namespace: geass-system
-spec:
-  clusterRef: default
+spec: {}
 ```
-
-The dashboard sends an empty `spec`, which means "the first cluster Geass finds".
 
 ## Spec fields
 
-| Field | Type | Default | Validation | Meaning |
-| --- | --- | --- | --- | --- |
-| `spec.clusterRef` | string | empty | none | The name of the `GeassCluster` whose readiness counts. Empty uses the first cluster in the namespace. |
+The report has no spec fields. The readiness counts for the one `GeassCluster` of the install.
 
 ## Status
 
@@ -90,7 +85,7 @@ The reason is the same when the condition is `True` and when it is `False`. The 
   **Since** shows `lastTransitionTime`. The row **Healthy nodes** also says how many healthy nodes there are now.
 - The **Run readiness check** button.
 
-The dashboard reads the report from the same overview as all other data (`haReadiness` in `GET /api/bootstrap`). The button calls `POST /api/ha-readiness/check`, which creates the report if it does not exist. See [REST API](/docs/reference/rest-api/).
+The dashboard reads the report with all its other data. The button creates the report if it does not exist.
 
 ## How databases use it
 
@@ -118,7 +113,7 @@ You can safely create, update, and delete the report. Do not edit `status`, beca
 
 ## What happens under the hood
 
-The operator lists the nodes, the storage classes, and the `GeassCluster` objects. Then it writes `status` in one patch, and only when the new status is different from the stored status. The operator checks the `GeassCluster` named by `spec.clusterRef`, or the first cluster when `spec.clusterRef` is empty.
+The operator lists the nodes, the storage classes, and the `GeassCluster` objects. Then it writes `status` in one patch, and only when the new status is different from the stored status. The operator checks the one `GeassCluster` of the install.
 
 The operator watches these objects, and a change to any of them re-evaluates the report:
 

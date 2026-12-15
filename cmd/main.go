@@ -42,19 +42,16 @@ import (
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
-	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	"github.com/degoke/geass/internal/controller"
 	"github.com/degoke/geass/internal/dashboard"
-	"github.com/degoke/geass/internal/mailrelay"
 	"github.com/degoke/geass/internal/netcheck"
 	cnpgv1 "github.com/degoke/geass/pkg/cnpg/v1"
 	_ "github.com/degoke/geass/pkg/compute/all"
 	"github.com/degoke/geass/pkg/githubapp"
 	helmv1 "github.com/degoke/geass/pkg/helmchart/v1"
 	mariadbv1 "github.com/degoke/geass/pkg/mariadb/v1alpha1"
-	"github.com/degoke/geass/pkg/metering"
 	"github.com/degoke/geass/pkg/migrations"
 	mocov1 "github.com/degoke/geass/pkg/moco/v1beta2"
 	"github.com/degoke/geass/pkg/platform"
@@ -105,13 +102,8 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "netcheck" {
 		os.Exit(netcheck.Run(os.Args[2:], os.Stdout, os.Stderr))
 	}
-	// So is the mail relay the operator runs for organizations (spec.tenancy.mail.relay): a Deployment of this image.
-	if len(os.Args) > 1 && os.Args[1] == "mailrelay" {
-		os.Exit(mailrelay.Run(os.Args[2:], os.Stdout, os.Stderr))
-	}
 	var metricsAddr string
 	var metricsCertPath, metricsCertName, metricsCertKey string
-	var webhookCertPath, webhookCertName, webhookCertKey string
 	var enableLeaderElection bool
 	var probeAddr string
 	var secureMetrics bool
@@ -129,15 +121,12 @@ func main() {
 			"Ignored with --controllers=false: a dashboard-only process never takes the controllers' lease.")
 	flag.BoolVar(&secureMetrics, "metrics-secure", true,
 		"If set, the metrics endpoint is served securely via HTTPS. Use --metrics-secure=false to use HTTP instead.")
-	flag.StringVar(&webhookCertPath, "webhook-cert-path", "", "The directory that contains the webhook certificate.")
-	flag.StringVar(&webhookCertName, "webhook-cert-name", "tls.crt", "The name of the webhook certificate file.")
-	flag.StringVar(&webhookCertKey, "webhook-cert-key", "tls.key", "The name of the webhook key file.")
 	flag.StringVar(&metricsCertPath, "metrics-cert-path", "",
 		"The directory that contains the metrics server certificate.")
 	flag.StringVar(&metricsCertName, "metrics-cert-name", "tls.crt", "The name of the metrics server certificate file.")
 	flag.StringVar(&metricsCertKey, "metrics-cert-key", "tls.key", "The name of the metrics server key file.")
 	flag.BoolVar(&enableHTTP2, "enable-http2", false,
-		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
+		"If set, HTTP/2 will be enabled for the metrics server")
 	flag.StringVar(&dashboardAddr, "dashboard-bind-address", ":8085",
 		"The address the Geass HTMX dashboard binds to. Use 0 to disable.")
 	flag.BoolVar(&runControllers, "controllers", true,
@@ -208,23 +197,6 @@ func main() {
 		tlsOpts = append(tlsOpts, disableHTTP2)
 	}
 
-	// Initial webhook TLS options
-	webhookTLSOpts := tlsOpts
-	webhookServerOptions := webhook.Options{
-		TLSOpts: webhookTLSOpts,
-	}
-
-	if len(webhookCertPath) > 0 {
-		setupLog.Info("Initializing webhook certificate watcher using provided certificates",
-			"webhook-cert-path", webhookCertPath, "webhook-cert-name", webhookCertName, "webhook-cert-key", webhookCertKey)
-
-		webhookServerOptions.CertDir = webhookCertPath
-		webhookServerOptions.CertName = webhookCertName
-		webhookServerOptions.KeyName = webhookCertKey
-	}
-
-	webhookServer := webhook.NewServer(webhookServerOptions)
-
 	// Metrics endpoint is enabled in 'config/default/kustomization.yaml'. The Metrics options configure the server.
 	// More info:
 	// - https://pkg.go.dev/sigs.k8s.io/controller-runtime@v0.24.1/pkg/metrics/server
@@ -246,11 +218,6 @@ func main() {
 	// If the certificate is not specified, controller-runtime will automatically
 	// generate self-signed certificates for the metrics server. While convenient for development and testing,
 	// this setup is not recommended for production.
-	//
-	// TODO(user): If you enable certManager, uncomment the following lines:
-	// - [METRICS-WITH-CERTS] at config/default/kustomization.yaml to generate and use certificates
-	// managed by cert-manager for the metrics server.
-	// - [PROMETHEUS-WITH-CERTS] at config/prometheus/kustomization.yaml for TLS certification.
 	if len(metricsCertPath) > 0 {
 		setupLog.Info("Initializing metrics certificate watcher using provided certificates",
 			"metrics-cert-path", metricsCertPath, "metrics-cert-name", metricsCertName, "metrics-cert-key", metricsCertKey)
@@ -264,7 +231,6 @@ func main() {
 		Scheme:                 scheme,
 		Cache:                  controller.CacheOptions(),
 		Metrics:                metricsServerOptions,
-		WebhookServer:          webhookServer,
 		HealthProbeBindAddress: probeAddr,
 		LeaderElection:         enableLeaderElection,
 		LeaderElectionID:       leaderElectionID,
@@ -431,13 +397,6 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		setupLog.Error(err, "Failed to create controller", "controller", "geassgithubconnection")
 		os.Exit(1)
 	}
-	if err := (&controller.GeassNetworkLogReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "geassnetworklog")
-		os.Exit(1)
-	}
 	if err := (&controller.GeassDatabaseReconciler{
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
@@ -524,33 +483,6 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		setupLog.Error(err, "Failed to create controller", "controller", "geassnodepool")
 		os.Exit(1)
 	}
-	// What each organization reserves, hour by hour, for billing. It does nothing until spec.usage.enabled is set, and it
-	// is here, with the controllers, so that a dashboard-only process never meters.
-	if err := mgr.Add(&metering.Meter{Client: mgr.GetClient(), Reader: mgr.GetAPIReader()}); err != nil {
-		setupLog.Error(err, "Failed to add the usage meter")
-		os.Exit(1)
-	}
-	// Abuse detection for organizations' services (spec.tenancy.abuse): the sustained-CPU signal, and what follows from a
-	// suspicion. Both do nothing until it is set.
-	if err := mgr.Add(&controller.AbuseDetector{Client: mgr.GetClient(), Reader: mgr.GetAPIReader()}); err != nil {
-		setupLog.Error(err, "Failed to add the abuse detector")
-		os.Exit(1)
-	}
-	if err := (&controller.AbuseReconciler{
-		Client:   mgr.GetClient(),
-		Recorder: mgr.GetEventRecorder("geass-abuse"),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "abuse")
-		os.Exit(1)
-	}
-	// The platform's mail relay for organizations (spec.tenancy.mail.relay). It does nothing while that is unset.
-	if err := (&controller.MailRelayReconciler{
-		Client:   mgr.GetClient(),
-		Recorder: mgr.GetEventRecorder("geass-mail-relay"),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "mailrelay")
-		os.Exit(1)
-	}
 	// +kubebuilder:scaffold:builder
 	return sharedParts{webhooks: webhookDispatcher, compute: computeFactory}
 }
@@ -574,9 +506,7 @@ func addDashboard(mgr ctrl.Manager, restConfig *rest.Config, addr string, shared
 	}
 	return mgr.Add(&dashboard.Server{
 		// Everything the dashboard reads and writes goes through the client that limits it to the caller's tenant.
-		Client: dashboard.ScopeClient(mgr.GetClient()),
-		// What the cache does not keep: the usage meter's hours. Only the platform's own reads use it.
-		APIReader: mgr.GetAPIReader(),
+		Client:    dashboard.ScopeClient(mgr.GetClient()),
 		Cache:     mgr.GetCache(),
 		Addr:      addr,
 		Kube:      kubernetes.NewForConfigOrDie(restConfig),
@@ -654,15 +584,13 @@ func (m mode) serveDashboard() bool {
 }
 
 // adjustManager takes from the manager's options what only the controllers need. A dashboard-only process never
-// competes for the leader election lease, so a copy of it next to the controllers cannot make them lose it, and it
-// has no webhook server.
+// competes for the leader election lease, so a copy of it next to the controllers cannot make them lose it.
 func (m mode) adjustManager(o *ctrl.Options) {
 	if m.controllers {
 		return
 	}
 	o.LeaderElection = false
 	o.LeaderElectionReleaseOnCancel = false
-	o.WebhookServer = nil
 }
 
 // checkSchemaLevel refuses to start a process that does not migrate over data that is not at the level it reads. See

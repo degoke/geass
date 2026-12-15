@@ -54,28 +54,23 @@ Find the names of these permissions in the service token settings of PlanetScale
 In the **Database** menu, the **PlanetScale** row is unavailable and reads "Coming soon". Use the
 [REST API](/docs/reference/rest-api/) instead, with an admin token:
 
-1. Send `POST /api/databases/create` with these fields:
-   - `mode=Create`, `provider=PlanetScale`, and `placement=External`.
+1. Send `POST /api/v1/databases` with these fields:
+   - `"mode": "Create"`, `"provider": "PlanetScale"`, and `"placement": "External"`.
    - `engine`: `MySQL` or `Postgres`. A missing or unknown value means Postgres.
    - `connectionRef`: the name of a ready connection of the project.
    - `project`, `environment`, and `name`.
    - Optional: `clusterSize`. See [Choosing a size](#choosing-a-size).
-2. Deploy the database with `POST /api/databases/{name}/deploy`.
+2. Deploy the database with `POST /api/v1/databases/{name}/deploy`.
 
 ```bash title="Create and deploy a PlanetScale database"
-curl -fsS -X POST https://geass.example.com/api/databases/create \
+curl -fsS -X POST https://geass.example.com/api/v1/databases \
   -H "Authorization: Bearer $GEASS_TOKEN" \
-  --data-urlencode "name=orders-db" \
-  --data-urlencode "project=proj-1a2b3c4d" \
-  --data-urlencode "environment=production" \
-  --data-urlencode "engine=Postgres" \
-  --data-urlencode "placement=External" \
-  --data-urlencode "provider=PlanetScale" \
-  --data-urlencode "mode=Create" \
-  --data-urlencode "connectionRef=prod-planetscale"
+  -H "Content-Type: application/json" \
+  -d '{"name": "orders-db", "project": "proj-1a2b3c4d", "environment": "production", "engine": "Postgres",
+       "placement": "External", "provider": "PlanetScale", "mode": "Create", "connectionRef": "prod-planetscale"}'
 
 curl -fsS -X POST -H "Authorization: Bearer $GEASS_TOKEN" \
-  https://geass.example.com/api/databases/orders-db/deploy
+  https://geass.example.com/api/v1/databases/orders-db/deploy
 ```
 
 Geass creates these items in PlanetScale:
@@ -106,16 +101,7 @@ empty. These rules apply:
 - Geass refuses a size that PlanetScale does not offer for the engine. If Geass cannot load the list of sizes,
   PlanetScale checks the size when it creates the database.
 
-To list the sizes that your organization can use, run this command with an admin or observer token. If the
-PlanetScale token can read prices, the list includes the monthly price in US dollars.
-
-```bash title="List PlanetScale cluster sizes"
-curl -fsS -H "Authorization: Bearer $GEASS_TOKEN" \
-  "https://geass.example.com/api/planetscale/cluster-sizes?project=proj-1a2b3c4d&connection=prod-planetscale&engine=postgres" \
-  | jq '.items[] | {name, cpu, ramBytes, monthlyUsd}'
-```
-
-The `engine` is `mysql` or `postgres`. Geass keeps each list for 5 minutes.
+The dashboard has no control yet to list the sizes that your organization can use.
 
 ## Rotate and remove
 

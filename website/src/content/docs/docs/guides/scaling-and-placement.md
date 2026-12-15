@@ -91,7 +91,7 @@ geass scale web 3
 
 The number is 0 to 1000, and it applies immediately. A project token can scale the services of its own project. This command changes only **Replicas**, not the autoscaling settings. On a service that sleeps when idle, the number has no effect until you turn off sleep. See [CLI commands](/docs/reference/cli/).
 
-From a script, call `POST /api/apps/<service>/scale` with `replicas`. To turn off autoscaling, call `POST /api/apps/<service>/update` with `autoscaling=` and `maxReplicas=1`. See the [REST API](/docs/reference/rest-api/).
+From a script, call `POST /api/v1/apps/<service>/scale` with `replicas`. To turn off autoscaling, call `PATCH /api/v1/apps/<service>` with `"autoscaling": "off"` and `"maxReplicas": 1`. See the [REST API](/docs/reference/rest-api/).
 
 ## Scale the cluster
 
@@ -122,6 +122,10 @@ Set the size of a database under **Settings**. The default for each instance is 
 The object storage server is also placed one time, when you set it up. Its default is 0.25 CPU and 512 MB with SeaweedFS, and 0.1 CPU and 256 MB with Garage. Its default volume is 10 GiB. See [Object storage](/docs/guides/object-storage/).
 
 ## Regions, sites and tags on servers
+
+:::caution
+Experimental. This feature has not yet run across two cloud providers.
+:::
 
 ### Set them in the dashboard
 
@@ -157,6 +161,10 @@ Work that asks for a tag can run on any server with the tag, reserved or not. Wo
 A compliance tag works the same way. Geass also keeps the data copies of other projects off a compliance server. See [Compliance node tags](/docs/guides/compliance-tags/).
 
 ## Choose a project's region
+
+:::caution
+Experimental. This feature has not yet run across two cloud providers.
+:::
 
 A project runs only on servers in its region. A project without a region uses the default region. If there is no default region, the project can use any server.
 

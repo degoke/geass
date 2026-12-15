@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -32,7 +31,7 @@ func projectIn(region string) *geassv1alpha1.GeassProject {
 	return &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: SystemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
-			ClusterRef: corev1.LocalObjectReference{Name: "default"}, Region: region, Environments: []string{"production"},
+			Region: region, Environments: []string{"production"},
 		},
 	}
 }

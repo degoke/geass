@@ -371,8 +371,8 @@ func (s *WaitForServerJoin) checkAgainstTheOthers(this nodeInfo, all []nodeInfo)
 
 // JoinServerSteps makes this machine an additional control plane server of an existing cluster.
 func JoinServerSteps(opts Options) []Step {
-	// The version is asked for, from the option or from GEASS_K3S_VERSION: unlike a first server, which takes the current stable
-	// K3s when it is not told, a joining one has to run what the cluster runs, and cannot find out before it has joined.
+	// The version is asked for, from the option or from GEASS_K3S_VERSION: unlike a first server, which takes release.DefaultK3s
+	// when it is not told, a joining one has to run what the cluster runs, and cannot find out before it has joined.
 	plan := &JoinPlan{Join: JoinOptions{ServerURL: opts.JoinServer, Token: opts.JoinToken}, K3sVersion: opts.K3sVersion}
 	// The servers of a cluster each take snapshots, and each has to be told where to send them: a server that joins
 	// does what the others do when it is asked to, with --etcd-snapshots.

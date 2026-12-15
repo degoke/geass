@@ -1,9 +1,17 @@
 /*
 Copyright 2026 Adegoke Adewoye.
 
-Licensed under the Elastic License 2.0 (the "License"); you may not use this
-file except in compliance with the License. You may obtain a copy of the
-License at LICENSE or https://www.elastic.co/licensing/elastic-license.
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
 */
 
 package v1alpha1
@@ -91,10 +99,6 @@ type GeassOrganizationSpec struct {
 	// +listMapKey=id
 	// +optional
 	Workspaces []GeassOrganizationWorkspace `json:"workspaces,omitempty"`
-	// ClusterRef is the cluster the organization's new projects are made in. Without it they use the platform's
-	// default cluster. A project that already exists stays where it is.
-	// +optional
-	ClusterRef *corev1.LocalObjectReference `json:"clusterRef,omitempty"`
 	// Suspended keeps the organization's people from signing in while its projects keep running.
 	// +optional
 	Suspended bool `json:"suspended,omitempty"`
@@ -111,27 +115,6 @@ type GeassOrganizationSpec struct {
 	// lowest of them.
 	// +optional
 	Quota *GeassProjectQuota `json:"quota,omitempty"`
-	// Limits are the organization's own noisy-neighbour limits, in place of the platform's (spec.tenantLimits.defaults on
-	// the GeassPlatformConfig): each field set here replaces the platform's for that field. They are held in each of the
-	// organization's namespaces, while its quota is the total over all of them.
-	// +optional
-	Limits *GeassTenantLimits `json:"limits,omitempty"`
-	// Egress is the organization's own limits on what its pods may reach outside the cluster, in place of the platform's
-	// (spec.tenancy.egress on the GeassPlatformConfig): each field set here replaces the platform's for that field, which is
-	// how one organization is let send mail that the others may not, say. Setting it limits the organization even when the
-	// platform sets nothing. Like the rest of this spec it is the platform's to write: no route of the dashboard changes it.
-	// +optional
-	Egress *GeassTenantEgress `json:"egress,omitempty"`
-	// Abuse is how the platform's abuse detection (spec.tenancy.abuse on the GeassPlatformConfig) treats the organization:
-	// which of its projects, or all of them, run legitimate heavy work and are left out of the sustained-CPU signal, and
-	// what is done to a suspect in place of the platform's action.
-	// +optional
-	Abuse *GeassOrganizationAbuse `json:"abuse,omitempty"`
-	// Mail is what the organization may send through the platform's mail relay (spec.tenancy.mail.relay on the
-	// GeassPlatformConfig): its own limits and the domains it may send from, each in place of the platform's. Like the rest
-	// of this spec it is the platform's to write.
-	// +optional
-	Mail *GeassOrganizationMail `json:"mail,omitempty"`
 	// Region is where the organization's projects run when they name none of their own: only nodes in the region
 	// are used. Without it they use the cluster's default region.
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`

@@ -386,7 +386,7 @@ func TestObjectStorageOnK3s(t *testing.T) {
 	for _, name := range []string{oneProject, twoProject} {
 		project := &geassv1alpha1.GeassProject{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: platform.SystemNamespace},
-			Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: "default"}, Environments: []string{osEnv}},
+			Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{osEnv}},
 		}
 		if err := c.Create(ctx, project); err != nil && !apierrors.IsAlreadyExists(err) {
 			t.Fatal(err)

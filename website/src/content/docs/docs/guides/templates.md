@@ -195,19 +195,15 @@ Geass does not list a template that breaks a rule.
 
 All of these requests need a workspace admin token. See the [REST API](/docs/reference/rest-api/).
 
-```bash title="List, deploy, and delete"
-curl -H "Authorization: Bearer $GEASS_TOKEN" https://geass.example.com/api/templates
+```bash title="List and deploy"
+curl -H "Authorization: Bearer $GEASS_TOKEN" https://geass.example.com/api/v1/templates
 
-curl -X POST https://geass.example.com/api/templates/infisical/deploy \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json" \
-  -d project=proj-1a2b3c4d -d environment=staging
-
-curl -X POST https://geass.example.com/api/templates/acme-stack/delete \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json"
+curl -X POST https://geass.example.com/api/v1/templates/infisical/deploy \
+  -H "Authorization: Bearer $GEASS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"project": "proj-1a2b3c4d", "environment": "staging"}'
 ```
 
-To save a template, use `POST /api/templates/create` with `project`, `environment`, `name`, and `description`. The
-answer includes the template and a `skipped` list.
+To save or delete a template, use the dashboard. See [Save your own template](#save-your-own-template).
 
 ## Troubleshooting
 

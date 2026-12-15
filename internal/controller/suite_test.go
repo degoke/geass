@@ -104,7 +104,7 @@ var _ = BeforeSuite(func() {
 	Expect(k8sClient.Create(ctx, cluster)).To(Succeed())
 	cluster.Status.Conditions = []metav1.Condition{{Type: platform.ConditionReady, Status: metav1.ConditionTrue, Reason: platform.ConditionReasonReady, Message: "Cluster is ready", LastTransitionTime: metav1.Now()}}
 	Expect(k8sClient.Status().Update(ctx, cluster)).To(Succeed())
-	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{testEnvDev, testEnvStaging, testEnvProduction}}}
+	project := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{Environments: []string{testEnvDev, testEnvStaging, testEnvProduction}}}
 	Expect(k8sClient.Create(ctx, project)).To(Succeed())
 	project.Status.Environments = []geassv1alpha1.GeassProjectEnvironmentStatus{{Name: string(geassv1alpha1.EnvironmentDev), Namespace: "payments-dev"}, {Name: string(geassv1alpha1.EnvironmentStaging), Namespace: "payments-staging"}, {Name: string(geassv1alpha1.EnvironmentProduction), Namespace: "payments-production"}}
 	project.Status.Conditions = []metav1.Condition{{

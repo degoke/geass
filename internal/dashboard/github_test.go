@@ -94,7 +94,7 @@ func TestGitHubDeployShowsDashboardURLPrerequisite(t *testing.T) {
 	ctx := context.Background()
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}},
+		Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{"dev"}},
 	}
 	srv := &Server{Client: newFakeClient(project)}
 	rec := httptest.NewRecorder()
@@ -107,7 +107,7 @@ func TestGitHubDeployShowsGitHubAppPrerequisite(t *testing.T) {
 	ctx := context.Background()
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}},
+		Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{"dev"}},
 	}
 	platformConfig := testPlatformConfig("https://geass.test")
 	srv := &Server{Client: newFakeClient(project, platformConfig)}
@@ -123,7 +123,7 @@ func TestGitHubDeployShowsConnectPanelWhenPlatformReady(t *testing.T) {
 	cfg := testGitHubAppConfig(t)
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}},
+		Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{"dev"}},
 	}
 	srv := &Server{Client: newFakeClient(project, testPlatformConfig("https://geass.test"), testPlatformGitHubSecret(t, cfg))}
 	rec := httptest.NewRecorder()
@@ -139,7 +139,6 @@ func TestGitHubDeployListsRepositoriesWhenConnected(t *testing.T) {
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
-			ClusterRef:          corev1.LocalObjectReference{Name: testClusterName},
 			Environments:        []string{"dev"},
 			GitHubConnectionRef: &corev1.LocalObjectReference{Name: "payments-github"},
 		},
@@ -197,7 +196,7 @@ func TestGitHubCallbackCreatesConnectionAndRedirects(t *testing.T) {
 	cfg := testGitHubAppConfig(t)
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}},
+		Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{"dev"}},
 	}
 	c := newFakeClient(project, testPlatformConfig("https://geass.test"), testPlatformGitHubSecret(t, cfg), dashboardUsersSecret(dashboardUser{Username: "admin", Password: "test-password", Role: dashboardRoleAdmin}))
 
@@ -312,7 +311,7 @@ func TestGitHubInstallRedirectsToGitHubApp(t *testing.T) {
 	cfg := testGitHubAppConfig(t)
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}},
+		Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{"dev"}},
 	}
 	srv := &Server{
 		Client: newFakeClient(project, testPlatformConfig("https://geass.test"), testPlatformGitHubSecret(t, cfg)),
@@ -333,7 +332,7 @@ func TestGitHubInstallJSONReturnsURL(t *testing.T) {
 	cfg := testGitHubAppConfig(t)
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}},
+		Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{"dev"}},
 	}
 	srv := &Server{
 		Client: newFakeClient(project, testPlatformConfig("https://geass.test"), testPlatformGitHubSecret(t, cfg)),

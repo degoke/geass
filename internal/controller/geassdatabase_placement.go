@@ -46,7 +46,7 @@ func (r *GeassDatabaseReconciler) resolveDatabasePlacement(ctx context.Context, 
 		region = org.Spec.Region
 	}
 	if region == "" {
-		if region, err = platform.DefaultRegion(ctx, r.Client, ""); err != nil {
+		if region, err = platform.DefaultRegion(ctx, r.Client); err != nil {
 			return platform.Placement{}, err
 		}
 	}

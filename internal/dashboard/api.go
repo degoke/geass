@@ -31,10 +31,7 @@ type dashboardBootstrap struct {
 type dashboardPlatform struct {
 	HasDashboardURL bool `json:"hasDashboardURL"`
 	HasGitHubApp    bool `json:"hasGitHubApp"`
-	// GitHubProvider names who runs the cluster's GitHub App when it is not the cluster's own (rungeass). Projects
-	// then connect to the installations it gave the cluster, and there is nothing to set up.
-	GitHubProvider string `json:"githubProvider,omitempty"`
-	HasCloudflare  bool   `json:"hasCloudflare"`
+	HasCloudflare   bool `json:"hasCloudflare"`
 	// RegistryRepository is where repository builds push their images when a service names no registry.
 	// Empty means builds wait for one to be set.
 	RegistryRepository   string `json:"registryRepository,omitempty"`
@@ -71,11 +68,6 @@ type dashboardPlatform struct {
 	// version field every database carries.
 	EngineVersions map[string]string    `json:"engineVersions"`
 	Session        dashboardSessionInfo `json:"session"`
-	// Managed says that a platform runs this Geass and keeps the installer, updates, the K3s release, sign-in and the
-	// dashboard's domain for itself (spec.managed), so the dashboard shows them read-only. Absent unless managed mode is on,
-	// and only the platform's administrators are told: a read-only session's bootstrap never reads the platform's
-	// configuration, and an organization's has no pages it would be about.
-	Managed *dashboardManaged `json:"managed,omitempty"`
 }
 
 // dashboardRelease is what the cluster runs. Geass is the release of the operator that serves this dashboard, which is
@@ -149,9 +141,6 @@ func (s *Server) handleAPIMutation(w http.ResponseWriter, r *http.Request) {
 	mutation.URL = &mutationURL
 	mutation.URL.Path = apiMutationPath(r.URL.Path)
 	mutation.URL.RawPath = ""
-	if s.refuseWhenManaged(w, mutation) {
-		return
-	}
 
 	switch {
 	case mutation.URL.Path == "/login":
@@ -212,10 +201,6 @@ func (s *Server) handleAPIMutation(w http.ResponseWriter, r *http.Request) {
 		fixedSettingsMutations[mutation.URL.Path](s, w, mutation)
 	case strings.HasPrefix(mutation.URL.Path, "/settings/github/"):
 		s.handlePlatformGitHubRoutes(w, mutation)
-	case strings.HasPrefix(mutation.URL.Path, "/github/connections/"):
-		s.handleGitHubConnectionRoutes(w, mutation)
-	case strings.HasPrefix(mutation.URL.Path, "/abuse/"):
-		s.handleAbuseRoutes(w, mutation)
 	case mutation.URL.Path == "/backups/recover":
 		s.handleBackupsRecover(w, mutation)
 	case strings.HasPrefix(mutation.URL.Path, addonsSettingsPath+"/"):

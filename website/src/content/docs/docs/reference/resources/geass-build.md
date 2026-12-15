@@ -129,15 +129,15 @@ A Git service has no build screen of its own. When you deploy, the **Deployments
 
 | Request | Effect |
 | --- | --- |
-| `POST /api/apps/<app>/build` | Finds the service's current build (see the next paragraph), deletes its Job, and puts the build back to `Pending`. It clears the build's digest, commit, check results, and log reference. The operator then builds the head of the branch as it is now. This request never creates a build. For a service that has no build, it answers `the app has not been built yet`. |
-| `POST /api/apps/<app>/build/cancel` | Sets `status.cancelRequested` and the phase `Cancelled` on the current build, while it is `Pending`, `WaitingForCI`, or `Running`. For a build that has finished, it answers `the build has already finished, so there is nothing to cancel`. To cancel a build that succeeded would take its image away from the service. |
+| `POST /api/v1/apps/<app>/build` | Finds the service's current build (see the next paragraph), deletes its Job, and puts the build back to `Pending`. It clears the build's digest, commit, check results, and log reference. The operator then builds the head of the branch as it is now. This request never creates a build. For a service that has no build, it answers `the app has not been built yet`. |
+| `POST /api/v1/apps/<app>/build/cancel` | Sets `status.cancelRequested` and the phase `Cancelled` on the current build, while it is `Pending`, `WaitingForCI`, or `Running`. For a build that has finished, it answers `the build has already finished, so there is nothing to cancel`. To cancel a build that succeeded would take its image away from the service. |
 
 The current build is the one in the service's `status.currentBuild`, which the operator keeps up to date. A hash of the service's settings names a build. So a service that turns a setting on and then off again goes back to its first build, which is older than the second. The newest build is then one that the service does not use, and a push builds the one that it does use. A service that the operator has not reconciled yet has no record, and Geass uses the newest build.
 
 Every build that the operator makes carries the labels `geass.dev/app=<app>`, `geass.dev/name=<app>`, `geass.dev/kind=GeassBuild`, `geass.dev/managed-by`, `geass.dev/system-namespace`, `geass.dev/project`, and `geass.dev/environment`. These parts of Geass use `geass.dev/app` to find a service's builds:
 
 - The GitHub push webhook, which re-runs the current build of each service that the push matches.
-- `POST /api/apps/<app>/build` and `/build/cancel`, which the command line calls as `geass build` and the MCP server as `rebuild_app`.
+- `POST /api/v1/apps/<app>/build` and `/build/cancel`, which the command line calls as `geass build` and the MCP server as `rebuild_app`.
 - The link between a deploy and its build. The dashboard attaches the current build to a deploy when the deploy starts, so **Build Logs** has something to show. `geass status`, `geass deploy --wait`, and the `app_status` tool report the current build the same way, and say why it failed.
 - The operator's own cleanup. After each successful build, the operator deletes the oldest finished builds of the service beyond the newest 10. It never deletes the build that the service runs.
 
@@ -158,7 +158,7 @@ The annotation `geass.dev/github-status` records the last report as `<commit>:<p
 
 ## Re-run a build
 
-A push to the service's branch, `POST /api/apps/<app>/build`, or a manual reset runs a finished build again. All of them put the build back to the start and clear what the last run recorded. They also delete the Job of the last run. The build reads its result from a Job that still exists, so with the old Job the build would finish immediately with the old result. A build that has not started has no Job of its own. So the controller removes a Job that it finds for such a build. This makes a manual reset safe, even when you did not delete the Job first. The controller reads the digest of every run from that run's own pod. So a rebuild records the digest of the new image. The controller never takes a digest recorded before the run ended as the result of this run.
+A push to the service's branch, `POST /api/v1/apps/<app>/build`, or a manual reset runs a finished build again. All of them put the build back to the start and clear what the last run recorded. They also delete the Job of the last run. The build reads its result from a Job that still exists, so with the old Job the build would finish immediately with the old result. A build that has not started has no Job of its own. So the controller removes a Job that it finds for such a build. This makes a manual reset safe, even when you did not delete the Job first. The controller reads the digest of every run from that run's own pod. So a rebuild records the digest of the new image. The controller never takes a digest recorded before the run ended as the result of this run.
 
 To do it by hand:
 
@@ -216,7 +216,7 @@ Read the logs within the hour. After that, the Job and its pods are gone. Kaniko
 
 **`kaniko Job failed`.** The build failed, or the push failed. Read the logs of the `kaniko` container within the hour that Geass keeps the Job. If the clone failed, read the logs of `git` too. Common causes are a Dockerfile error and a registry that refuses the push: a wrong `spec.registry`, or no `credentialRef` for a private registry.
 
-**`Kaniko completed without an immutable image digest`.** The Job succeeded, but Geass found no digest. The termination message of the `kaniko` container was empty, and the Kaniko output has no `Pushed <repository>@sha256:…` line. Read the end of `kubectl logs job/<build>-kaniko -c kaniko`. Some builds failed this way before Geass read the termination message, because the log scan could not find a digest in Kaniko's output. Such a build did push its image. Run it again with a push or `POST /api/apps/<app>/build`.
+**`Kaniko completed without an immutable image digest`.** The Job succeeded, but Geass found no digest. The termination message of the `kaniko` container was empty, and the Kaniko output has no `Pushed <repository>@sha256:…` line. Read the end of `kubectl logs job/<build>-kaniko -c kaniko`. Some builds failed this way before Geass read the termination message, because the log scan could not find a digest in Kaniko's output. Such a build did push its image. Run it again with a push or `POST /api/v1/apps/<app>/build`.
 
 **`no container registry is set for builds`.** Neither the service nor the platform names a registry. See [Set the registry](/docs/guides/github-and-builds/#set-the-registry).
 

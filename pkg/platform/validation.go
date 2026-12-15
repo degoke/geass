@@ -39,11 +39,9 @@ func ValidateProjectPlacement(
 	if conditionStatus(p.Status.Conditions, ConditionReady) != "True" {
 		return fmt.Errorf("project %q is not ready", project)
 	}
-	var cluster geassv1alpha1.GeassCluster
-	if err := c.Get(ctx, client.ObjectKey{
-		Name: p.Spec.ClusterRef.Name, Namespace: SystemNamespace,
-	}, &cluster); err != nil {
-		return fmt.Errorf("project %q cluster %q is unavailable: %w", project, p.Spec.ClusterRef.Name, err)
+	cluster, err := TheCluster(ctx, c)
+	if err != nil {
+		return fmt.Errorf("project %q cluster is unavailable: %w", project, err)
 	}
 	if conditionStatus(cluster.Status.Conditions, ConditionReady) != "True" {
 		return fmt.Errorf("project %q cluster %q is not ready", project, cluster.Name)

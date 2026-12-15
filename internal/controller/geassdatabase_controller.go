@@ -20,7 +20,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -355,61 +357,6 @@ func (r *GeassDatabaseReconciler) recoveryForNewCluster(ctx context.Context, db 
 	return r.planRecovery(ctx, db, wsNS)
 }
 
-func (r *GeassDatabaseReconciler) reconcileHelmDatabase(ctx context.Context, db *geassv1alpha1.GeassDatabase, wsNS, chartName, chart, repo, version, values, host, port, scheme string, placement platform.Placement) (ctrl.Result, error) {
-	if ok, msg := workloadFitsPlacementUnlessCreated(ctx, r.Client, r.PodUsage, &helmv1.HelmChart{ObjectMeta: metav1.ObjectMeta{Name: chartName, Namespace: platform.HelmChartNamespace}}, databaseCapacityEstimate(db), placement); !ok {
-		return r.setNotReady(ctx, db, msg)
-	}
-	if err := r.reconcileBootstrapSecret(ctx, db, wsNS); err != nil {
-		return r.setNotReady(ctx, db, err.Error())
-	}
-	spec := helmv1.HelmChartSpec{
-		Chart:           chart,
-		Repo:            repo,
-		Version:         version,
-		TargetNamespace: wsNS,
-		CreateNamespace: false,
-		ValuesContent:   values,
-	}
-	if err := helmchart.Ensure(ctx, r.Client, chartName, spec); err != nil {
-		return r.setNotReady(ctx, db, err.Error())
-	}
-	helmChart, err := helmchart.Get(ctx, r.Client, chartName)
-	if err != nil {
-		return r.setNotReady(ctx, db, err.Error())
-	}
-	ready, err := helmChartReady(ctx, r.Client, helmChart)
-	if err != nil {
-		return r.setNotReady(ctx, db, err.Error())
-	}
-	if !ready {
-		return r.setNotReady(ctx, db, installingChartMessage(string(db.Spec.Engine)+" database"))
-	}
-	workloadReady, waitMsg, err := helmReleaseWorkloadReady(ctx, r.Client, wsNS, chartName, databaseInstances(db))
-	if err != nil {
-		return r.setNotReady(ctx, db, err.Error())
-	}
-	if !workloadReady {
-		if waitMsg == "" {
-			waitMsg = messageServiceStarting
-		}
-		return r.setNotReady(ctx, db, waitMsg)
-	}
-	if err := r.reconcileGeneratedConnectionSecret(ctx, db, wsNS, host, port, scheme); err != nil {
-		return r.setNotReady(ctx, db, err.Error())
-	}
-	var backups dumpOutcome
-	if databaseBackupKind(db) == platform.BackupKindSnapshot {
-		var err error
-		if backups, err = r.reconcileDumpBackups(ctx, db, wsNS); err != nil {
-			return r.setNotReady(ctx, db, err.Error())
-		}
-		if backups.waiting != "" {
-			return r.setNotReady(ctx, db, backups.waiting)
-		}
-	}
-	return r.setReadyWithBackups(ctx, db, wsNS, host, string(db.Spec.Engine)+" database is ready", backups)
-}
-
 // setReadyWithBackups marks the database ready. While it has backups it is looked at again, because
 // how they are doing is read from Jobs and from the bucket, which change without the database changing.
 func (r *GeassDatabaseReconciler) setReadyWithBackups(ctx context.Context, db *geassv1alpha1.GeassDatabase, wsNS, host, message string, backups dumpOutcome) (ctrl.Result, error) {
@@ -732,8 +679,6 @@ func (r *GeassDatabaseReconciler) deleteTargetResources(ctx context.Context, db 
 	_ = client.IgnoreNotFound(r.Delete(ctx, &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: db.Name, Namespace: wsNS}}))
 	_ = client.IgnoreNotFound(r.Delete(ctx, &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: db.Name, Namespace: wsNS}}))
 	_ = client.IgnoreNotFound(r.Delete(ctx, &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: db.Name + "-sqlite", Namespace: wsNS}}))
-	_ = helmchart.Delete(ctx, r.Client, mysqlChartName(db.Name))
-	_ = helmchart.Delete(ctx, r.Client, redisDatabaseChartName(db.Name))
 	r.deleteServerResources(ctx, db, wsNS)
 	// They delete volume claims by name, so only the engine whose claims they are runs them.
 	switch db.Spec.Engine {
@@ -888,9 +833,10 @@ func (r *GeassDatabaseReconciler) writeConnectionSecret(ctx context.Context, db 
 	}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, secret, func() error {
 		applyGeassLabels(secret, db, "GeassDatabase")
-		uri := fmt.Sprintf("%s://%s:%s@%s:%s/%s", scheme, username, password, host, port, database)
+		// A password typed for an existing server can hold characters that mean something in an address.
+		uri := (&url.URL{Scheme: scheme, User: url.UserPassword(username, password), Host: net.JoinHostPort(host, port), Path: "/" + database}).String()
 		if scheme == "redis" {
-			uri = fmt.Sprintf("redis://:%s@%s:%s", password, host, port)
+			uri = (&url.URL{Scheme: scheme, User: url.UserPassword("", password), Host: net.JoinHostPort(host, port)}).String()
 		}
 		if scheme == "http" {
 			uri = fmt.Sprintf("http://%s:%s", host, port)
@@ -950,62 +896,13 @@ func redisDatabaseChartName(name string) string {
 	return platform.RedisChartReleaseName(name)
 }
 
-// mysqlHost is where a MySQL server is reached. A server that Geass runs has one Service; the "-primary" one belongs
-// to a replicated Bitnami chart, which is only still around for a database that asked for high availability
-// before it was refused.
+// mysqlHost is where a single MySQL server is reached.
 func mysqlHost(db *geassv1alpha1.GeassDatabase, wsNS string) string {
-	service := mysqlChartName(db.Name)
-	if databaseWantsHA(db) {
-		service += "-primary"
-	}
-	return fmt.Sprintf("%s.%s.svc", service, wsNS)
+	return fmt.Sprintf("%s.%s.svc", mysqlChartName(db.Name), wsNS)
 }
 
 func redisDatabaseHost(db *geassv1alpha1.GeassDatabase, wsNS string) string {
 	return fmt.Sprintf("%s-master.%s.svc", redisDatabaseChartName(db.Name), wsNS)
-}
-
-func mysqlValues(db *geassv1alpha1.GeassDatabase, storageClass string, placement platform.Placement) string {
-	architecture := "standalone"
-	if databaseWantsHA(db) {
-		architecture = "replication"
-	}
-	password := db.Name + "-password"
-	res := databaseInstanceResources(db)
-	// In replication the chart runs secondaries with their own volumes, which take
-	// the chart's defaults unless told otherwise. They must match the primary, or
-	// they land on another class and size than the one the user sees.
-	secondary := ""
-	if databaseWantsHA(db) {
-		secondary = "secondary:\n" + mysqlPersistence(db, storageClass) + placement.HelmValues(2)
-	}
-	return fmt.Sprintf(`architecture: %s
-auth:
-  rootPassword: "%s"
-  username: "%s"
-  password: "%s"
-  database: "%s"
-primary:
-%s  resources:
-    requests:
-      cpu: %s
-      memory: %s
-    limits:
-      cpu: %s
-      memory: %s
-%s%s`, architecture, password, appContainerName, password, databaseName(db), mysqlPersistence(db, storageClass),
-		resourceQuantity(res.Requests, corev1.ResourceCPU), resourceQuantity(res.Requests, corev1.ResourceMemory),
-		resourceQuantity(res.Limits, corev1.ResourceCPU), resourceQuantity(res.Limits, corev1.ResourceMemory),
-		placement.HelmValues(2), secondary)
-}
-
-// mysqlPersistence is the volume block shared by the primary and its secondaries.
-func mysqlPersistence(db *geassv1alpha1.GeassDatabase, storageClass string) string {
-	block := fmt.Sprintf("  persistence:\n    enabled: true\n    size: %s\n", storageSize(db))
-	if storageClass != "" {
-		block += fmt.Sprintf("    storageClass: %q\n", storageClass)
-	}
-	return block
 }
 
 func databaseInstanceResources(db *geassv1alpha1.GeassDatabase) corev1.ResourceRequirements {

@@ -7,12 +7,6 @@ Geass publishes two kinds of things on your domain: the **dashboard**, and the *
 **platform domain** one time, under **Settings** → **Domain**. Services then get hostnames of their own. This page tells
 you how to set the platform domain, use Cloudflare for DNS, give a service a domain, and get HTTPS certificates.
 
-:::note
-On a Geass that a platform runs for you, [managed mode](/docs/operations/managed-mode/) might be on. Then the dashboard
-domain and its Cloudflare connection belong to the platform. **Settings** → **Domain** is read-only. The hostnames of
-services are not affected.
-:::
-
 :::caution
 Give the cluster a contact email for Let's Encrypt. Without it, Geass gets no HTTPS certificates for your domains. The dashboard domain
 stays unverified, and the **HTTPS** switch of a service gives a certificate warning. A Cloudflare Tunnel does not need
@@ -92,16 +86,6 @@ Keep the default subdomain `geass` when you publish through a tunnel. A differen
 
 If you save a different domain, verification starts again.
 
-Through the API, use a workspace admin token:
-
-```bash title="Set the platform domain"
-curl -X POST https://geass.example.com/api/settings/domain/save \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json" \
-  -d domain=example.com -d subdomain=geass -d exposure=ingress
-```
-
-`exposure` is `ingress` or `cloudflare-tunnel`. To select a zone, add `cloudflareZoneId`.
-
 ## How Geass verifies the domain
 
 After you save, Geass checks the domain every 5 seconds:
@@ -116,15 +100,8 @@ minutes, Geass checks every 5 minutes. So a late fix still works.
 
 After the domain is verified, the dashboard no longer answers at the public IP address of the server. Use the domain.
 
-The dashboard shows only the banner, not the reason. To check now and read the reason, call the verify endpoint:
-
-```bash
-curl -X POST https://geass.example.com/api/settings/domain/verify \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json"
-# {"message":"…","ok":false,"state":"pending"}
-```
-
-The endpoint can return these messages:
+The dashboard shows only the banner, not the reason. The dashboard has no control yet to check now and read the reason.
+The reason is one of these messages:
 
 - `DNS lookup failed for <host>`
 - `could not reach the dashboard URL`

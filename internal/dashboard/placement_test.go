@@ -45,7 +45,7 @@ func placementProject(region string) *geassv1alpha1.GeassProject {
 	return &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
-			ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"production"}, Region: region,
+			Environments: []string{"production"}, Region: region,
 		},
 	}
 }

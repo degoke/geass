@@ -71,7 +71,7 @@ func TestAnImportedProjectIsAcceptedByARealAPIServerAndItsEnvironmentsAreMade(t 
 		Project: geassv1alpha1.GeassProject{
 			ObjectMeta: metav1.ObjectMeta{Name: "proj-1a2b3c4d"},
 			Spec: geassv1alpha1.GeassProjectSpec{
-				DisplayName: "morning-beach", ClusterRef: corev1.LocalObjectReference{Name: "shared"}, Org: "acme", Environments: []string{"production", "staging"},
+				DisplayName: "morning-beach", Org: "acme", Environments: []string{"production", "staging"},
 				SharedVariables:  []geassv1alpha1.GeassSharedVariable{{Name: "REGION_NAME", Environment: "production", Value: "eu"}},
 				PREnvironments:   &geassv1alpha1.GeassPREnvironments{Enabled: true, BaseEnvironment: "staging", MaxOpen: 3},
 				Network:          &geassv1alpha1.GeassProjectNetwork{Isolation: geassv1alpha1.NetworkIsolationProject, BlockNodeAddresses: true},
@@ -154,7 +154,6 @@ func TestAnImportedProjectIsAcceptedByARealAPIServerAndItsEnvironmentsAreMade(t 
 	// Everything the import made was accepted by the CRDs and is a draft.
 	var project geassv1alpha1.GeassProject
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Name: answer.Project.ID, Namespace: platform.SystemNamespace}, &project))
-	require.Equal(t, "dedicated", project.Spec.ClusterRef.Name)
 	require.Equal(t, []string{"production", "staging"}, project.Spec.Environments)
 	var apps geassv1alpha1.GeassAppList
 	var databases geassv1alpha1.GeassDatabaseList

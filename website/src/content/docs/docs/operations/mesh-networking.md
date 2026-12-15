@@ -3,6 +3,10 @@ title: "Mesh networking"
 description: "Join servers at several sites, some behind a NAT with no public address, into one cluster over WireGuard or Tailscale. What Geass sets up, refuses, and checks."
 ---
 
+:::caution
+Experimental. This feature has not yet run across two cloud providers.
+:::
+
 A cluster usually keeps its nodes on one private network. A **mesh** joins nodes into one cluster network when the nodes are at different sites, and when they might be behind a NAT with no public address. You select the mesh when you install the control plane. The installer records the mesh on the cluster with `spec.network.mesh`. Geass supports two meshes:
 
 - The WireGuard overlay of K3s. This mesh is the default, and you run nothing extra.

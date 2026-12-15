@@ -1,27 +1,6 @@
 import type { CSSProperties, JSX } from "react";
 import type { MantineThemeOverride } from "@mantine/core";
 
-/** Parts of the dashboard a host can leave out, by name (see `hide`). */
-export type HideablePart =
-  /** The Version section of Usage: which Geass and K3s run, and the upgrade of the workers. */
-  | "upgrade"
-  /** Adding and removing the cluster's servers. */
-  | "servers"
-  /** Sign-in settings (local users and passwords, the identity provider), Organizations, and the page that approves a command-line sign-in. */
-  | "signin"
-  /** The dashboard's domain and DNS, and the banner that asks for it. */
-  | "domain"
-  /** API tokens. A token cannot manage tokens, so the page cannot work with one. */
-  | "tokens"
-  /** Alert settings. The server answers only a signed-in admin, never a token. */
-  | "alerts"
-  /** An organization's container registry. The server answers only a signed-in admin, never a token. */
-  | "registry"
-  /** The account menu (theme, sign out) and the switch between organizations and workspaces. */
-  | "account"
-  /** The Geass logo in the top bar. */
-  | "brand";
-
 export interface GetTokenOptions {
   /** True after the API answered 401 with the token this function gave last: return a new one, not the one held. */
   forceRefresh?: boolean;
@@ -62,8 +41,6 @@ export interface GeassDashboardProps {
   credentials?: RequestCredentials;
   /** The address people are shown for the API (the URL of a deploy hook). `apiBaseUrl` made absolute when left out. */
   publicUrl?: string;
-  /** Parts to leave out. `SELF_HOSTED_ONLY` is what a host that runs Geass for its people leaves out. */
-  hide?: readonly HideablePart[];
   /** Called when the person asks to reconnect after the API refused the token for good. */
   onUnauthorized?: () => void;
   className?: string;
@@ -79,12 +56,6 @@ export function GeassDashboard(props: GeassDashboardProps): JSX.Element;
 
 /** The Mantine theme the dashboard is designed for: pass it to the host's MantineProvider, or merge it into the host's theme. */
 export const geassTheme: MantineThemeOverride;
-
-/** Every name `hide` takes. */
-export const HIDEABLE: readonly HideablePart[];
-
-/** What a host that runs Geass for its people leaves out: everything in `HIDEABLE` except "brand". */
-export const SELF_HOSTED_ONLY: readonly HideablePart[];
 
 /** "/a/b/" and "a/b" are both "/a/b"; the whole site is "/". */
 export function normalizeBasePath(basePath: string): string;

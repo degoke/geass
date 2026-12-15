@@ -236,7 +236,6 @@ Geass does not move running workloads. A workload that restarts returns only to 
 | `status.phase` | string | The stage of the node. See below. |
 | `status.message` | string | A human-readable message. Empty when the node is `Ready`. On a failure, it holds the step, the error, and the output of the command. |
 | `status.nodeName` | string | The name of the Kubernetes node, set when the node is `Ready`. |
-| `status.lastHeartbeatTime` | date-time | No longer updated. A node created now has no value, and an older node keeps its last value. The kubelet keeps a heartbeat on the Kubernetes node, in its `Ready` condition and its lease. To see when the node last reported, read the conditions of the node itself. |
 | `status.conditions` | list | Never written. It stays empty. |
 | `status.cloud` | object | The machine that Geass created for the node, when `spec.cloud` is set. See below. |
 
