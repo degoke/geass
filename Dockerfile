@@ -10,7 +10,7 @@ COPY dashboard-ui/ ./
 RUN pnpm build
 
 # Build the manager binary
-FROM --platform=$BUILDPLATFORM golang:1.26 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27 AS builder
 ARG TARGETOS
 ARG TARGETARCH
 # The release the operator is built as (pkg/release). It is how the cluster knows which operator it runs.
