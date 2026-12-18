@@ -22,6 +22,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -50,6 +51,7 @@ import (
 	"github.com/degoke/geass/internal/controller"
 	"github.com/degoke/geass/internal/dashboard"
 	"github.com/degoke/geass/internal/netcheck"
+	"github.com/degoke/geass/pkg/clusterdial"
 	cnpgv1 "github.com/degoke/geass/pkg/cnpg/v1"
 	_ "github.com/degoke/geass/pkg/compute/all"
 	"github.com/degoke/geass/pkg/githubapp"
@@ -184,6 +186,12 @@ func main() {
 	// Time every request to the API server. The reconcile and queue metrics say how the controllers are
 	// doing; this says how the API server is doing for them.
 	restConfig.Wrap(platform.InstrumentTransport)
+	if m.outsideCluster {
+		if err := dialServicesThroughAPIServer(restConfig); err != nil {
+			setupLog.Error(err, "Could not set up connections to the cluster's Services")
+			os.Exit(1)
+		}
+	}
 
 	// The signal handler can be installed once. Migrations and the manager share it, so that a stop signal
 	// during a migration ends the process instead of leaving it half way.
@@ -758,4 +766,20 @@ func ownImage(ctx context.Context, restConfig *rest.Config) (string, error) {
 		}
 	}
 	return "", errors.New("this pod has no manager container")
+}
+
+// dialServicesThroughAPIServer sends every HTTP connection to a Service name (name.namespace.svc) through the API
+// server. Outside the cluster, those names do not resolve and pod addresses are not reachable.
+func dialServicesThroughAPIServer(restConfig *rest.Config) error {
+	transport, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return errors.New("the default HTTP transport is not an *http.Transport")
+	}
+	reader, err := client.New(restConfig, client.Options{Scheme: scheme})
+	if err != nil {
+		return err
+	}
+	dialer := &clusterdial.Dialer{Config: restConfig, Reader: reader, Direct: transport.DialContext}
+	transport.DialContext = dialer.DialContext
+	return nil
 }

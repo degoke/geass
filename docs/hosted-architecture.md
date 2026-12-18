@@ -275,13 +275,37 @@ The customer's servers must reach each other on the K3s ports, for example UDP 8
 
 The test did not check these items:
 
-- Builds, object storage, monitoring, alerts, and log search. These features connect to services in the customer's cluster directly, and the operator on the management cluster cannot reach those addresses. They need a path through the K3s API server.
 - A new release of the customer's operator. The unit tests cover the order: CRDs first, then the Deployment.
 - The ClusterRole in `config/control-plane-host`. The operators ran with the management cluster's admin kubeconfig.
 
+## Connections to the customer's Services (2026-12-18)
+
+Some features connect to a Service in the customer's cluster by its name, for example `geass-s3.geass-system.svc`. The features are object storage, build logs, dashboard metrics, usage, alerts, log search, and function triggers. On the management cluster, these names do not resolve.
+
+With `--outside-cluster`, the operator changes the dialer of Go's default HTTP transport (`pkg/clusterdial`):
+
+1. A connection to `<name>.<namespace>.svc`, with or without `.cluster.local`, goes through the API server. The dialer finds a ready pod of the Service and opens a port-forward to the pod's port. The port-forward goes through the agent tunnel, like logs and exec.
+2. Every other connection is a normal connection.
+
+A port-forward carries the bytes without a change, so S3 signatures and other protocols work. User webhooks use their own transport, which refuses private addresses. They do not use this path.
+
+### EC2 test
+
+The test used one m7i.large management server and one t3.large customer server.
+
+| Check | Result |
+|---|---|
+| Garage server and a project bucket, made through the Garage admin API | Ready after 101 s |
+| Dashboard project metrics, from Prometheus | Data returned |
+| Dashboard usage, from Prometheus | Data returned |
+| Dashboard log search, from VictoriaLogs | The app's log line returned |
+| Failed connections through the API server | 0 |
+| Memory of the customer's operator, with these add-ons | 28 MiB |
+
+The test did not check a Git build, alerts, or function triggers. They use the same path.
+
 ## Next steps
 
-- Send the customer operator's connections to services in the customer's cluster through the K3s API server.
 - Serve each customer's dashboard and API through the hosted front door, with Better Auth.
 - Remove a customer's database from the shared PostgreSQL when its control plane is deleted.
 - Route all control planes through one port with TLS SNI, instead of a NodePort for each customer.
