@@ -67,13 +67,17 @@ type GeassControlPlaneReconciler struct {
 	Scheme *runtime.Scheme
 	// Now is the clock for certificates. Nil means time.Now.
 	Now func() time.Time
+	// OperatorImage is the image of each customer's Geass operator. Empty runs only the K3s servers.
+	OperatorImage string
+	// CustomerClient connects to a customer's cluster with its admin kubeconfig. Nil connects for real.
+	CustomerClient func(kubeconfig []byte) (client.Client, error)
 }
 
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geasscontrolplanes,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geasscontrolplanes/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geasscontrolplanes/finalizers,verbs=update
 // +kubebuilder:rbac:groups="",resources=secrets;services,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=apps,resources=statefulsets,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=apps,resources=statefulsets;deployments,verbs=get;list;watch;create;update;patch;delete
 
 func (r *GeassControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cp := &geassv1alpha1.GeassControlPlane{}
@@ -149,12 +153,30 @@ func (r *GeassControlPlaneReconciler) reconcile(ctx context.Context, cp *geassv1
 	cp.Status.Endpoint = endpoint
 	cp.Status.KubeconfigSecretName = controlPlaneKubeconfigName(cp)
 	cp.Status.JoinTokenSecretName = controlPlaneTokenName(cp)
-	if statefulSetRolledOut(sts) {
+	if !statefulSetRolledOut(sts) {
+		r.setReady(cp, metav1.ConditionFalse, controlPlaneReasonStarting, "The K3s server is starting")
+		return ctrl.Result{RequeueAfter: min(renewIn, 30*time.Second)}, "", nil
+	}
+	if r.OperatorImage == "" {
 		r.setReady(cp, metav1.ConditionTrue, controlPlaneReasonRunning, "The K3s server is ready")
 		return ctrl.Result{RequeueAfter: renewIn}, "", nil
 	}
-	r.setReady(cp, metav1.ConditionFalse, controlPlaneReasonStarting, "The K3s server is starting")
-	return ctrl.Result{RequeueAfter: min(renewIn, 30*time.Second)}, "", nil
+	if err := r.bootstrapCustomerCluster(ctx, cp); errors.Is(err, errCustomerCRDsNotReady) {
+		r.setReady(cp, metav1.ConditionFalse, controlPlaneReasonOperator, err.Error())
+		return ctrl.Result{RequeueAfter: 5 * time.Second}, "", nil
+	} else if err != nil {
+		return ctrl.Result{}, "", err
+	}
+	deploy, err := r.ensureCustomerOperator(ctx, cp)
+	if err != nil {
+		return ctrl.Result{}, "", err
+	}
+	if !deploymentAvailable(deploy) {
+		r.setReady(cp, metav1.ConditionFalse, controlPlaneReasonOperator, "The Geass operator is starting")
+		return ctrl.Result{RequeueAfter: min(renewIn, 15*time.Second)}, "", nil
+	}
+	r.setReady(cp, metav1.ConditionTrue, controlPlaneReasonRunning, "The K3s server and the Geass operator are ready")
+	return ctrl.Result{RequeueAfter: renewIn}, "", nil
 }
 
 var errControlPlanePKILost = errors.New("the certificate authorities Secret is gone: the server keeps its old ones on its volume, " +
@@ -473,6 +495,7 @@ func (r *GeassControlPlaneReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&geassv1alpha1.GeassControlPlane{}).
 		Owns(&appsv1.StatefulSet{}).
+		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
 		Owns(&corev1.Secret{}).
 		Named("geasscontrolplane").

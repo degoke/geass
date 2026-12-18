@@ -21,7 +21,9 @@ import (
 	"crypto/tls"
 	"errors"
 	"flag"
+	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -30,6 +32,7 @@ import (
 	// to ensure that exec-entrypoint and run can make use of them.
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/client-go/kubernetes"
@@ -110,7 +113,8 @@ func main() {
 	var enableHTTP2 bool
 	var dashboardAddr string
 	var lostNodeAfter time.Duration
-	var runControllers, runDashboard, runControlPlaneHost bool
+	var runControllers, runDashboard, runControlPlaneHost, outsideCluster bool
+	var operatorImage string
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -136,6 +140,11 @@ func main() {
 		"Serve the dashboard and its API. Use --dashboard=false to run only the controllers.")
 	flag.BoolVar(&runControlPlaneHost, "control-planes", false,
 		"Run only the controller that hosts customers' K3s control planes, on a Geass management cluster.")
+	flag.BoolVar(&outsideCluster, "outside-cluster", false,
+		"The operator runs outside the cluster it manages, which it reaches with --kubeconfig. Needs --operator-image.")
+	flag.StringVar(&operatorImage, "operator-image", "",
+		"The image of the Geass operator that the cluster's nodes can pull. "+
+			"With --control-planes, the image of each customer's operator.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -148,7 +157,9 @@ func main() {
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
 	if runControlPlaneHost {
-		err := runControlPlanes(ctrl.SetupSignalHandler(), ctrl.GetConfigOrDie(), probeAddr, enableLeaderElection)
+		err := runControlPlanes(ctrl.SetupSignalHandler(), ctrl.GetConfigOrDie(), controlPlaneHostOptions{
+			probeAddr: probeAddr, leaderElect: enableLeaderElection, operatorImage: operatorImage,
+		})
 		if err != nil {
 			setupLog.Error(err, "Failed to run control plane host")
 			os.Exit(1)
@@ -156,7 +167,8 @@ func main() {
 		return
 	}
 
-	m := mode{controllers: runControllers, dashboard: runDashboard, dashboardAddr: dashboardAddr}
+	m := mode{controllers: runControllers, dashboard: runDashboard, dashboardAddr: dashboardAddr,
+		outsideCluster: outsideCluster, operatorImage: operatorImage}
 	if err := m.validate(); err != nil {
 		setupLog.Error(err, "Refusing to start")
 		os.Exit(1)
@@ -263,7 +275,8 @@ func main() {
 		shared = addControllers(mgr, restConfig, controllerOptions{
 			lostNodeAfter: lostNodeAfter,
 			// A cluster whose dashboard is served elsewhere has no dashboard Service to publish.
-			dashboardElsewhere: !m.dashboard,
+			dashboardElsewhere: !m.dashboard || m.outsideCluster,
+			operatorImage:      m.operatorImage,
 		})
 	}
 	if m.serveDashboard() {
@@ -294,6 +307,8 @@ type controllerOptions struct {
 	lostNodeAfter time.Duration
 	// dashboardElsewhere says the dashboard does not run in this cluster.
 	dashboardElsewhere bool
+	// operatorImage, when set, is the image the network policy check runs instead of the operator Deployment's.
+	operatorImage string
 }
 
 // sharedParts are what the controllers build that the dashboard of the same process uses too. A dashboard that runs
@@ -469,7 +484,10 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		setupLog.Error(err, "Failed to create controller", "controller", "geassbackuparchive")
 		os.Exit(1)
 	}
-	if err := mgr.Add(&controller.NetworkPolicyChecker{Client: mgr.GetClient(), Reader: mgr.GetAPIReader()}); err != nil {
+	checker := &controller.NetworkPolicyChecker{
+		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Image: o.operatorImage,
+	}
+	if err := mgr.Add(checker); err != nil {
 		setupLog.Error(err, "Failed to add the network policy check")
 		os.Exit(1)
 	}
@@ -574,6 +592,9 @@ type mode struct {
 	dashboard   bool
 	// dashboardAddr is --dashboard-bind-address, where "0" means no server.
 	dashboardAddr string
+	// outsideCluster is --outside-cluster: the operator runs on a Geass management cluster, not in the cluster it manages.
+	outsideCluster bool
+	operatorImage  string
 }
 
 // validate refuses a process that has nothing to do.
@@ -584,6 +605,9 @@ func (m mode) validate() error {
 	if !m.controllers && m.dashboardAddr == "0" {
 		return errors.New("--controllers=false with --dashboard-bind-address=0 leaves nothing to run: " +
 			"give the dashboard an address")
+	}
+	if m.outsideCluster && m.operatorImage == "" {
+		return errors.New("--outside-cluster needs --operator-image: the cluster has no operator Deployment to take it from")
 	}
 	return nil
 }
@@ -597,6 +621,10 @@ func (m mode) serveDashboard() bool {
 // adjustManager takes from the manager's options what only the controllers need. A dashboard-only process never
 // competes for the leader election lease, so a copy of it next to the controllers cannot make them lose it.
 func (m mode) adjustManager(o *ctrl.Options) {
+	if m.outsideCluster {
+		// Outside the cluster, controller-runtime would take the namespace of the process's own pod.
+		o.LeaderElectionNamespace = platform.SystemNamespace
+	}
 	if m.controllers {
 		return
 	}
@@ -655,3 +683,79 @@ func (g *schemaGuard) Start(ctx context.Context) error {
 
 // NeedLeaderElection implements manager.LeaderElectionRunnable: the guard runs wherever the dashboard does.
 func (g *schemaGuard) NeedLeaderElection() bool { return false }
+
+// controlPlanesLeaderElectionID is the management cluster's lease. It differs from a customer cluster's.
+const controlPlanesLeaderElectionID = "control-planes.geass.dev"
+
+const serviceAccountNamespaceFile = "/var/run/secrets/kubernetes.io/serviceaccount/namespace"
+
+type controlPlaneHostOptions struct {
+	probeAddr   string
+	leaderElect bool
+	// operatorImage is the image of each customer's operator. Empty means this process's own image.
+	operatorImage string
+}
+
+// runControlPlanes runs only the GeassControlPlane controller, on a management cluster. It runs no data migrations,
+// no dashboard, and none of the controllers of a customer cluster.
+func runControlPlanes(ctx context.Context, restConfig *rest.Config, o controlPlaneHostOptions) error {
+	image := o.operatorImage
+	if image == "" {
+		var err error
+		if image, err = ownImage(ctx, restConfig); err != nil {
+			return fmt.Errorf("find the image for customers' operators (set --operator-image): %w", err)
+		}
+	}
+	mgr, err := ctrl.NewManager(restConfig, ctrl.Options{
+		Scheme:                        scheme,
+		Metrics:                       metricsserver.Options{BindAddress: "0"},
+		HealthProbeBindAddress:        o.probeAddr,
+		LeaderElection:                o.leaderElect,
+		LeaderElectionID:              controlPlanesLeaderElectionID,
+		LeaderElectionReleaseOnCancel: true,
+	})
+	if err != nil {
+		return err
+	}
+	if err := (&controller.GeassControlPlaneReconciler{
+		Client:        mgr.GetClient(),
+		Scheme:        mgr.GetScheme(),
+		OperatorImage: image,
+	}).SetupWithManager(mgr); err != nil {
+		return err
+	}
+	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
+		return err
+	}
+	if err := mgr.AddReadyzCheck("readyz", healthz.Ping); err != nil {
+		return err
+	}
+	setupLog.Info("Starting control plane host", "operatorImage", image)
+	return mgr.Start(ctx)
+}
+
+// ownImage is the image of the manager container of this process's own pod.
+func ownImage(ctx context.Context, restConfig *rest.Config) (string, error) {
+	namespace, err := os.ReadFile(serviceAccountNamespaceFile)
+	if err != nil {
+		return "", err
+	}
+	name, err := os.Hostname()
+	if err != nil {
+		return "", err
+	}
+	c, err := client.New(restConfig, client.Options{Scheme: scheme})
+	if err != nil {
+		return "", err
+	}
+	pod := &corev1.Pod{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: strings.TrimSpace(string(namespace)), Name: name}, pod); err != nil {
+		return "", err
+	}
+	for _, container := range pod.Spec.Containers {
+		if container.Name == "manager" {
+			return container.Image, nil
+		}
+	}
+	return "", errors.New("this pod has no manager container")
+}

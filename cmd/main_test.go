@@ -258,3 +258,18 @@ func TestTheGuardEndsTheProcessWhenTheDataMovesAwayFromWhatItReads(t *testing.T)
 		t.Fatal("the guard did not stop")
 	}
 }
+
+func TestAnOperatorOutsideItsClusterNeedsAnImageAndTakesItsLeaseInTheSystemNamespace(t *testing.T) {
+	outside := mode{controllers: true, dashboard: true, dashboardAddr: ":8085", outsideCluster: true}
+	require.ErrorContains(t, outside.validate(), "--operator-image")
+
+	outside.operatorImage = "ghcr.io/degoke/geass:v0.1.0"
+	require.NoError(t, outside.validate())
+	opts := ctrl.Options{LeaderElection: true}
+	outside.adjustManager(&opts)
+	require.Equal(t, "geass-system", opts.LeaderElectionNamespace)
+
+	inside := ctrl.Options{LeaderElection: true}
+	mode{controllers: true, dashboard: true, dashboardAddr: ":8085"}.adjustManager(&inside)
+	require.Empty(t, inside.LeaderElectionNamespace, "in the cluster, the pod's own namespace")
+}

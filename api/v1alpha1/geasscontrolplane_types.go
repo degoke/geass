@@ -107,6 +107,10 @@ type GeassControlPlaneStatus struct {
 	// +optional
 	JoinTokenSecretName string `json:"joinTokenSecretName,omitempty"`
 
+	// operatorImage is the release of the customer's Geass operator whose CRDs the cluster has.
+	// +optional
+	OperatorImage string `json:"operatorImage,omitempty"`
+
 	// observedGeneration is the generation the conditions describe.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`

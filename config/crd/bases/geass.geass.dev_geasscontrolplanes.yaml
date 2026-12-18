@@ -278,6 +278,10 @@ spec:
                 description: observedGeneration is the generation the conditions describe.
                 format: int64
                 type: integer
+              operatorImage:
+                description: operatorImage is the release of the customer's Geass
+                  operator whose CRDs the cluster has.
+                type: string
               version:
                 description: version is the K3s release the server was last given.
                 type: string

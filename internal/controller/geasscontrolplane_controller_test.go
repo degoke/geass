@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -285,4 +286,170 @@ func TestTheControlPlaneCRDRejectsABadAddressAndADatastoreChange(t *testing.T) {
 	err = c.Update(ctx, cp)
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), "datastore cannot be changed"), err.Error())
+}
+
+const testOperatorImage = "ghcr.io/degoke/geass:v0.2.0"
+
+// customerCluster is a fake of a customer's K3s server. A server-side apply is only recorded.
+type customerCluster struct {
+	client.WithWatch
+	applied []string
+}
+
+func newCustomerCluster(t *testing.T, scheme *runtime.Scheme, create func(client.Object) error, objs ...client.Object) *customerCluster {
+	t.Helper()
+	cc := &customerCluster{}
+	cc.WithWatch = fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).WithInterceptorFuncs(interceptor.Funcs{
+		Apply: func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+			named, ok := obj.(interface{ GetName() string })
+			require.True(t, ok)
+			cc.applied = append(cc.applied, named.GetName())
+			return nil
+		},
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if create != nil {
+				if err := create(obj); err != nil {
+					return err
+				}
+			}
+			return c.Create(ctx, obj, opts...)
+		},
+	}).Build()
+	return cc
+}
+
+func withCustomerCluster(r *GeassControlPlaneReconciler, cc *customerCluster) *GeassControlPlaneReconciler {
+	r.OperatorImage = testOperatorImage
+	r.CustomerClient = func(kubeconfig []byte) (client.Client, error) {
+		cfg, err := clientcmd.Load(kubeconfig)
+		if err != nil {
+			return nil, err
+		}
+		if server := cfg.Clusters[cfg.Contexts[cfg.CurrentContext].Cluster].Server; server != "https://10.43.0.10:6443" {
+			return nil, fmt.Errorf("connected to %s, not the service IP", server)
+		}
+		return cc, nil
+	}
+	return r
+}
+
+func rollOutControlPlane(t *testing.T, r *GeassControlPlaneReconciler) {
+	t.Helper()
+	sts := controlPlaneStatefulSet(t, r)
+	sts.Status = appsv1.StatefulSetStatus{ObservedGeneration: sts.Generation, Replicas: 1, ReadyReplicas: 1,
+		UpdatedReplicas: 1, CurrentRevision: "r1", UpdateRevision: "r1"}
+	require.NoError(t, r.Status().Update(context.Background(), sts))
+}
+
+func customerOperator(t *testing.T, r *GeassControlPlaneReconciler) *appsv1.Deployment {
+	t.Helper()
+	deploy := &appsv1.Deployment{}
+	require.NoError(t, r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp-geass"}, deploy))
+	return deploy
+}
+
+func TestAReadyControlPlaneGetsGeassInstalledAndItsOwnOperator(t *testing.T) {
+	r := controlPlaneReconciler(t, testControlPlane())
+	cc := newCustomerCluster(t, r.Scheme, nil)
+	withCustomerCluster(r, cc)
+	reconcileControlPlane(t, r, testControlPlane())
+	require.Empty(t, cc.applied, "nothing is installed before the K3s server is ready")
+
+	rollOutControlPlane(t, r)
+	cp := reconcileControlPlane(t, r, testControlPlane())
+
+	require.Contains(t, cc.applied, "geassclusters.geass.geass.dev")
+	require.Contains(t, cc.applied, "geassapps.geass.geass.dev")
+	require.NotContains(t, cc.applied, "geasscontrolplanes.geass.geass.dev")
+	for _, name := range cc.applied {
+		require.True(t, strings.HasSuffix(name, ".geass.geass.dev"), "only Geass's own CRDs: %s", name)
+	}
+	token := &corev1.Secret{}
+	require.NoError(t, cc.Get(context.Background(), client.ObjectKey{Namespace: "geass-system", Name: "geass-token"}, token))
+	require.Equal(t, controlPlaneSecret(t, r, "cp-token").Data["token"], token.Data["token"])
+	cluster := &geassv1alpha1.GeassCluster{}
+	require.NoError(t, cc.Get(context.Background(), client.ObjectKey{Namespace: "geass-system", Name: "default"}, cluster))
+	require.Equal(t, "https://203.0.113.7:30101", cluster.Spec.ServerURL)
+	require.Equal(t, "geass-token", cluster.Spec.TokenSecretRef.Name)
+	require.Equal(t, "off", cluster.Annotations["geass.dev/mesh-overlay-check"])
+	require.False(t, *cluster.Spec.Addons.Monitoring.Enabled)
+
+	deploy := customerOperator(t, r)
+	pod := deploy.Spec.Template.Spec
+	require.False(t, *pod.AutomountServiceAccountToken, "a customer's operator gets no credentials for the management cluster")
+	manager := pod.Containers[0]
+	require.Equal(t, testOperatorImage, manager.Image)
+	require.Contains(t, manager.Args, "--outside-cluster")
+	require.Contains(t, manager.Args, "--operator-image="+testOperatorImage)
+	require.Equal(t, "cp-kubeconfig", pod.Volumes[0].Secret.SecretName)
+	require.Equal(t, "value", pod.Volumes[0].Secret.Items[0].Key)
+	require.Equal(t, appsv1.RecreateDeploymentStrategyType, deploy.Spec.Strategy.Type)
+	require.Equal(t, testOperatorImage, cp.Status.OperatorImage)
+	require.Equal(t, "OperatorStarting", meta.FindStatusCondition(cp.Status.Conditions, "Ready").Reason)
+
+	deploy.Status = appsv1.DeploymentStatus{ObservedGeneration: deploy.Generation, UpdatedReplicas: 1,
+		Conditions: []appsv1.DeploymentCondition{{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionTrue}}}
+	require.NoError(t, r.Status().Update(context.Background(), deploy))
+	cp = reconcileControlPlane(t, r, testControlPlane())
+	ready := meta.FindStatusCondition(cp.Status.Conditions, "Ready")
+	require.Equal(t, metav1.ConditionTrue, ready.Status)
+	require.Equal(t, "Running", ready.Reason)
+}
+
+func TestTheGeassCRDsAreAppliedAgainOnlyWhenTheOperatorsReleaseChanges(t *testing.T) {
+	r := controlPlaneReconciler(t, testControlPlane())
+	cc := newCustomerCluster(t, r.Scheme, nil)
+	withCustomerCluster(r, cc)
+	reconcileControlPlane(t, r, testControlPlane())
+	rollOutControlPlane(t, r)
+	reconcileControlPlane(t, r, testControlPlane())
+	first := len(cc.applied)
+
+	reconcileControlPlane(t, r, testControlPlane())
+	require.Len(t, cc.applied, first, "the same release")
+
+	r.OperatorImage = "ghcr.io/degoke/geass:v0.3.0"
+	cp := reconcileControlPlane(t, r, testControlPlane())
+	require.Len(t, cc.applied, 2*first)
+	require.Equal(t, "ghcr.io/degoke/geass:v0.3.0", customerOperator(t, r).Spec.Template.Spec.Containers[0].Image)
+	require.Equal(t, "ghcr.io/degoke/geass:v0.3.0", cp.Status.OperatorImage)
+}
+
+func TestTheCustomersGeassClusterIsNotOverwritten(t *testing.T) {
+	r := controlPlaneReconciler(t, testControlPlane())
+	theirs := customerGeassCluster("https://203.0.113.99:6443")
+	theirs.Spec.DefaultRegion = "eu"
+	cc := newCustomerCluster(t, r.Scheme, nil, theirs)
+	withCustomerCluster(r, cc)
+	reconcileControlPlane(t, r, testControlPlane())
+	rollOutControlPlane(t, r)
+	reconcileControlPlane(t, r, testControlPlane())
+
+	cluster := &geassv1alpha1.GeassCluster{}
+	require.NoError(t, cc.Get(context.Background(), client.ObjectKey{Namespace: "geass-system", Name: "default"}, cluster))
+	require.Equal(t, "eu", cluster.Spec.DefaultRegion)
+	require.Equal(t, "https://203.0.113.99:6443", cluster.Spec.ServerURL)
+}
+
+func TestTheOperatorWaitsForTheCustomersCRDsToBeEstablished(t *testing.T) {
+	r := controlPlaneReconciler(t, testControlPlane())
+	cc := newCustomerCluster(t, r.Scheme, func(obj client.Object) error {
+		if _, ok := obj.(*geassv1alpha1.GeassCluster); ok {
+			return &meta.NoKindMatchError{GroupKind: geassv1alpha1.GroupVersion.WithKind("GeassCluster").GroupKind()}
+		}
+		return nil
+	})
+	withCustomerCluster(r, cc)
+	reconcileControlPlane(t, r, testControlPlane())
+	rollOutControlPlane(t, r)
+
+	result, err := r.Reconcile(context.Background(), reconcileRequest(testControlPlane()))
+	require.NoError(t, err)
+	require.Equal(t, 5*time.Second, result.RequeueAfter)
+	cp := &geassv1alpha1.GeassControlPlane{}
+	require.NoError(t, r.Get(context.Background(), client.ObjectKeyFromObject(testControlPlane()), cp))
+	require.Equal(t, "OperatorStarting", meta.FindStatusCondition(cp.Status.Conditions, "Ready").Reason)
+	require.Empty(t, cp.Status.OperatorImage, "the CRDs are applied again on the next try")
+	err = r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp-geass"}, &appsv1.Deployment{})
+	require.True(t, apierrors.IsNotFound(err), "no operator before its CRDs")
 }

@@ -60,6 +60,8 @@ type NetworkPolicyChecker struct {
 	// Reader reads what the cache does not keep. The cache leaves out pods that finished, and the probe's
 	// answer is on one.
 	Reader client.Reader
+	// Image is the image the check's pods run. Empty means the operator Deployment's.
+	Image string
 	// Every, Poll and Settle override how often a cluster is checked, how often the checker looks for one that
 	// is due, and how long it waits after starting. Zero means the defaults.
 	Every, Poll, Settle time.Duration
@@ -207,9 +209,12 @@ func (c *NetworkPolicyChecker) probe(ctx context.Context) (netcheck.Result, erro
 	if reader == nil {
 		reader = c.Client
 	}
-	image, err := operatorImage(ctx, reader)
-	if err != nil {
-		return netcheck.Result{}, err
+	image := c.Image
+	if image == "" {
+		var err error
+		if image, err = operatorImage(ctx, reader); err != nil {
+			return netcheck.Result{}, err
+		}
 	}
 	controlPlane, err := controlPlaneNodes(ctx, reader)
 	if err != nil {

@@ -229,8 +229,60 @@ The test did not check these items:
 - Isolation between customers. The spikes checked it. Each control plane has its own CAs.
 - The rows in the shared PostgreSQL after a delete. The operator does not remove them.
 
+## Customer's Geass operator (2026-12-18)
+
+Each customer's Geass operator runs on the management cluster, beside the customer's K3s server. The customer's servers run only the K3s agent and the customer's workloads.
+
+When the K3s server is ready, the control plane operator does these steps:
+
+1. It applies the Geass CRDs to the customer's cluster. The CRDs are built into the operator binary. The operator applies them again when the release changes, before it changes the operator.
+2. It creates the `geass-system` namespace, the Secret `geass-token` with the agent join token, and the GeassCluster. The customer can change the GeassCluster later. The operator does not change it after it creates it.
+3. It creates the Deployment `<name>-geass` in the customer's namespace on the management cluster.
+
+The customer's operator runs with `--outside-cluster`:
+
+- It connects to the K3s server with the `value` kubeconfig, through the service IP.
+- It holds its leader election lease in the customer's `geass-system` namespace.
+- It does not publish the dashboard in the customer's cluster.
+- It has no service account token. It cannot read the management cluster.
+- The GeassCluster turns off the overlay network probe, because the probe connects to node addresses.
+
+The Ready condition is True when the K3s server is ready and the customer's operator is available.
+
+### EC2 test
+
+The test used one m7i.large management server and two t3.small customer servers in eu-north-1. Customer A had both servers. Customer B had no servers.
+
+| Check | Result |
+|---|---|
+| Time from the fixed operator start to Ready, with the customer's operator | 8 s and 11 s |
+| Geass CRDs in the customer's cluster | 17, without the GeassControlPlane CRD |
+| Leader election lease | In the customer's `geass-system` namespace |
+| Server 1, joined with the K3s agent and the join token | Ready |
+| Server 2, added as a GeassNode over SSH from the management cluster | Ready after 20 s |
+| Dashboard through a port-forward: sign-in, session, and server list | Work |
+| App deployed with `spec.deploy.enabled`, served through Traefik on both servers | Works |
+| Logs and exec of the app, through the agent tunnel | Work |
+| Customer A's admin kubeconfig against customer B's server | Refused: the certificate authority is not known |
+| Errors in the customer's operator log | 0 |
+| Memory of a K3s server | 478 MiB (2 servers and an app), 285 MiB (no servers) |
+| Memory of a customer's operator | 22–26 MiB |
+| Memory of the control plane operator | 14 MiB |
+
+The test found one bug, which is fixed: the operator applied the stub CRDs that controller-gen writes for other projects' kinds. It now applies only the files `geass.geass.dev_*.yaml`.
+
+The customer's servers must reach each other on the K3s ports, for example UDP 8472 for flannel. Without this, Traefik on one server cannot reach a pod on another server.
+
+The test did not check these items:
+
+- Builds, object storage, monitoring, alerts, and log search. These features connect to services in the customer's cluster directly, and the operator on the management cluster cannot reach those addresses. They need a path through the K3s API server.
+- A new release of the customer's operator. The unit tests cover the order: CRDs first, then the Deployment.
+- The ClusterRole in `config/control-plane-host`. The operators ran with the management cluster's admin kubeconfig.
+
 ## Next steps
 
+- Send the customer operator's connections to services in the customer's cluster through the K3s API server.
+- Serve each customer's dashboard and API through the hosted front door, with Better Auth.
 - Remove a customer's database from the shared PostgreSQL when its control plane is deleted.
 - Route all control planes through one port with TLS SNI, instead of a NodePort for each customer.
 - Remove the Traefik Hub CRDs from the K3s Traefik install.

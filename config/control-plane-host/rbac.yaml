@@ -27,7 +27,7 @@ rules:
   resources: [secrets, services]
   verbs: [get, list, watch, create, update, patch, delete]
 - apiGroups: [apps]
-  resources: [statefulsets]
+  resources: [statefulsets, deployments]
   verbs: [get, list, watch, create, update, patch, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -49,7 +49,7 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: geass-control-planes-leader-election
+  name: geass-control-planes-own-namespace
   labels:
     app.kubernetes.io/name: geass
     app.kubernetes.io/component: control-plane-host
@@ -60,18 +60,22 @@ rules:
 - apiGroups: [""]
   resources: [events]
   verbs: [create, patch]
+# The operator reads its own pod's image, which customers' operators run.
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: geass-control-planes-leader-election
+  name: geass-control-planes-own-namespace
   labels:
     app.kubernetes.io/name: geass
     app.kubernetes.io/component: control-plane-host
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: geass-control-planes-leader-election
+  name: geass-control-planes-own-namespace
 subjects:
 - kind: ServiceAccount
   name: geass-control-planes
