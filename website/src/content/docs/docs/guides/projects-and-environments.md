@@ -39,7 +39,7 @@ Then Geass opens the project. There is no form. To rename the project, use **Set
 Only admins see **New project**. A read-only user (role `viewer`) can browse projects but cannot change anything.
 
 Through the API, use a workspace admin token. To select a region, send `{"region": "eu-north"}` as a JSON body. See
-[Users and API tokens](/docs/guides/users-and-tokens/).
+[People and API tokens](/docs/guides/users-and-tokens/).
 
 ```bash title="Create a project"
 curl -X POST https://geass.example.com/api/v1/projects \
@@ -203,7 +203,7 @@ Open the **Settings** tab of a project. The page is called **Project Settings**,
 | **Network** | Which other projects can reach this project, and whether its services are kept away from the servers of the cluster. See [Network isolation](/docs/guides/network-isolation/). |
 | **Limits** | How much CPU, memory, disk, and running copies the project and each environment can use. See [Project limits](/docs/guides/project-limits/). |
 | **Compliance** | The server tags that the project requires, such as `hipaa`. Everything in the project runs on servers with these tags. See [Compliance tags](/docs/guides/compliance-tags/). |
-| **Tokens** | API tokens limited to this project. See [Users and API tokens](/docs/guides/users-and-tokens/). |
+| **Tokens** | API tokens limited to this project. See [People and API tokens](/docs/guides/users-and-tokens/). |
 | **GitHub** | **Connect to GitHub** or **Disconnect**, and **Report to GitHub**. See [GitHub and builds](/docs/guides/github-and-builds/). |
 | **Danger** | **Manage Services** and **Delete Project**. |
 
@@ -263,14 +263,14 @@ To delete an environment, use the dashboard. See [Delete an environment](#delete
 
 ## Troubleshooting
 
-**New project says "no cluster found".** The install is not finished. Wait until the cluster is ready. See
-[Install](/docs/getting-started/install/).
+**New project says "no cluster found".** Your cluster is not ready yet. Connect a server, and wait until it is ready.
+See [Connect a server](/docs/getting-started/add-servers/).
 
 **New project fails with "No node is in the … region yet. Tag a node with it first".** No server carries the region
 that you selected. Tag a server first. See [Scaling and placement](/docs/guides/scaling-and-placement/).
 
 **Add an environment fails with `invalid environment`.** Use lowercase letters, digits, and hyphens. Start and end the
-name with a letter or digit. A name that is too long fails with "project/environment namespace … is invalid". Use a
+name with a letter or digit. A name that is too long also fails. Use a
 shorter name.
 
 **Deploy changes is disabled.** One of these conditions is true:
@@ -288,20 +288,6 @@ effect on save.
 **The Delete button of an environment is missing.** The button shows only to admins, and only when the project has two
 or more environments.
 
-## Under the hood
-
-A project is a `GeassProject` in `geass-system`, named by its ID. Each environment runs in its own namespace,
-`<project ID>-<environment>`, for example `proj-1a2b3c4d-production`. Resources are `GeassApp`, `GeassDatabase`,
-`GeassLogicalDatabase`, and `GeassObjectStore` objects in `geass-system`.
-
-```bash title="Inspect a project"
-kubectl -n geass-system get geassprojects
-kubectl get namespaces -l geass.dev/project=proj-1a2b3c4d
-```
-
-After you delete a project, a namespace can stay in `Terminating` if a workload in it does not stop. Run
-`kubectl get namespace -l geass.dev/project=<project ID>`, and look at what still runs there.
-
 ## Related
 
 - [Apps](/docs/guides/apps/) and [Functions](/docs/guides/functions/)
@@ -310,4 +296,4 @@ After you delete a project, a namespace can stay in `Terminating` if a workload 
 - [Templates](/docs/guides/templates/)
 - [Moving a project to another cluster](/docs/guides/moving-a-project/)
 - [Network isolation](/docs/guides/network-isolation/)
-- [Users and API tokens](/docs/guides/users-and-tokens/)
+- [People and API tokens](/docs/guides/users-and-tokens/)

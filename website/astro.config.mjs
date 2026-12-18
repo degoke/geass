@@ -18,7 +18,7 @@ export default defineConfig({
     starlight({
       title: "Geass docs",
       description:
-        "Documentation for Geass: your own cloud on your own servers. Install it, open the dashboard, and deploy apps, databases, and buckets.",
+        "Documentation for Geass: a cloud for your own servers. Sign up, connect a server, and deploy apps, databases, and buckets.",
       logo: {
         light: "./src/assets/geass-logo-light.svg",
         dark: "./src/assets/geass-logo.svg",
@@ -26,8 +26,6 @@ export default defineConfig({
         replacesTitle: true,
       },
       favicon: "/favicon.svg",
-      social: [{ icon: "github", label: "GitHub", href: "https://github.com/degoke/geass" }],
-      editLink: { baseUrl: "https://github.com/degoke/geass/edit/main/website/" },
       customCss: ["./src/styles/fonts.css", "./src/styles/docs.css"],
       expressiveCode: { styleOverrides: { borderRadius: "0" } },
       routeMiddleware: "./src/route-middleware.ts",
@@ -47,9 +45,9 @@ export default defineConfig({
           label: "Get started",
           items: [
             "docs/overview/introduction",
-            "docs/getting-started/requirements",
-            "docs/getting-started/install",
             "docs/getting-started/sign-in",
+            "docs/getting-started/requirements",
+            "docs/getting-started/add-servers",
             "docs/getting-started/first-app",
             "docs/getting-started/connect-domain",
             "docs/overview/concepts",
@@ -103,24 +101,11 @@ export default defineConfig({
         },
         {
           label: "People and automation",
-          items: [
-            "docs/guides/users-and-tokens",
-            "docs/guides/external-sign-in",
-            "docs/guides/organizations-and-workspaces",
-            "docs/guides/command-line",
-            "docs/guides/mcp-server",
-          ],
+          items: ["docs/guides/users-and-tokens", "docs/guides/command-line", "docs/guides/mcp-server"],
         },
         {
           label: "Servers",
-          items: [
-            "docs/getting-started/add-servers",
-            "docs/guides/node-pools",
-            "docs/operations/sizing",
-            "docs/operations/high-availability",
-            "docs/operations/upgrading",
-            "docs/operations/uninstall",
-          ],
+          items: ["docs/guides/node-pools", "docs/operations/high-availability", "docs/operations/disaster-recovery"],
         },
         {
           label: "Isolation and limits",
@@ -132,29 +117,13 @@ export default defineConfig({
           ],
         },
         {
-          label: "Host Geass for others",
-          collapsed: true,
-          items: [
-            "docs/operations/hosted-control-plane",
-            "docs/operations/dashboard-only",
-            "docs/operations/sandboxed-runtime",
-            "docs/operations/registry-isolation",
-          ],
-        },
-        {
           label: "Under the hood",
           collapsed: true,
           items: [
             "docs/overview/how-it-works",
-            "docs/operations/installer",
             "docs/operations/troubleshooting",
-            "docs/operations/disaster-recovery",
             "docs/operations/security",
-            "docs/operations/multi-provider",
-            "docs/operations/mesh-networking",
-            "docs/operations/releases",
             "docs/reference/configuration",
-            { label: "Resources", collapsed: true, items: [{ autogenerate: { directory: "docs/reference/resources" } }] },
           ],
         },
         {

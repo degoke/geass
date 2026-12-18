@@ -1,14 +1,14 @@
 ---
 title: "High availability"
-description: "Keep Geass and your databases running when a server is lost: three control plane servers, highly available databases, and the limits that remain."
+description: "Keep your databases and services running when one of your servers is lost: highly available databases, replicas, and the limits that remain."
 ---
 
-Geass can continue to work after the loss of one server. It has two features for this:
+Your work can continue after the loss of one of your servers. Geass runs the control plane of your cluster on its own machines, so the loss of one of your servers does not stop the dashboard. For your work, Geass has these features:
 
-- **Three control plane servers.** The cluster's state and its API are on three servers, and continue to work when one server is lost.
 - **Highly available databases.** A PostgreSQL, MySQL, or MariaDB database runs as three or more instances on different servers, and continues to serve when one server is lost.
+- **Replicas of services.** Geass spreads the replicas of a service over different servers.
 
-Neither feature makes your services, domains, or object storage highly available by itself. This page says how to set up each feature, and what is still a single point of failure.
+These features do not make your domains or object storage highly available. This page says how to set up each feature, and what is still a single point of failure.
 
 ## What is and is not highly available
 
@@ -19,85 +19,8 @@ Neither feature makes your services, domains, or object storage highly available
 | MariaDB with **High availability** | Yes, with three or five instances | Needs at least three healthy servers. See [MariaDB](#mariadb). |
 | Redis | No | One instance. See [Redis](#redis). |
 | Services | As far as their replicas go | Geass spreads the replicas of a service over different servers where it can. See [Services](#services). |
-| The cluster's state and API (the control plane) | Yes, with three servers | Works with one server lost, and stops with two lost. See [Run three control plane servers](#run-three-control-plane-servers). |
-| Geass itself and the dashboard | Restarts on another server | When its server is lost, Geass starts on another control plane server in one to two minutes. |
+| The control plane, Geass, and the dashboard | Not on your servers | Geass runs them on its own machines. The loss of one of your servers does not stop them. |
 | Single-instance databases, SQLite, and the object storage server | No | One instance each. |
-
-## Run three control plane servers
-
-A new install has one control plane server. That server holds the state of the cluster and runs Geass. You can join two more servers. Then the state of the cluster is on three servers, and it continues to work after the loss of one server.
-
-With three servers, these things happen when servers are lost:
-
-- With one server lost, the cluster continues to work, and no data is lost.
-- With two servers lost, the cluster stops until one server comes back.
-- In both cases, services that already run continue to run.
-
-Geass itself runs as one copy. When the server that runs Geass is lost, Geass starts on another control plane server. This takes between 75 seconds and two minutes. Until then, the dashboard is unavailable, and Geass deploys and changes nothing.
-
-### Before you start
-
-You need these things:
-
-- A cluster that the Geass installer built. A K3s that was installed in another way, or that uses an external database, cannot take more servers.
-- The state of the cluster in etcd on the first server. A new install keeps it in SQLite. The first step of [Join a server](#join-a-server) moves it.
-- Two more machines that meet the [requirements](/docs/getting-started/requirements/). Put them on the **same private network** as the first server, with fast links between them. Do not use [multi-site mode](/docs/operations/multi-provider/) for the servers. The installer refuses a join with `GEASS_MULTI_SITE` set.
-- **Three servers, not two.** The cluster needs most of its servers to answer. With two servers, the loss of either server stops the cluster. Use three servers to survive the loss of one, or five servers to survive the loss of two.
-- These ports open between the servers, in the host firewall and in the security group of your provider:
-
-| Port | Between | Use |
-| --- | --- | --- |
-| 6443/tcp | All servers | The cluster API |
-| 2379/tcp and 2380/tcp | The control plane servers | The cluster's state |
-| 8472/udp | All servers | The private network between servers |
-| 10250/tcp | All servers | Each server's agent |
-
-The installer opens these ports in the host firewall of the machine that joins. It cannot open them on the first server. If the first server has a host firewall, see [Under the hood](#under-the-hood).
-
-### Join a server
-
-To join a server, you run the installer on the new machine. The dashboard **Add server** button adds workers only.
-
-1. On the **first** server, move the state of the cluster from SQLite to etcd:
-
-   ```bash
-   curl -sfL https://github.com/degoke/geass/releases/latest/download/install.sh | sudo sh -s -- etcd enable
-   ```
-
-   K3s restarts, so the API server is unavailable for about a minute. Running workloads do not stop. You cannot move the state back to SQLite. If the first server sends snapshots to S3, it already uses etcd, and the command changes nothing.
-
-2. Get the join token of the cluster. Geass has no dashboard option to show the token yet. See [Under the hood](#under-the-hood).
-3. In the dashboard, open **Usage** in the left rail. In **Version**, read the release in **K3s (control plane)**.
-4. On the **new** machine, run the installer with the address of the first server, the token, and the K3s release. Give the token in the environment, so that the process list does not show it:
-
-   ```bash
-   curl -sfL https://github.com/degoke/geass/releases/latest/download/install.sh | \
-     sudo env GEASS_JOIN_SERVER=https://10.0.0.5:6443 GEASS_JOIN_TOKEN='K10…::server:…' \
-     GEASS_K3S_VERSION=v1.36.5+k3s1 sh
-   ```
-
-5. Wait for the installer to finish.
-6. Repeat steps 4 and 5 for the third machine. Join one machine at a time.
-7. In the dashboard, open **Usage** in the left rail. The **Nodes** table shows each new server with the role `control-plane`.
-
-The new server must run the same K3s release as the other servers. The installer cannot read the release from the cluster before the join, so you give it. After the join, the installer compares the releases, and stops with instructions if they are different.
-
-The installer checks the machine, the address, and the ports before it changes anything. It refuses a machine that already has K3s.
-
-### Update a cluster with three servers
-
-Before you update Geass on the first server, run the new installer on each of the other servers. See [Additional control plane servers](/docs/operations/upgrading/#additional-control-plane-servers).
-
-### Take a server away
-
-Do not stop two of three servers, because the cluster stops. The dashboard **Remove** button and `geass servers remove` do not remove control plane servers. Geass has no SSH access to a control plane server, because the installer joined it. So Geass cannot stop K3s on the machine. A removal that stops half way leaves the cluster with a member that is not there. To remove a control plane server, see [Commands on the servers](#commands-on-the-servers).
-
-### What is still one of something
-
-- **Geass and the dashboard.** One copy, which needs one to two minutes to move.
-- **Incoming traffic.** A domain that points to one address is only as available as that server. Point the domain to more than one server, or put a load balancer in front. When the server that routes traffic is lost, routing starts on another server after five minutes.
-- **The address that new workers join.** Workers that already joined continue to work when that server is lost. A new worker cannot join until you set a new address. See [Set the address workers join](/docs/getting-started/add-servers/#set-the-address-workers-join).
-- **Backups of the cluster's state.** Three copies protect against the loss of a server. They do not protect against a mistake, because the mistake is copied to all three. Use the snapshot that the installer takes before an update, or send snapshots to your own S3 bucket. See [Disaster recovery](/docs/operations/disaster-recovery/) and [Upgrade Geass](/docs/operations/upgrading/#go-back).
 
 ## Check readiness
 
@@ -115,7 +38,7 @@ You click the button one time for each cluster. Until then, **Ready for HA** sho
 
 **Ready for HA** shows **Yes** when all these things are true:
 
-- At least three servers are ready and accept new work. Control plane servers count. Ephemeral servers of a [pool](/docs/guides/node-pools/#what-runs-on-a-pools-nodes) do not count, because they cannot hold a database.
+- At least three servers are ready and accept new work. Ephemeral servers of a [pool](/docs/guides/node-pools/#what-runs-on-a-pools-nodes) do not count, because they cannot hold a database.
 - The cluster has storage for databases.
 - The cluster is ready.
 - The add-ons are ready.
@@ -195,8 +118,6 @@ These rules apply:
 | A single-instance database | Unavailable until it runs again. With replicated storage, it starts on another server: MySQL and SQLite after a few minutes, PostgreSQL after [15 minutes](#what-geass-does-after-fifteen-minutes) plus up to six minutes. Without replicated storage, its data is on the lost server, so it waits for that server. See [Storage](/docs/guides/storage/). |
 | A Redis database | It starts empty on another server after [15 minutes](#what-geass-does-after-fifteen-minutes). |
 | A service replica | It starts on another server that matches the project's region and tags, after five minutes. |
-| One of three control plane servers | The cluster continues to work. If Geass ran there, it starts on another server in one to two minutes. |
-| The only control plane server | See [What is not highly available](#what-is-not-highly-available). |
 
 ### What Geass does after fifteen minutes
 
@@ -210,24 +131,20 @@ A database cannot start a second copy while its first copy might still write to 
 Geass replaces an instance only while the primary is up. If the primary was also on the lost server, the newest data might be there, so Geass waits for a new primary first.
 
 :::caution
-Turn off the 15-minute limit before you shut down a server for longer than 15 minutes. A replacement deletes the volume of the instance. The dashboard has no setting for this limit yet. See [Under the hood](#under-the-hood).
+Do not shut down a server with a highly available PostgreSQL instance for longer than 15 minutes. A replacement deletes the volume of the instance. The dashboard has no setting for this limit yet.
 :::
 
 Geass cannot tell a stopped machine from a machine that is cut off from the network but still runs. It assumes that a server that does not answer for this long has stopped.
 
-Geass also installs its agent again on a worker that it joined over SSH and that stays not ready for five minutes. If the machine is gone, this fails, and the server shows the error. See [Troubleshooting](/docs/operations/troubleshooting/).
+Geass also installs its agent again on a server that it joined over SSH and that stays not ready for five minutes. If the machine is gone, this fails, and the server shows the error. See [Troubleshooting](/docs/operations/troubleshooting/).
 
 ## What is not highly available
 
-:::caution
-Join two more control plane servers to remove the single point of failure. A new install has one control plane server. See [Run three control plane servers](#run-three-control-plane-servers).
-:::
-
-- **A single control plane server.** It holds the state of the cluster and runs Geass. While it is down, the dashboard is unavailable. You cannot deploy, scale, or restore anything. Services on other servers usually continue to run, but nothing restarts them elsewhere.
-- **Backups of the cluster's state.** By default, the snapshots stay on the disk of each server. They are lost with the disk, unless you send them to your own S3 bucket. See [Disaster recovery](/docs/operations/disaster-recovery/).
+- **A single server.** With one server, the loss of that server stops your services and databases until the server comes back.
 - **Incoming traffic and DNS.** Geass does not move a domain from one address to another when a server is lost.
 - **Object storage and monitoring.** The object storage server, metrics, and logs each run one instance. With replicated storage, the data of the object storage server has copies on other servers, but the server itself is not highly available.
-- **A whole site.** A cluster at more than one provider is experimental, and its control plane is at one site. See [Nodes at more than one provider](/docs/operations/multi-provider/).
+- **Incoming traffic to one server.** A domain that points to one address is only as available as that server. Point the domain to more than one server, or put a load balancer in front.
+- **Traefik and CoreDNS.** Each runs one replica. When its server is lost, it moves to another server after five minutes.
 
 ## Troubleshooting
 
@@ -243,73 +160,6 @@ Join two more control plane servers to remove the single point of failure. A new
 
 **One instance does not start after a server was lost.** Its volume had its only copy on the lost server. Bring the server back, or wait for Geass to replace the instance. You can also restore the database from a backup into a new database.
 
-**The installer on the new server stops with "this machine cannot reach TCP 2379 and 2380".** The first server still keeps the state of the cluster in SQLite, or a firewall closes the ports. Run `etcd enable` on the first server. Then open the ports. See [Join a server](#join-a-server).
-
-**A new control plane server does not join, and the installer stops with "this server did not join".** The first server might have been installed without secrets encryption. To confirm the cause, see [Under the hood](#under-the-hood).
-
-## Under the hood
-
-The control plane uses K3s. A new install keeps the state of the cluster in SQLite. After `etcd enable`, K3s keeps it in embedded etcd. The readiness check is a `GeassHAReadiness` object named `platform` in `geass-system`. A highly available PostgreSQL database is a CloudNativePG `Cluster`. MySQL uses MOCO, and MariaDB uses the MariaDB operator.
-
-```bash
-# The control plane servers (true in both columns)
-sudo k3s kubectl get nodes -L node-role.kubernetes.io/control-plane,node-role.kubernetes.io/etcd
-# The readiness check and its conditions (NodesReady, StorageReady, ClusterReady, AddonsReady, Ready). The dashboard shows them in a table.
-sudo k3s kubectl -n geass-system get geasshareadiness platform -o jsonpath='{.status.conditions}'
-# Run the readiness check again now
-sudo k3s kubectl -n geass-system annotate geasshareadiness platform geass.dev/recheck="$(date +%s)" --overwrite
-# Why a highly available database waits
-sudo k3s kubectl -n geass-system get geassdatabase orders -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}{"\n"}'
-# Where the instances of a PostgreSQL database run
-sudo k3s kubectl get pods -n morning-beach-production -l cnpg.io/cluster=orders -o wide
-```
-
-- A highly available database can also be a `GeassDatabase` with `highAvailability: true`, or `instances: 3` or more. A manifest is not a draft. Geass starts it when you apply it.
-- While Geass waits for three servers, the `Ready` condition of the database says "High availability requires a cluster with at least three healthy nodes".
-- The **Site** of a server is the `topology.kubernetes.io/zone` label.
-- With Longhorn, a highly available PostgreSQL or MySQL database uses the `geass-single` storage class.
-- Geass sets the Longhorn setting for pods on a down node to replace those pods, if the setting still has its default value `do-nothing`.
-- Traefik and CoreDNS run one replica each. They move after the Kubernetes default of five minutes.
-- The address that new workers join is `spec.serverURL` on the `GeassCluster`.
-
-### Commands on the servers
-
-The dashboard and the command line cannot do these tasks yet.
-
-**Read the join token.** On the first server, run `sudo cat /var/lib/rancher/k3s/server/token`.
-
-**Open the ports on the first server.** If `ufw` is active on the first server, run this command there:
-
-```bash
-sudo ufw allow 2379/tcp && sudo ufw allow 2380/tcp
-```
-
-**Remove a control plane server permanently.** Do these steps in this order, while the other servers are up:
-
-1. On **another** server, delete the server from the cluster:
-
-   ```bash
-   sudo k3s kubectl delete node <name>
-   ```
-
-2. On the server that you remove, uninstall K3s:
-
-   ```bash
-   sudo /usr/local/bin/k3s-uninstall.sh
-   ```
-
-If you uninstall K3s first, the cluster keeps counting the missing server. That is one more failure that the cluster must survive.
-
-**Turn off the 15-minute limit.** Run this command on the control plane server:
-
-```bash
-sudo k3s kubectl -n geass-system patch geasscluster default --type merge -p '{"spec":{"lostNodeAfter":"0s"}}'
-```
-
-To turn it on again, set a duration, for example `15m`. See [GeassCluster](/docs/reference/resources/geass-cluster/).
-
-**Find why a control plane server did not join.** On the new server, read the K3s log with `sudo journalctl -u k3s`. If the first server has no secrets encryption, the log shows `critical configuration mismatched: secrets-encryption`.
-
 ## Related
 
 - [Shared database servers](/docs/guides/shared-database-servers/)
@@ -317,4 +167,3 @@ To turn it on again, set a duration, for example `15m`. See [GeassCluster](/docs
 - [Storage](/docs/guides/storage/)
 - [Backups and restore](/docs/guides/backups-and-restore/)
 - [Disaster recovery](/docs/operations/disaster-recovery/)
-- [Nodes at more than one provider](/docs/operations/multi-provider/)

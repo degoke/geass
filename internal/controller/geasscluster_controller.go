@@ -1,17 +1,5 @@
 /*
-Copyright 2026 Adegoke Adewoye.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Copyright 2026 Adegoke Adewoye. All rights reserved.
 */
 
 package controller
@@ -23,6 +11,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -124,6 +113,8 @@ prometheusOperator:
 type GeassClusterReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
+	// APIReader reads without the cache, for kinds that are not worth caching, such as CRDs.
+	APIReader client.Reader
 
 	// watchClusterIssuers starts the watch on cert-manager's ClusterIssuers, which cannot be set up with the
 	// controller (see startClusterIssuerWatch). SetupWithManager sets it; without a manager it is nil.
@@ -227,11 +218,13 @@ func (r *GeassClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	// And scale to zero, which is not needed to run workloads and comes up on the side, asking to be visited
 	// again until it has.
 	result.RequeueAfter = shortestRequeue(result.RequeueAfter, r.reconcileServerless(ctx, &cluster))
+	result.RequeueAfter = shortestRequeue(result.RequeueAfter, r.reconcileSealedSecrets(ctx, &cluster))
 	// And the copies of the cluster's own state in an S3 bucket, when they were asked for: the settings K3s reads, and
 	// whether copies are arriving.
 	result.RequeueAfter = shortestRequeue(result.RequeueAfter, r.reconcileEtcdSnapshots(ctx, &cluster))
 	// And the databases on a node that has been gone for a long while, which Kubernetes leaves as they are.
 	result.RequeueAfter = shortestRequeue(result.RequeueAfter, r.reconcileLostNodes(ctx, &cluster))
+	result.RequeueAfter = shortestRequeue(result.RequeueAfter, r.shrinkTraefikHubCRDs(ctx))
 	// Last, how each add-on is doing, so that it says what the passes above have just done.
 	result.RequeueAfter = shortestRequeue(result.RequeueAfter, r.reconcileAddonStatus(ctx, &cluster))
 	return result, nil
@@ -241,7 +234,13 @@ func (r *GeassClusterReconciler) reconcileAddons(ctx context.Context, cluster *g
 	log := logf.FromContext(ctx)
 	allReady = true
 
-	if geassv1alpha1.AddonEnabled(cluster.Spec.Addons.CertManager.Enabled) {
+	waitsForUse, err := r.certManagerWaitsForUse(ctx, cluster)
+	if err != nil {
+		return false, false, err
+	}
+	if waitsForUse {
+		log.V(1).Info("cert-manager waits until an ingress asks for a certificate")
+	} else if geassv1alpha1.AddonEnabled(cluster.Spec.Addons.CertManager.Enabled) {
 		spec := helmv1.HelmChartSpec{
 			Chart:           platform.CertManagerReleaseChart,
 			Repo:            platform.CertManagerChartRepo,
@@ -321,6 +320,39 @@ func (r *GeassClusterReconciler) reconcileAddons(ctx context.Context, cluster *g
 
 	return allReady, certManagerReady, nil
 }
+
+// certManagerWaitsForUse says cert-manager is not installed yet: the control plane is hosted, so each add-on costs the
+// host memory, and no ingress asks for a certificate. Once installed, it stays.
+func (r *GeassClusterReconciler) certManagerWaitsForUse(ctx context.Context, cluster *geassv1alpha1.GeassCluster) (bool, error) {
+	if !geassv1alpha1.AddonEnabled(cluster.Spec.Addons.CertManager.Enabled) {
+		return false, nil
+	}
+	if hosted, err := hostedControlPlane(ctx, r.Client); err != nil || !hosted {
+		return false, err
+	}
+	if _, err := helmchart.Get(ctx, r.Client, platform.CertManagerChartName); err == nil {
+		return false, nil
+	} else if !apierrors.IsNotFound(err) {
+		return false, err
+	}
+	var ingresses networkingv1.IngressList
+	if err := r.List(ctx, &ingresses); err != nil {
+		return false, err
+	}
+	for i := range ingresses.Items {
+		if asksForCertificate(&ingresses.Items[i]) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func asksForCertificate(obj client.Object) bool {
+	_, ok := obj.GetAnnotations()[certManagerIssuerAnnotation]
+	return ok
+}
+
+const certManagerIssuerAnnotation = "cert-manager.io/cluster-issuer"
 
 func (r *GeassClusterReconciler) addonReady(ctx context.Context, chartName, targetNamespace string) (bool, error) {
 	chart, err := helmchart.Get(ctx, r.Client, chartName)
@@ -415,6 +447,14 @@ func (r *GeassClusterReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// their credentials are Secrets that are copied beside the add-ons that send.
 		Watches(&geassv1alpha1.GeassPlatformConfig{}, handler.EnqueueRequestsFromMapFunc(r.clustersForNodeChange), builder.WithPredicates(externalObservabilityChanged())).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.clustersForExternalCredentials)).
+		// The first ingress that asks for a certificate installs cert-manager in a cluster with a hosted control plane.
+		Watches(&networkingv1.Ingress{}, handler.EnqueueRequestsFromMapFunc(r.clustersForNodeChange),
+			builder.WithPredicates(predicate.NewPredicateFuncs(asksForCertificate))).
+		// And the first app that asks to scale to zero installs KEDA there.
+		Watches(&geassv1alpha1.GeassApp{}, handler.EnqueueRequestsFromMapFunc(r.clustersForNodeChange),
+			builder.WithPredicates(predicate.NewPredicateFuncs(func(obj client.Object) bool {
+				return asksToScaleToZero(obj) || hasSealedSecrets(obj)
+			}))).
 		Named("geasscluster").
 		Build(r)
 	if err != nil {

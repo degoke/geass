@@ -33,7 +33,7 @@ The dashboard labels a size of 10 GiB as "10 GB". The sizes are gibibytes (`10Gi
 | Make a disk larger | No | Yes |
 | When it is used | The cluster has no replicated storage, or the database is older than the replicated storage | The cluster had replicated storage when Geass first created the disk |
 
-A cluster that the installer builds starts on local storage. Geass turns on replicated storage when the cluster first has two ready servers. A cluster without replicated storage, for example a local `kind` cluster, uses local storage. You can use Geass on local storage. But you cannot make those disks larger, and the loss of a server loses its data.
+A new cluster starts on local storage. Geass turns on replicated storage when the cluster first has two ready servers. A cluster without replicated storage uses local storage. You can use Geass on local storage. But you cannot make those disks larger, and the loss of a server loses its data.
 
 The number of copies follows the number of servers: one copy on a one-server cluster, two on two servers, and three on three or more. In a cluster with regions, the copies of a project stay in the region of the project.
 
@@ -53,7 +53,7 @@ Databases created on local storage stay there. Geass does not move a disk to ano
 :::
 
 :::tip
-To put your databases on replicated storage from the start, add a second server before you create them. See [Add servers](/docs/getting-started/add-servers/).
+To put your databases on replicated storage from the start, add a second server before you create them. See [Connect a server](/docs/getting-started/add-servers/).
 :::
 
 ## Compliance tags and where copies are kept
@@ -94,13 +94,8 @@ You cannot turn off replicated storage. Geass never removes it, because it holds
 
 ### Requirements
 
-- **The iSCSI initiator on every server.** The installer installs it, and so does Geass when it joins a server over SSH. A server that joined in another way needs it too. See [Install the iSCSI initiator](#install-the-iscsi-initiator) under Under the hood.
+- **The iSCSI initiator on every server.** Geass installs it when it joins a server over SSH. A server that joined in another way needs it too. See [Install the iSCSI initiator](#install-the-iscsi-initiator).
 - **Free disk on each server.** Each copy uses space on the disk of a server. With three servers, plan for the sum of all your disk sizes on each server.
-- **Kubernetes 1.25 or later.** A `kind` cluster cannot run replicated storage.
-
-:::caution
-Before you remove replicated storage, copy your data to another place. The removal deletes the disks on it. If you set `enabled` back to `false`, Geass does not remove the storage, because it holds your data.
-:::
 
 ## Resize a database volume
 
@@ -127,7 +122,7 @@ The **Size** field is locked when the database is on local storage. The dashboar
 
 The minimum is the size of the last deploy. A larger size that you saved but did not deploy does not count yet.
 
-If the storage refuses to grow a MySQL or SQLite disk, the database continues to run at its old size. After a MySQL resize, an admin can check the size. See [Under the hood](#under-the-hood).
+If the storage refuses to grow a MySQL or SQLite disk, the database continues to run at its old size. You cannot check the size of a MySQL disk after a resize yet.
 
 ## What replication gives you
 
@@ -174,13 +169,7 @@ A pool with **Data on these nodes** set to **Allow** has ordinary servers that c
 - Geass uses the default settings of the storage for data paths and disk reserves.
 - If you turn off replicated storage, Geass does not remove it.
 
-## Under the hood
-
-This section is for admins who have `kubectl` access to the cluster.
-
-Replicated storage is the Longhorn add-on, in the `longhorn-system` namespace. Its web UI is turned off. Geass creates the storage classes `geass-replicated` and `geass-single`. It also creates `geass-replicated-<region>` for each region, and `geass-tagged-<hash>` for each set of required tags. A database records its class in the annotation `geass.dev/storage-class`. An empty value means the default class of the cluster, which is `local-path` on K3s.
-
-### Install the iSCSI initiator
+## Install the iSCSI initiator
 
 To install the initiator on a Debian or Ubuntu server, run these commands on that server:
 
@@ -192,30 +181,10 @@ sudo systemctl enable --now iscsid
 
 On Red Hat family systems, install `iscsi-initiator-utils` with `dnf` or `yum`. On SUSE, install `open-iscsi` with `zypper`. Then run `sudo systemctl enable --now iscsid`.
 
-### The add-on setting
-
-The **Add-ons** page sets `spec.addons.longhorn.enabled` on the `GeassCluster` named `default`. On a cluster that the installer built, the annotation `geass.dev/longhorn-on-second-node` makes the operator set this field to `true` when the cluster first has two ready servers. If the field already has a value, the operator keeps it. The operator writes the state to `status.addons`. The state is **Ready** when the chart runs, the CSI driver `driver.longhorn.io` is registered, and every node has a ready Longhorn manager pod.
-
-### Check the storage
-
-To check the storage, run these commands:
-
-```bash
-kubectl get pods -n longhorn-system -o wide
-kubectl get storageclass
-kubectl get geassdatabase orders -n geass-system \
-  -o jsonpath='{.metadata.annotations.geass\.dev/storage-class}{"\n"}'
-kubectl get pvc -n proj-1a2b3c4d-production
-kubectl get volumes.longhorn.io -n longhorn-system \
-  -o custom-columns=NAME:.metadata.name,REPLICAS:.spec.numberOfReplicas,ROBUSTNESS:.status.robustness
-```
-
-The storage classes appear when every server has a running Longhorn manager pod. A regional or tagged class appears when every server in that region, or with those tags, has one.
-
 ## Troubleshooting
 
 **A new database, or the object storage server, stays at "Storage is starting".**
-Replicated storage is still starting, or a server is not ready for it. The most common cause is a server without the iSCSI initiator. See [Requirements](#requirements). After 15 minutes, the message changes to "Storage is unavailable". An admin can find the server that is not ready. See [Under the hood](#under-the-hood).
+Replicated storage is still starting, or a server is not ready for it. The most common cause is a server without the iSCSI initiator. See [Requirements](#requirements). After 15 minutes, the message changes to "Storage is unavailable". Make sure that every server has the iSCSI initiator. See [Install the iSCSI initiator](#install-the-iscsi-initiator).
 
 **A database in a region or a tagged project stays at "Storage is starting" and never changes.**
 The storage for that region or those tags is not ready. It needs at least one server in the region with all the tags, and replicated storage ready on each such server. This wait does not change to "Storage is unavailable".
@@ -240,5 +209,5 @@ Each server holds a copy of each replicated disk. Free space on the server, add 
 - [Scaling and placement](/docs/guides/scaling-and-placement/)
 - [Node pools and autoscaling](/docs/guides/node-pools/)
 - [Compliance node tags](/docs/guides/compliance-tags/)
-- [Requirements](/docs/getting-started/requirements/)
+- [Server requirements](/docs/getting-started/requirements/)
 - [High availability](/docs/operations/high-availability/)

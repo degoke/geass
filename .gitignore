@@ -8,6 +8,7 @@ bin/*
 .build/
 pkg/installer/assets/geass-operator.tar
 pkg/installer/assets/operator.yaml
+pkg/installer/assets/control-plane-host.yaml
 Dockerfile.cross
 
 # React dashboard dependencies

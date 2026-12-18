@@ -267,7 +267,7 @@ func TestReconcilingAnUpToDateIssuerWritesNothing(t *testing.T) {
 }
 
 func TestNothingIsCreatedWhileCertManagerIsNotReady(t *testing.T) {
-	f := newIssuerFixture(t, issuerCluster("admin@acme.dev"), false)
+	f := newIssuerFixture(t, issuerCluster("admin@acme.dev"), false, controlPlaneNode("server", true))
 
 	require.Equal(t, clusterIssuerRetry, f.reconcile())
 

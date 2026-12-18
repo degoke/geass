@@ -49,10 +49,15 @@ const (
 // It returns when to look again. The add-on takes a few minutes to come up, and nothing else would wake the
 // cluster's reconcile when it has, so a pending step asks to be visited again; once it is all up it asks for nothing.
 func (r *GeassClusterReconciler) reconcileServerless(ctx context.Context, cluster *geassv1alpha1.GeassCluster) time.Duration {
-	if !geassv1alpha1.ServerlessEnabled(cluster.Spec.Addons) || !cluster.DeletionTimestamp.IsZero() {
+	log := logf.FromContext(ctx)
+	wanted, err := r.serverlessWanted(ctx, cluster)
+	if err != nil {
+		log.Error(err, "Failed to check whether scale to zero is needed")
+		return serverlessRetry
+	}
+	if !wanted || !cluster.DeletionTimestamp.IsZero() {
 		return 0
 	}
-	log := logf.FromContext(ctx)
 	keda := helmv1.HelmChartSpec{
 		Chart:           platform.ServerlessKEDAReleaseChart,
 		Repo:            platform.ServerlessKEDAChartRepo,
@@ -131,4 +136,30 @@ func (r *GeassClusterReconciler) ensureTraefikExternalNames(ctx context.Context)
 
 func containsAllowExternalNames(values string) bool {
 	return strings.Contains(values, "allowExternalNameServices: true") || strings.Contains(values, `allowExternalNameServices: "true"`)
+}
+
+// serverlessWanted says the scale-to-zero add-on is installed: the cluster asks for it, or the control plane is hosted
+// and an app asks to scale to zero. A hosted control plane pays for each add-on, so it waits for its first use.
+func (r *GeassClusterReconciler) serverlessWanted(ctx context.Context, cluster *geassv1alpha1.GeassCluster) (bool, error) {
+	if geassv1alpha1.ServerlessEnabled(cluster.Spec.Addons) {
+		return true, nil
+	}
+	if hosted, err := hostedControlPlane(ctx, r.Client); err != nil || !hosted {
+		return false, err
+	}
+	var apps geassv1alpha1.GeassAppList
+	if err := r.List(ctx, &apps); err != nil {
+		return false, err
+	}
+	for i := range apps.Items {
+		if asksToScaleToZero(&apps.Items[i]) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func asksToScaleToZero(obj client.Object) bool {
+	app, ok := obj.(*geassv1alpha1.GeassApp)
+	return ok && app.Spec.ScaleToZero != nil && app.Spec.ScaleToZero.Enabled
 }

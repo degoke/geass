@@ -97,19 +97,6 @@ the cluster only when you remove the records.
 **"Cloudflare rejected the API token".** Someone revoked the token, or the token does not have a permission. Click
 **Update API token**.
 
-## Under the hood
-
-- The Cloudflare connection is on the platform configuration, named `platform`. Its `CloudflareReady` condition shows
-  the state. See [GeassPlatformConfig](/docs/reference/resources/geass-platform-config/).
-- The token is in the Secret `platform-cloudflare` in `geass-system`.
-- In tunnel mode, the connector is the Deployment `geass-cloudflared`, with its token in the Secret
-  `geass-cloudflared-token`.
-
-```bash title="Inspect the Cloudflare connection"
-kubectl -n geass-system get geassplatformconfig platform -o yaml
-kubectl -n geass-system get deployment geass-cloudflared
-```
-
 ## Related
 
 - [Cloud connectors](/docs/guides/connectors/)

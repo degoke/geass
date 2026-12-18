@@ -10,8 +10,8 @@ gives every error in one shape, and an OpenAPI document describes it.
 To call the API, use a workspace or project [API token](/docs/guides/users-and-tokens/), or a signed-in session.
 
 :::note
-`/api/v1` is the version of the API. The resources that it returns inside `spec` and `status` are the `v1alpha1` custom
-resources, so those fields can still change between releases.
+`/api/v1` is the version of the API. The fields that it returns inside `spec` and `status` can still change between
+releases.
 :::
 
 ## Routes outside `/api/v1`
@@ -21,23 +21,20 @@ change in any release, and they are not for scripts. Use only the operations of 
 
 ## Conventions
 
-**Base URL.** The address of the dashboard, for example `https://geass.example.com`. The operator itself speaks plain
-HTTP on port 8085. Put TLS in front of it. See [Security](/docs/operations/security/).
+**Base URL.** The address of your dashboard, for example `https://geass.example.com`. Geass serves it over HTTPS.
 
 **Authentication.** Send `Authorization: Bearer <token>` with a workspace token (`gsw_...`) or a project token
 (`gsp_...`). The session cookie of the dashboard also works. The cookie is `__Host-geass_session`, or
 `geass_session` over plain http on this machine. If a request with a Bearer header fails, Geass never falls back to a
-cookie. A program that cannot ask a person for a password signs in with a [device code](#sign-in-from-a-program).
+cookie. A program that cannot open a browser signs in with a [device code](#sign-in-from-a-program).
 
 **Cookie writes need an origin.** A write that uses a session cookie must have an `Origin` or `Referer` header. The
 host in that header must be the host of the dashboard. Browsers add this header. With `curl`, add `-H "Origin: https://geass.example.com"`.
 Requests with a Bearer token do not need the header.
 
-**Names and IDs.** All resources are in the namespace `geass-system`, and the API identifies a resource by its
-`metadata.name`. For a project, that name is an ID, for example `proj-1a2b3c4d`. The readable name of a project is
-`spec.displayName`. For services, databases, and buckets, the dashboard generates a name like `morning-beach`. You can
-keep a display label in the annotation `geass.dev/display-name`. See
-[Resources overview](/docs/reference/resources/overview/).
+**Names and IDs.** The API identifies a resource by its name. For a project, that name is an ID, for example
+`proj-1a2b3c4d`. The readable name of a project is its display name. For services, databases, and buckets, the
+dashboard generates a name like `morning-beach`.
 
 **Draft and deploy.** When you create a service, database, or bucket, Geass saves a draft. When you edit a running
 resource, Geass saves a pending change. Geass applies nothing until a deploy call, except the settings that Geass treats
@@ -47,7 +44,7 @@ as live:
 - The host and TLS settings of a service.
 - The metrics scraping and rollout flags of a service.
 - The backup settings of a database.
-- `source.git.watchPatterns`. A push reads it immediately.
+- The watch paths of a repository service. A push reads them immediately.
 
 The schedules of a function are not live. They start with the next deploy. See
 [Projects and environments](/docs/guides/projects-and-environments/).
@@ -61,17 +58,6 @@ The schedules of a function are not live. They start with the next deploy. See
 | `viewer` (a user, or a workspace token) | Read the redacted overview. Cannot read logs, variables, or other sensitive reads, and cannot change anything |
 | Project token | The routes in [Project tokens on /api/v1](#project-tokens-on-apiv1), for services in its own environment |
 
-When [organizations](/docs/guides/organizations-and-workspaces/) are on, each caller also works in one place, and
-everything above applies to what is in that place. A caller that belongs to an organization sees and changes only the
-projects of that organization, and what belongs to them. Such a caller is a person who signed in to the organization,
-or a token that the administrator of the organization made. For such a caller:
-
-- A resource of another organization gets a `404` answer, as if it does not exist.
-- A route of the platform (for example settings, nodes, and users) gets `403`.
-
-Platform administrators and install-wide tokens act for the platform and see everything. `GET /api/v1/me` says where
-the caller works (`org`, `orgName`, `workspace`, `workspaceName`, or `platformAdmin`).
-
 Some tables have an **Access** column. In that column:
 
 - **Admin** means admins only, including admin workspace tokens.
@@ -79,7 +65,7 @@ Some tables have an **Access** column. In that column:
 - **Viewer** means any signed-in caller: viewers, observers, and admins.
 - A trailing "project token" means that a project token can also call the route.
 
-Tables without the column are admin writes. [Users and API tokens](/docs/guides/users-and-tokens/#roles) lists what
+Tables without the column are admin writes. [People and API tokens](/docs/guides/users-and-tokens/#roles) lists what
 each role can see.
 
 ## Errors
@@ -172,9 +158,8 @@ Geass turns the body into form fields before the handler sees it, so these rules
 
 ### The OpenAPI document
 
-`GET /api/v1/openapi.json` returns the API as an OpenAPI 3.0.3 document. Geass generates the document from the list
-`v1Operations` in `internal/dashboard/api_v1_spec.go`. So what the document describes and what the API serves stay
-together. A test checks that the API answers every listed operation, and that no operation is listed twice.
+`GET /api/v1/openapi.json` returns the API as an OpenAPI 3.0.3 document. Geass generates the document from the list of
+operations that the API serves. So what the document describes and what the API serves stay together.
 
 ```bash title="List the paths, and who may call one"
 curl -fsS -H "Authorization: Bearer $GEASS_TOKEN" $GEASS/api/v1/openapi.json | jq -r '.paths | keys[]'
@@ -204,7 +189,7 @@ that a write accepts.
 | Method and path | Who | Body | Returns |
 | --- | --- | --- | --- |
 | `GET /version` | Any, project token | none | `{"api": "v1", "name": "geass", "release": "v0.3.0"}`. `release` is the Geass release that runs the API, which the command line compares itself with |
-| `GET /me` | Any, project token | none | `username`, `role`, `canMutate`, `canReadSensitive`, `authentication` (`session`, `token`, or `oidc` for the identity provider's access token, see [Access tokens as a bearer credential](/docs/guides/external-sign-in/#access-tokens-as-a-bearer-credential)), and for a token `scope`, `expiresAt` and, for a project token, `project` and `environment`. `expiresAt` is also there for an access token |
+| `GET /me` | Any, project token | none | `username`, `role`, `canMutate`, `canReadSensitive`, `authentication` (`session` or `token`), and for a token `scope`, `expiresAt` and, for a project token, `project` and `environment` |
 | `GET /openapi.json` | Any | none | The OpenAPI document |
 | `GET /events` | Any | none | A server-sent event stream that says when something changed. See [Events](#events) |
 | `GET /usage` | Any | none | What each project reserves and uses. See [Usage](#usage) |
@@ -226,17 +211,6 @@ that a write accepts.
 | `GET /tokens` | Admin session | `?project=` | `{"items": [token, ...]}`, newest first |
 | `POST /tokens` | Admin session | `name`*, `scope`* (`workspace`, `project` or `service`, a deploy hook), `role` (`admin`, `observer`, or `viewer`, workspace only, default `viewer`), `project` and `environment` (project and service), `app` (service only: the service the hook deploys), `expiresInDays` (0 to 3650, and 0 or none means never) | `{"ok": true, "token": "gsw_...", "item": {...}}`. Geass shows the token one time only. A hook's token starts with `gsh_`. You put it in a [hook URL](/docs/guides/users-and-tokens/#deploy-hooks), and a service has one (`400` otherwise) |
 | `DELETE /tokens/{id}` | Admin session | none | `{"ok": true}`. `404` `token was not found` |
-| `GET /users` | Install-wide admin | none | `{"items": [{"username", "role", "current"}, ...], "identityProvider"}`. Never a password or a hash. `current` marks the caller |
-| `POST /users` | Install-wide admin | `username`* (letters, digits, and `. _ @ + -`, up to 64 characters), `role` (`admin` or `viewer`, default `viewer`), `password` (12 to 72 characters) | `{"ok": true, "username", "role"}`. When you send no password, Geass makes one and adds `"password"` to the answer. Geass shows it one time. `409` for a name in use, in any letter case |
-| `POST /users/{name}/role` | Install-wide admin | `role`* (`admin` or `viewer`) | `{"ok": true}`. `409` `this is the last admin` for the last admin. `404` `user was not found` |
-| `POST /users/{name}/password` | Install-wide admin | `password` (12 to 72 characters) | `{"ok": true}`, with a made-up `"password"` when you send none. Geass signs the user out |
-| `DELETE /users/{name}` | Install-wide admin | none | `{"ok": true}`. Geass signs the user out. `409` for the last admin |
-| `POST /users/sign-out-all` | Install-wide admin | none | `{"ok": true}`. Geass ends every session, the session of the caller included. Tokens keep working. `400` when `GEASS_DASHBOARD_SESSION_KEY` sets the key |
-
-An install-wide admin is a signed-in admin, or an admin workspace token that no organization owns. A token of an
-organization or of a project cannot call the `/users` routes, and a viewer cannot read them. A token manages viewers
-only. It cannot make an admin, make a viewer an admin, or set the password of an admin, and Geass answers `403`
-`a token can manage viewers only`. Geass does not accept a password in the query string.
 
 #### Projects
 
@@ -250,7 +224,7 @@ only. It cannot make an admin, make a viewer an admin, or set the password of an
 | `POST /projects/{name}/deploy` | Admin | `environment`* | `{"ok": true, "deployed": 2}` |
 | `POST /projects/{name}/environments` | Admin | `environment`* | `{"ok": true}`. An environment that exists is a `400` |
 | `POST /projects/{name}/export` | Admin, not a project token | `?summary=true` for the manifest alone | The project's bundle, `application/gzip` (`Content-Disposition: attachment`), or with `summary` the manifest as JSON: what is to be entered again and what a bundle does not carry. It only reads. See [Moving a project to another cluster](/docs/guides/moving-a-project/) |
-| `POST /projects/import` | Admin, not a project token | The bundle as the raw body (`Content-Type: application/gzip`) with `?dryRun=`, `?name=`, `?region=`, `?keepProjectId=` (platform administrators). Or JSON `bundle` (base64), `dryRun`, `name`, `region`, `keepProjectId` | `200` `{"dryRun": true, "ok": ..., "plan": {...}}` for a dry run. `201` `{"project": {"id", "name"}, "created": [...], "warnings", "toReenter", "notMoved", "data", "next"}` for an import, which makes a new project and drafts and no Secret. `409` with the `plan` when a blocker stands in the way. `400` for a bundle that is not valid. `413` over 16 MiB. These two do not go through the JSON-to-form conversion, so they take a body of up to 16 MiB and not 2 MiB |
+| `POST /projects/import` | Admin, not a project token | The bundle as the raw body (`Content-Type: application/gzip`) with `?dryRun=`, `?name=`, `?region=`, `?keepProjectId=`. Or JSON `bundle` (base64), `dryRun`, `name`, `region`, `keepProjectId` | `200` `{"dryRun": true, "ok": ..., "plan": {...}}` for a dry run. `201` `{"project": {"id", "name"}, "created": [...], "warnings", "toReenter", "notMoved", "data", "next"}` for an import, which makes a new project and drafts and no secrets. `409` with the `plan` when a blocker stands in the way. `400` for a bundle that is not valid. `413` over 16 MiB. These two do not go through the JSON-to-form conversion, so they take a body of up to 16 MiB and not 2 MiB |
 | `POST /projects/{name}/compliance` | Admin | `requiredTags` (list, up to 8, and an empty list clears them) | `{"ok": true, "requiredTags": ["hipaa"]}` |
 | `GET /projects/{name}/compliance` | Any | none | `{"requiredTags", "region", "databases": [{"name", "compliant", "missing"}], "openNodes"}`: where the project falls short of its tags |
 | `GET /projects/{name}/network` | Any workspace token | none | `{"isolation", "allowFromProjects", "blockNodeAddresses"}`: who can reach the project's services now |
@@ -266,7 +240,7 @@ only. It cannot make an admin, make a viewer an admin, or set the password of an
 
 #### Services
 
-A service is a `GeassApp`. `{name}` is its resource name.
+`{name}` is the name of the service.
 
 | Method and path | Who | Body | Returns |
 | --- | --- | --- | --- |
@@ -291,6 +265,9 @@ A service is a `GeassApp`. `{name}` is its resource name.
 | `GET /apps/{name}/logs` | Observer, project token | `?tail=` (1 to 1000, default 200: the newest lines across the service's pods, each of which is read for that many first), `since`, `q`, `level`, `previous` (`true` also reads each pod's run before its last restart) | `{"lines": [{"t", "service", "pod", "container", "line", "level", "previous"}], "services", "truncated", "note"}`: the service's recent log lines, oldest first, one entry each. It is the project's logs narrowed to the service, so the `environment` and `service` query fields are ignored, and `services` holds only this service's name. `level` and `q` look through the `tail` newest lines of each pod |
 | `GET /apps/{name}/logs/stream` | Observer, project token | `?level=`, `since`, and the other log query fields | A server-sent event stream of the service's log lines, recent ones first and then new ones, across restarts |
 | `GET /apps/{name}/runtime` | Observer, project token | none | `{"pods": [{"name", "phase", "container"}]}` |
+| `GET /apps/{name}/events` | Observer, project token | none | `{"items": [{"time", "type", "reason", "message", "object", "count"}]}`, newest first, at most 100. What the cluster reported about the service: why a copy waits, cannot start, or was stopped. `type` is `Normal` or `Warning`. The cluster keeps events for about an hour |
+| `GET /apps/{name}/runs` | Observer, project token | none | `{"items": [{"name", "what", "status", "message", "startedAt", "finishedAt"}]}`, newest first, at most 50. The runs of a function's schedules. `status` is `Pending`, `Running`, `Succeeded`, or `Failed`. `message` tells why a run failed |
+| `GET /apps/{name}/runs/{run}/logs` | Observer, project token | none | `{"lines": [...], "note"}`: the output of one run, oldest first, with the same line fields as the service logs. `404` `run not found` for a run that is not in the list |
 | `GET /apps/{name}/metrics` | Any, project token | `?window=` | Series. See [Metrics and logs](#metrics-and-logs) |
 
 `GET /apps/{name}/status` returns what a program needs to wait for a deploy without reading five resources. The answer
@@ -322,6 +299,9 @@ viewers.
 | `POST /databases/{name}/deploy` | Admin | none | `{"ok": true}` |
 | `GET /databases/{name}/connection` | Admin (a workspace admin, not a project token or observer) | `?reveal=true` | `{"keys": [...], "host", "port", "database", "username"}`. With `reveal=true`, also `"password"`, `"uri"` and `"revealed": true`. The reveal is written to the operator log |
 | `GET /databases/{name}/metrics` | Any | `?window=` | Series |
+| `GET /databases/{name}/events`, `/logical-databases/{name}/events`, `/object-stores/{name}/events` | Observer | none | As `GET /apps/{name}/events`, for the database, logical database, or bucket |
+| `GET /databases/{name}/runs`, `/logical-databases/{name}/runs` | Observer | none | As `GET /apps/{name}/runs`. For a database, the backup and restore runs. For a logical database, the runs that create and remove it |
+| `GET /databases/{name}/runs/{run}/logs`, `/logical-databases/{name}/runs/{run}/logs` | Observer | none | As `GET /apps/{name}/runs/{run}/logs` |
 | `POST /databases/restore` | Admin | `archive`*, `restorePoint` | A new database restored from backups. See [Backups and restore](/docs/guides/backups-and-restore/) |
 | `POST /logical-databases` | Admin | `name`, `project`, `environment`, `server`, `database`, `connectionLimit` | `{"ok": true}`. Needs no deploy |
 | `GET /logical-databases/{name}/connection` | Admin (workspace admin) | `?reveal=true` | As for a database |
@@ -349,11 +329,11 @@ An error is a `400` with the reason.
 | --- | --- | --- | --- |
 | `GET /compute/providers` | Any (not a project token) | none | `{"items": [{"id", "label", "summary", "fields": [{"key", "label", "help", "secret", "optional", "multiline"}], "settings": [{"key", "label", "help", "required"}], "freeSettings", "regionHelp"}]}`: the clouds, the credentials each takes and the settings a pool can give it. Never a credential value |
 | `GET /compute/sizes` | Admin (not a project token) | `?connection=`* , `?region=` | `{"items": [{"id", "description", "vcpus", "memoryMiB", "diskGB", "hourlyPrice", "currency", "arch"}]}`, cheapest first. It calls the cloud with the connection's credentials, so `403` for anyone but an admin, `502` when the cloud cannot list its sizes, and `503` when the server cannot reach clouds |
-| `GET /connections` | Any (not a project token) | none | `{"items": [connection, ...]}` of every cloud connection, sorted by name. A connection has `name`, `provider`, `purposes`, `project`, `org` (the organization it belongs to, when it has no project), `region`, `available`, `account`, `message`, `warnings`, `verifiedAt`, `expiresAt`, `usedBy` (pools), `machines` and `createdAt`, and never a credential |
+| `GET /connections` | Any (not a project token) | none | `{"items": [connection, ...]}` of every cloud connection, sorted by name. A connection has `name`, `provider`, `purposes`, `project`, `region`, `available`, `account`, `message`, `warnings`, `verifiedAt`, `expiresAt`, `usedBy` (pools), `machines` and `createdAt`, and never a credential |
 | `GET /connections/{name}` | Any (not a project token) | none | One connection. `404` `no such connection` |
-| `POST /connections` | Admin | `name`* (lowercase letters, numbers and hyphens, at most 50 characters), `provider`* (an ID from `/compute/providers`), `purposes` (list: `Compute`, and for AWS `Storage` and `Database`, and `Compute` when left out), `region`, and each credential the cloud names, as a field of its own key (`token`, `accessKeyId`, ...) | `{"ok": true, "name": "hetzner"}`. The credentials go into the Secret `<name>-credentials` in `geass-system` and are never shown again. `400` when a required credential is missing or `project` is sent |
-| `PATCH /connections/{name}` | Admin | `purposes`, `region`, and the credentials to replace (send only the ones that change. For temporary AWS credentials, send `accessKeyId`, `secretAccessKey` and `sessionToken` together, and `expiresAt`). A credential that is left out or empty keeps its value | `{"ok": true}`. The credentials are used by the next machine made or deleted. `POST /connections/{name}/verify` refreshes the connection's status immediately |
-| `DELETE /connections/{name}` | Admin | `confirmName`* | `{"ok": true}`. Removes the connection and its Secret. Refused while a pool or a machine uses it |
+| `POST /connections` | Admin | `name`* (lowercase letters, numbers and hyphens, at most 50 characters), `provider`* (an ID from `/compute/providers`), `purposes` (list: `Compute`, and for AWS `Storage` and `Database`, and `Compute` when left out), `region`, and each credential the cloud names, as a field of its own key (`token`, `accessKeyId`, ...) | `{"ok": true, "name": "hetzner"}`. Geass stores the credentials and never shows them again. `400` when a required credential is missing or `project` is sent |
+| `PATCH /connections/{name}` | Admin | `purposes`, `region`, and the credentials to replace (send only the ones that change. For temporary AWS credentials, send `accessKeyId`, `secretAccessKey` and `sessionToken` together, and `expiresAt`. For a PlanetScale connection, send `token`). A credential that is left out or empty keeps its value | `{"ok": true}`. The credentials are used by the next machine made or deleted. Geass checks replaced credentials again immediately. `POST /connections/{name}/verify` also refreshes the connection's status immediately |
+| `DELETE /connections/{name}` | Admin | `confirmName`* | `{"ok": true}`. Removes the connection and its credentials. Refused while a pool or a machine uses it |
 | `POST /connections/{name}/verify` | Admin | none | `{"ok": true}`. Asks the cloud again whether it accepts the credentials. Read `GET /connections/{name}` for the answer |
 | `GET /pools` | Any (not a project token) | none | `{"items": [pool, ...]}` without nodes |
 | `GET /pools/{name}` | Any (not a project token) | none | One pool, with its nodes under `members` |
@@ -422,7 +402,7 @@ A caller who cannot change things gets the same redactions as in the dashboard, 
 ### Add-ons
 
 `GET /api/v1/settings/addons` says which add-ons of the cluster are on, and how each is doing. It reads the state that the
-operator writes to `status.addons` of the cluster. An add-on that is on and that the operator has not reported yet is
+operator reports for each add-on. An add-on that is on and that the operator has not reported yet is
 `Installing` with the message "Waiting for the operator to report." Only an admin can call it, because the add-ons name what
 the cluster runs.
 
@@ -453,6 +433,12 @@ Then read `GET /api/v1/settings/addons` until its `state` is `Ready` or `Failed`
 - `repository`, `branch`, `connectionRef`, `dockerfile`, `context`, `waitForCI`, and `watchPatterns`, for a service
   built from a repository.
 - `host`, `tls`, `dnsVerification`, `metrics`, `command`, `args`, `workingDir`, and `buildCache`.
+- `routes`, the routes beside the main host. Send one `host` or `host/path` on each line. An empty string removes all
+  of the routes.
+- `commit`, for a service built from a repository. Geass builds only this commit and ignores later pushes. An empty
+  string follows the branch again.
+- `registryUsername` and `registryPassword`, a login to the registry of a service that runs an image. Send the two
+  fields together. Geass never returns the password. `removeRegistryLogin` (`true`) removes the login.
 - `autoscaling`, `minReplicas`, `maxReplicas`, and `targetCPU`.
 - `readinessPath`, `readinessPort`, `readinessPeriod`, `readinessTimeout`, `readinessFailureThreshold`, and the same
   fields with a `liveness` prefix.
@@ -461,6 +447,10 @@ Then read `GET /api/v1/settings/addons` until its `state` is `Ready` or `Failed`
 
 A field that you leave out keeps its value. A switch is on when you send `true` or `"on"`. `cpu` must be one of `100m`,
 `250m`, `500m`, `1`, or `2`. `memory` must be one of `128Mi`, `256Mi`, `512Mi`, `1Gi`, `2Gi`, or `4Gi`.
+
+Geass splits `command` and `args` as a shell splits words. To keep a space inside an argument, quote that argument.
+`host` and `routes` take effect immediately. `command`, `args`, `commit`, and the registry login apply at the next
+deploy, or now with `"deploy": true`.
 
 To set requests and limits that are not on those lists, send `cpuLimit` or `memoryLimit`, with `cpuRequest` and
 `memoryRequest` as you need them. For example, send `150m` and `900Mi`. Do not send `cpu`, `memory`, `cpuMax`, or
@@ -525,12 +515,8 @@ RDS) needs `"placement": "External"` and `provider`. It also needs one of these:
   later with `PATCH /api/v1/databases/{name}`.
 
 `"provider": "AWS"` always connects, so the API sets `mode` to `Connect` and refuses `Create`. It needs no
-`connectionRef`. The API stores `password` in a Secret, not in the database spec. See
+`connectionRef`. Geass stores `password` as a secret, apart from the other settings of the database. See
 [Connect PlanetScale](/docs/guides/connectors/planetscale/).
-
-`POST /api/v1/databases` answers `400` for a PostgreSQL or MariaDB database of a project of an organization while the
-platform runs the code of organizations in a
-[sandboxed runtime](/docs/operations/sandboxed-runtime/#engines-that-cannot-run-in-it).
 
 ### Events
 
@@ -559,8 +545,7 @@ answers, each project also has `cpuUsingMillis`, `memoryUsingBytes`, and `storag
 
 ### Metrics and logs
 
-The metrics routes need Prometheus. Log history needs the logging add-on. Or both need the metrics and log stores
-outside the cluster that `spec.observability.external` names. See [Observability](/docs/guides/observability/).
+The metrics routes need Prometheus. Log history needs the logging add-on. See [Observability](/docs/guides/observability/).
 
 `window` is `15m` (default), `1h`, `6h`, or `24h`. A response is `{"window","step","available","series":{...}}`. Each
 series is a list of `{"t": unixSeconds, "v": number}` points. The series are:
@@ -599,7 +584,7 @@ History also has `available` and `retentionDays`. History returns `{"available":
 
 A program that has no browser, for example the command line, signs in with a device code. The program asks Geass for a
 code and shows the code to a person. Then the program polls until an admin approves the code in the dashboard. The
-password never reaches the program, and neither endpoint that the program calls needs credentials.
+program never gets the credentials of the person, and neither endpoint that the program calls needs credentials.
 
 1. Start the sign-in:
 
@@ -630,7 +615,7 @@ password never reaches the program, and neither endpoint that the program calls 
 2. Show the person `verificationUri` and `userCode`. The person does these steps:
 
    1. Open the page. The page is **Sign in the command line**. See
-      [Users and API tokens](/docs/guides/users-and-tokens/#sign-in-the-command-line).
+      [People and API tokens](/docs/guides/users-and-tokens/#sign-in-the-command-line).
    2. If not signed in as an admin, sign in as an admin.
    3. Check that the code on the page is the one that your program shows.
    4. Select the access and the lifetime.
@@ -769,19 +754,11 @@ A hook needs no cookie, no `Origin`, and no `Authorization` header. The secret i
 good for that service only. Geass refuses a hook token as a Bearer token. See
 [Deploy hooks](/docs/guides/users-and-tokens/#deploy-hooks).
 
-## What happens under the hood
-
-The API is a thin layer over Kubernetes. A `POST` reads the resource, changes its `spec` and annotations, and writes it
-back. The controllers do the rest. You can see the same objects with
-`kubectl -n geass-system get geassapps,geassdatabases,geassobjectstores`. A deploy sets `spec.deploy.enabled` to true,
-clears `geass.dev/pending-changes`, and records the deployed spec in `geass.dev/last-deployed`. See
-[Resources overview](/docs/reference/resources/overview/).
+## Writes and the dashboard
 
 Each write of `/api/v1` runs the same handler as the dashboard. Geass turns the JSON body into the form that the
 handler reads, and puts any error in the `{"error","code"}` shape. So the access rules, the validation messages, and
 the shape of a success answer are the same as in the dashboard.
-
-The operator log records the method, path, status, and duration of each request, but not who sent it.
 
 ## Troubleshooting
 
@@ -797,8 +774,8 @@ refuses any write with this message. Use an `admin` token or a project token.
 **`403` `this token cannot access that endpoint`.** A project token called something outside its list. See
 [Project tokens on /api/v1](#project-tokens-on-apiv1).
 
-**`404` `not_found` for a path that looks right.** The resource name is wrong, or the path has a typo. Use the ID from
-`metadata.name`, not the display name.
+**`404` `not_found` for a path that looks right.** The resource name is wrong, or the path has a typo. Use the name or ID
+of the resource, not its display name.
 
 **`400` `there is no PUT /api/v1/...`.** The verb has no mapping. Use `PATCH` on `/apps/{name}`, `/databases/{name}`,
 `/object-stores/{name}`, and `/projects/{name}`. Use `POST` for actions.
@@ -814,10 +791,9 @@ requests. See [Usage and capacity](/docs/guides/usage-and-capacity/).
 
 ## Related
 
-- [Users and API tokens](/docs/guides/users-and-tokens/)
+- [People and API tokens](/docs/guides/users-and-tokens/)
 - [Command line](/docs/guides/command-line/) and [CLI reference](/docs/reference/cli/)
 - [MCP server](/docs/guides/mcp-server/) and [MCP tools](/docs/reference/mcp-tools/)
-- [Resources overview](/docs/reference/resources/overview/)
 - [Projects and environments](/docs/guides/projects-and-environments/)
 - [Observability](/docs/guides/observability/)
 - [Security](/docs/operations/security/)

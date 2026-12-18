@@ -230,7 +230,7 @@ type tokenRoute struct {
 }
 
 var (
-	projectTokenAppReads  = map[string]bool{"logs": true, "runtime": true, "variables": true, "metrics": true}
+	projectTokenAppReads  = map[string]bool{"logs": true, "runtime": true, "variables": true, "metrics": true, activityEvents: true, activityRuns: true}
 	projectTokenAppWrites = map[string]bool{
 		"deploy": true, "rollback": true, "scale": true, "retry-provision": true, "update": true,
 		"build": true, "build/cancel": true,
@@ -263,7 +263,8 @@ func projectTokenRoute(method, path string) (tokenRoute, bool) {
 	switch method {
 	case http.MethodGet:
 		deploymentLogs := len(parts) == 4 && parts[1] == "deployments" && parts[3] == "logs"
-		if projectTokenAppReads[action] || deploymentLogs {
+		runLogs := len(parts) == 4 && parts[1] == activityRuns && parts[3] == activityRunLogs
+		if projectTokenAppReads[action] || deploymentLogs || runLogs {
 			return tokenRoute{app: name}, true
 		}
 	case http.MethodPost:

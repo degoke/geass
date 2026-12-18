@@ -27,6 +27,9 @@ import (
 // matches a prefix or a suffix would take, so they are looked up first, and the dispatch of the rest stays simple.
 var fixedReadRoutes = map[string]func(s *Server, w http.ResponseWriter, r *http.Request){
 	"/api/session":                   (*Server).handleDashboardSession,
+	"/api/secrets/key":               (*Server).handleSecretsKey,
+	"/api/secrets/recovery":          (*Server).handleSecretsRecovery,
+	"/api/secrets/key-requests":      (*Server).handleSecretsKeyRequests,
 	"/api/bootstrap":                 (*Server).handleBootstrap,
 	"/api/token":                     (*Server).handleAPIToken,
 	"/api/token/services":            (*Server).handleAPITokenServices,
@@ -62,9 +65,15 @@ func (s *Server) handleAPIRead(w http.ResponseWriter, r *http.Request) {
 		handle(s, w, r)
 		return
 	}
-	switch {
-	case strings.HasPrefix(r.URL.Path, v1Prefix):
+	if strings.HasPrefix(r.URL.Path, v1Prefix) {
 		s.v1Router().ServeHTTP(w, r)
+		return
+	}
+	if kind, name, action, run, ok := activityRoute(r.URL.Path); ok {
+		s.handleAPIResourceActivity(w, r, kind, name, action, run)
+		return
+	}
+	switch {
 	case strings.HasPrefix(r.URL.Path, "/api/servers/") && strings.HasSuffix(r.URL.Path, "/impact"):
 		s.handleAPIServerImpact(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/projects/") && strings.HasSuffix(r.URL.Path, "/github/repos"):

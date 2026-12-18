@@ -10,6 +10,8 @@ import (
 	"time"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
+	"github.com/degoke/geass/pkg/platform"
+	"github.com/degoke/geass/pkg/sealed"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -291,6 +293,10 @@ func (s *Server) handleAppSecretSet(w http.ResponseWriter, r *http.Request, name
 		s.appSecretsFormError(w, r, name, "value is required")
 		return
 	}
+	if s.Hosted && !sealed.IsSealed(value) {
+		s.appSecretsFormError(w, r, name, errSealInBrowser)
+		return
+	}
 	app, err := s.getApp(r, name)
 	if err != nil {
 		http.NotFound(w, r)
@@ -330,6 +336,12 @@ func (s *Server) handleAppSecretSet(w http.ResponseWriter, r *http.Request, name
 	app, err = s.mutateApp(r.Context(), name, func(app *geassv1alpha1.GeassApp) error {
 		app.Spec.SecretRef = &corev1.LocalObjectReference{Name: secretName}
 		app.Spec.SecretData = nil
+		if sealed.IsSealed(value) {
+			if app.Annotations == nil {
+				app.Annotations = map[string]string{}
+			}
+			app.Annotations[platform.SealedSecretsAnnotation] = "true"
+		}
 		markAppPendingChange(app, pendingChangeVariables)
 		return nil
 	})

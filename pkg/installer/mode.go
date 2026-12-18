@@ -52,6 +52,8 @@ type Options struct {
 	JoinServer, JoinToken string
 	// EtcdSnapshots is what was asked about copies of the cluster's state in S3.
 	EtcdSnapshots EtcdSnapshotsOptions
+	// Management makes a new cluster a management server.
+	Management ManagementOptions
 	// Version and Help ask the installer to print something and stop.
 	Version, Help bool
 }
@@ -82,6 +84,11 @@ updates the Geass that is already here, keeping everything it holds. It never re
                          and the answer is no unless it is yes. Where the copies go: GEASS_ETCD_SNAPSHOTS_BUCKET (and _REGION,
                          _ENDPOINT, _FOLDER, _INSECURE), with an access key that can use only that bucket in _ACCESS_KEY and
                          _SECRET_KEY; or set them later in the dashboard
+  --management           a new cluster: make this machine a Geass management server, which also runs each customer's
+                         K3s server and Geass operator
+  --dashboards-domain <d>  with --management: the domain of the customers' dashboard host names, such as
+                         app.example.com. A wildcard certificate comes from Let's Encrypt over Cloudflare DNS: give a
+                         Cloudflare API token that can edit the domain's DNS in the file GEASS_CLOUDFLARE_TOKEN_FILE
   --yes                  do not ask for confirmation of --reinstall
   --version              print the release this installer is
   --help                 print this
@@ -123,6 +130,8 @@ func ParseOptions(args []string, getenv func(string) string) (Options, error) {
 	fs.StringVar(&opts.JoinServer, "join-server", "", "")
 	fs.StringVar(&opts.JoinToken, "join-token", "", "")
 	fs.BoolVar(&etcdSnapshots, "etcd-snapshots", false, "")
+	fs.BoolVar(&opts.Management.Enable, "management", false, "")
+	fs.StringVar(&opts.Management.DashboardsDomain, "dashboards-domain", "", "")
 	fs.BoolVar(&opts.Version, "version", false, "")
 	fs.BoolVar(&opts.Help, "help", false, "")
 	fs.BoolVar(&opts.Help, "h", false, "")
@@ -217,6 +226,14 @@ func ParseOptions(args []string, getenv func(string) string) (Options, error) {
 		opts.Mode = ModeReinstall
 	case upgrade:
 		opts.Mode = ModeUpgrade
+	}
+	opts.Management.Enable = opts.Management.Enable || truthy(getenv("GEASS_MANAGEMENT"))
+	if opts.Management.DashboardsDomain == "" {
+		opts.Management.DashboardsDomain = strings.TrimSpace(getenv("GEASS_DASHBOARDS_DOMAIN"))
+	}
+	opts.Management.CloudflareTokenFile = strings.TrimSpace(getenv("GEASS_CLOUDFLARE_TOKEN_FILE"))
+	if err := opts.Management.validate(opts.Mode); err != nil {
+		return Options{}, err
 	}
 	if opts.K3sVersion != "" && !release.ValidK3s(opts.K3sVersion) {
 		return Options{}, fmt.Errorf("%q is not a K3s release: use the full name, such as v1.36.5+k3s1 (a channel such as stable is not accepted)", opts.K3sVersion)

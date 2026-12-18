@@ -166,7 +166,7 @@ func TestServiceVariablesAndSecretsAreEnvironmentVariables(t *testing.T) {
 	envFrom := deploy.Spec.Template.Spec.Containers[0].EnvFrom
 	require.Contains(t, envFrom, corev1.EnvFromSource{ConfigMapRef: &corev1.ConfigMapEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: "hello-config"}}},
 		"saved variables must reach the container as environment variables, not just as files")
-	require.Contains(t, envFrom, corev1.EnvFromSource{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: "hello-secret"}}})
+	require.Contains(t, envFrom, corev1.EnvFromSource{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: "hello-secret"}, Optional: new(true)}})
 }
 
 func TestEachDeployRestartsThePods(t *testing.T) {

@@ -51,6 +51,7 @@ const (
 	reasonWaking                    = "Waking"
 	reasonScaleToZeroActive         = "Active"
 	reasonScaleToZeroNeedsAddon     = "AddonNotInstalled"
+	reasonScaleToZeroInstalling     = "AddonInstalling"
 	reasonScaleToZeroNeedsHost      = "NoPublicHost"
 	reasonScaleToZeroUsesAutoscaler = "AutoscalingSet"
 
@@ -160,7 +161,15 @@ func (r *GeassAppReconciler) planScaleToZero(ctx context.Context, app *geassv1al
 		return plan, err
 	}
 	if !installed {
-		plan.reason, plan.message = reasonScaleToZeroNeedsAddon, "Scale to zero needs the serverless add-on: set spec.addons.serverless.enabled on the GeassCluster"
+		hosted, err := hostedControlPlane(ctx, r.Client)
+		if err != nil {
+			return plan, err
+		}
+		if hosted {
+			plan.reason, plan.message = reasonScaleToZeroInstalling, "Installing scale to zero"
+			return plan, nil
+		}
+		plan.reason, plan.message = reasonScaleToZeroNeedsAddon, "Scale to zero needs the serverless add-on: turn it on under Settings > Add-ons"
 		return plan, nil
 	}
 	plan.active, plan.reason, plan.message = true, reasonScaleToZeroActive, "Sleeps after idle, wakes on the next request"

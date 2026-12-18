@@ -14,7 +14,10 @@ This document records the decisions for hosted Geass, made on 2026-12-16 and 202
 
 | Area | Decision |
 |---|---|
-| Distribution | No installer and no self-hosted Geass. Users sign up and use Geass from the cloud. |
+| Distribution | No self-hosted Geass, and the code is not open source. Users sign up and use Geass from the cloud. |
+| Management server | A VPS that Geass installs with its own installer. It runs K3s, the control plane host, Traefik, cert-manager, and a Geass operator for its own cluster. |
+| Geass's own apps | rungeass (Better Auth and sign-up) is a Geass app on the management server, and its PostgreSQL is a Geass database with backups. |
+| Sign-in to the management dashboard | Password admins only, so that an outage of Better Auth does not lock Geass out. |
 | Sign-in | Better Auth. |
 | Server connections | SSH first, then AWS accounts. |
 | Kubernetes control plane | One K3s server for each customer, run as a pod on Geass machines with `--disable-agent`. The GeassControlPlane operator creates and upgrades these pods. k0smotron was tested and not chosen. |
@@ -340,11 +343,154 @@ The test did not check these items:
 - Removing `spec.dashboard`. The Ingress and Service are removed, but the customer's sign-in settings stay.
 - The customer can still open **Settings** > **Sign-in** in the dashboard. A change there lasts until the next pass of the host operator.
 
+## Management server install (2026-12-18)
+
+`geass install --management` makes a management server. It does what a normal install does, and also these steps:
+
+1. Before K3s starts, it raises the inotify limits in `/etc/sysctl.d/90-geass-control-planes.conf`.
+2. After the operator starts, it applies the GeassControlPlane CRD and `config/control-plane-host`, with the installer's own operator image. The build puts them in the installer as `pkg/installer/assets/control-plane-host.yaml`.
+3. With `--dashboards-domain` and `GEASS_CLOUDFLARE_TOKEN_FILE`, it stores the domain and the Cloudflare token in the Secret `geass-control-planes/dashboards`. The token comes from a file, so it is not in the process list or the install log.
+
+`geass upgrade` also applies the host's manifests when the server has a host. The host then gives the new image to each customer's operator, after the customer's CRDs.
+
+When the Secret names a domain, the host keeps a wildcard certificate for it. It applies a cert-manager Issuer with Cloudflare DNS-01, a Certificate for `*.<domain>`, and a Traefik IngressRoute. The IngressRoute only loads the certificate into Traefik, which picks it by host name for each customer's dashboard. Point `*.<domain>` at the management server.
+
+### EC2 test
+
+The test used one m7i.large server, the installers `v0.90.0` and `v0.90.1`, and no dashboards domain.
+
+| Check | Result |
+|---|---|
+| `geass install --management` | Done in 99 s, with the setup link for the management dashboard |
+| inotify limits | 8192 and 1048576, also in the drop-in file |
+| Control plane host | Available, on the installer's image `geass-operator:v0.90.0` |
+| A customer with no port | Ready after 40 s, on port 30741, with its operator on the installer's image |
+| `geass upgrade` to `v0.90.1` | Done in 24 s. The host, then the customer's operator, moved to `v0.90.1`. The customer stayed Ready |
+| Errors in the host's log | 0 |
+| Memory of the server, one idle customer | 1.9 GiB used of 7.6 GiB |
+
+The test did not check the wildcard certificate, because it needs a Cloudflare token for a real zone. Unit tests cover the objects that the host applies.
+
+## Hosted steps 2–10 (2026-12-18)
+
+### Rungeass on the management server
+
+`deploy/geass/rungeass.yaml` in rungeass makes a project, a PostgreSQL 17 database with backups for 30 days, the API app, and the web app. `deploy/geass/deploy.sh` stores the environment and a kubeconfig for the ServiceAccount `rungeass`. That ServiceAccount can only manage GeassControlPlanes and Secrets in the namespace `geass-customers`.
+
+Customers' control planes are in `geass-customers`, which allows privileged pods. The K3s server pod needs them. The host's own namespace, `geass-control-planes`, keeps the `restricted` level.
+
+### Control plane on the first server
+
+With `CELL_DRIVER=geass`, rungeass makes the GeassControlPlane when the customer asks for the first join token. Until the control plane is ready, the join script waits and tries again every 15 seconds, up to 40 times. The control plane gets the API host `<name>-api.<CONTROL_PLANE_DOMAIN>` and the dashboard `<name>.<CONTROL_PLANE_DOMAIN>`.
+
+### One port with TLS SNI
+
+With `spec.apiHost`, the K3s server has no NodePort. Traefik on the management server routes two names on port 443:
+
+| Name | Route |
+|---|---|
+| `<apiHost>` | TLS passthrough to the K3s server |
+| `<first label>-relay.<rest of apiHost>` | TLS ends at Traefik, then TCP to the K3s server |
+
+The K3s server advertises `198.18.0.1:6443`. An init container puts that address on the pod's loopback interface. Agents join with `--disable-apiserver-lb`. A DaemonSet `geass-apiserver-relay` on each customer server holds `198.18.0.1` on a dummy interface. It sends pod traffic for the `kubernetes` Service to the relay name with TLS. A link-local address does not work: kube-proxy refuses it, and the `kubernetes` Service gets no endpoints.
+
+### Metrics in one VictoriaMetrics
+
+`config/control-plane-host` runs `geass-metrics`, a single VictoriaMetrics with 30 days of retention. Each customer's operator reads kubelet, cAdvisor, and Traefik metrics through the customer's API server every 30 seconds, and adds its own metrics. It sends them with the label `geass_tenant=<namespace>/<name>`. The customer's dashboard reads only series with its own label. When the control plane is deleted, its series are deleted.
+
+This differs from the first plan. No metrics agent runs on customer servers, so the customer pays no memory for metrics. The operator already reaches the kubelets through the API server.
+
+### Datastore backups
+
+Each SQLite datastore streams to the bucket of the management server's etcd snapshots with Litestream 0.5.21, under `<folder>-control-planes/<namespace>/<name>-<UID>`. An init container restores an empty volume from the bucket before K3s starts. The UID in the path keeps a new control plane with an old name from starting with old state. When the control plane is deleted, its copies are deleted.
+
+### Shared PostgreSQL
+
+With `spec.datastore`, the K3s server uses a database in a shared PostgreSQL. On delete, the host stops the K3s server and then runs `DROP DATABASE … WITH (FORCE)`. It drops the database only when the database has no tables other than those of kine.
+
+### Secrets
+
+The operator runs the DaemonSet `geass-secrets` on customer servers with `--secrets-node`. The first server makes a P-256 key in `/var/lib/geass/secrets`, and publishes the public key in the ConfigMap `geass-system/geass-secrets-key`. A new server asks for the key with a ConfigMap. A server that has the key answers only when the new server is a Node of the cluster. The answer is sealed to the new server's public key.
+
+A sealed value is `gsenc1:` and base64 of the ephemeral public key, the nonce, and the AES-256-GCM text. The key is HKDF-SHA256 of the ECDH secret. `pkg/sealed` and `dashboard-ui/src/lib/sealed.js` make the same format.
+
+The dashboard and the command line seal each secret before they send it. A hosted dashboard refuses a secret that is not sealed. The operator gives sealed values to the Secrets Store CSI Driver in a SecretProviderClass. The secrets agent is the driver's provider, and opens each value on the server. The app gets the values as files in `/secrets`. The driver is installed when the first app has a sealed secret.
+
+**Settings** > **Secrets key** downloads the recovery key one time. The servers seal it to a key that the browser makes for that download. To give the key to a new server when no server has it, upload the recovery key there. The server checks that the key matches the published public key.
+
+Limits:
+
+- Sealed secrets are files only. An app that reads secrets from environment variables must read the files.
+- Customer servers pull the secrets agent from `ghcr.io/degoke/geass-secrets`, a public image of the agent alone. The host takes its tag from the operator image. `--secrets-agent-image` sets another image, such as a mirror.
+
+### Add-ons on first use
+
+A hosted customer cluster keeps the Traefik Hub CRDs with open schemas. The Traefik chart does not install when one is missing. cert-manager is installed when the first ingress asks for a certificate. KEDA is installed when the first app asks to scale to zero.
+
+### EC2 test
+
+The test used one t3.large management server, one t3.small customer server, an S3 bucket, and the installers `v0.91.0`, `v0.91.1`, and `v0.91.2`. All AWS resources were deleted after the test.
+
+| Check | Result |
+|---|---|
+| `geass install --management` | Done in 130 s. VictoriaMetrics and the host were ready |
+| Control plane with `apiHost` | Ready after 51 s, with a ClusterIP Service and two IngressRouteTCPs. The name on port 443 reached the API server |
+| Server joined over SSH through port 443 | Ready after 20 s. The `kubernetes` endpoint was `198.18.0.1:6443`, and the relay was ready |
+| Customer cluster CRDs | 17 Geass CRDs, 0 Traefik Hub CRDs (after the fix below) |
+| Secrets key | Made on the customer server. The same fingerprint after the update to a new release |
+| Sealed secret | The pod read the value from `/secrets/API_KEY`. The value was in no Secret, and not in the datastore on the management server |
+| Secrets Store CSI Driver | Installed 1 s after the first app with a sealed secret |
+| cert-manager | Installed when the ingress first asked for a certificate |
+| Metrics | 1,607 series with the customer's label after 70 s, with Traefik requests and the operator's metrics. 0 errors |
+| Datastore restore | A new, empty volume was filled from the bucket. The server, the app, and the GeassNode came back |
+| Shared PostgreSQL | The database existed while the control plane ran, and was dropped on delete |
+| Control plane delete | 255 backup objects and 1,755 metric series removed |
+| `geass upgrade` | 35 s. The customer's operator and the secrets agent moved to the new image |
+| rungeass as a Geass app | Database ready after 92 s. The web app answered. Backups reached the `Protected` state |
+| Control plane on the first join token | None before the token. Ready 40 s after it. The waiting script was served until then |
+| Join with rungeass's script | The server was Ready 18 s after the script ran. rungeass logged `cluster.ready`, then `server.joined` |
+| Memory on the management server | 436 MiB for a control plane with one server, about 305 MiB without one, 25 MiB for its operator |
+| Memory on the customer server | The secrets agent used 53 MB |
+
+The test found these problems. All are fixed, except where the table below says otherwise.
+
+| Problem | Fix |
+|---|---|
+| The Traefik Hub CRDs were not deleted: the operator's scheme has no CRD type | Delete them as unstructured objects |
+| Later EC2 test: Traefik did not install on a new customer cluster, because its chart requires every Hub CRD | Keep the Hub CRDs, and give each one an open schema |
+| An app with a sealed secret failed for good while the CSI driver was installed | Waiting for the driver is no longer a failure. The app deploys, and its pods wait for the mount |
+| rungeass's control planes were refused: `geass-control-planes` enforces the `restricted` level | Customers' control planes are in `geass-customers` |
+| The rungeass API image had no `jose`, a runtime import listed as a development dependency | Moved to the dependencies |
+| The rungeass API needs `INTERNAL_PORT` in production, more than 128 MiB, and `spec.deploy.enabled` | Set in `deploy/geass/rungeass.yaml` |
+| The first database backup ran 2 s after its new IAM key was made, before AWS accepted the key | Fixed after the test: Geass lists the bucket with a new key, and sets up backups after AWS knows the key |
+| The secrets agent runs the whole operator binary (53 MB) | Fixed after the test: the agent has its own binary and image, `geass-secrets` |
+
+The test did not check the wildcard certificate, a customer's dashboard sign-in through rungeass, the key handoff to a second server, or the recovery key download in a browser. Unit tests cover the key handoff and the recovery routes.
+
+### Second EC2 test
+
+The second test used one t3.large management server, two t3.small customer servers, and the installers `v0.92.0` to `v0.92.2`. It checked what the first test did not. All AWS resources were deleted after the test.
+
+| Check | Result |
+|---|---|
+| rungeass certificate | Let's Encrypt issued it through a ClusterIssuer with no contact address |
+| First server with the waiting script | The script waited, fetched itself again, and the server joined after 28 s |
+| Dashboard sign-in through rungeass | Dashboard, rungeass authorize, dashboard callback, dashboard page. The session was an admin of the customer's organization |
+| Command line sign-in | `geass login` showed a code. The dashboard session approved it, and the command line got an admin token |
+| Secret from the command line | `geass env set --secret` sealed the value. The pod read it from `/secrets/API_KEY`. The value was not in the environment or in any Secret |
+| Secrets agent image | `geass-secrets` is 44 MB, and the agent used 35 MB of memory, down from 53 MB |
+| Second server | It joined after 10 s and got the key from the first server. A pod on it opened the secret |
+| Recovery key in the browser | The page made `geass-recovery-<fingerprint>.txt`. It held the servers' key. The page then said that the key was downloaded |
+| Restore | Both servers lost their key. The page listed both. The recovery file restored one server, and that server gave the key to the other. Both have the original key |
+
+The test found these problems:
+
+| Problem | Fix |
+|---|---|
+| The dashboard accepted a second recovery request, and the page waited for an answer that never came | The dashboard refuses the request with HTTP 409 |
+| Only the server that gave the recovery key recorded that on its disk. The other servers trusted the control plane's record, which Geass can change | Each server writes the record to its disk when it sees it |
+| A hosted customer's dashboard asked for a dashboard domain and showed **Domain** and **Organizations**, which rungeass manages | They are hidden on a hosted dashboard |
+
 ## Next steps
 
-- Make the sign-up service create a GeassControlPlane, an OIDC client, and the client secret for each new organization.
-- Hide the sign-in settings and the user list in a hosted customer's dashboard.
-- Remove a customer's database from the shared PostgreSQL when its control plane is deleted.
-- Route all control planes through one port with TLS SNI, instead of a NodePort for each customer.
-- Remove the Traefik Hub CRDs from the K3s Traefik install.
-- Replace metrics-server with the central metrics agent.
+1. Check the wildcard certificate with a Cloudflare token for a real zone. The second test used a certificate for one dashboard host.

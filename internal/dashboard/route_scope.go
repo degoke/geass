@@ -1,6 +1,9 @@
 package dashboard
 
-import "strings"
+import (
+	"net/http"
+	"strings"
+)
 
 // routeScope is who a route is for.
 type routeScope int
@@ -47,6 +50,12 @@ func routeScopeOf(method, path string) routeScope {
 	case "token", "tokens", kindProjects, kindApps, "databases", "logical-databases", "cloud-connections", "planetscale", "alerts", "registry":
 		// An organization's own alert channels. The platform's are under settings.
 		return scopeTenant
+	case "secrets":
+		// Anyone who may set a secret seals it with the servers' public key. Recovery and restore are the platform's.
+		if method == http.MethodGet && len(parts) == 2 && parts[1] == "key" {
+			return scopeTenant
+		}
+		return scopePlatform
 	case "templates":
 		// The catalog is read by everyone and deployed into one's own project. Saving a template, or deleting one, changes
 		// what every organization is offered.

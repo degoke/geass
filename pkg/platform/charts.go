@@ -41,6 +41,15 @@ const (
 	// KEDA and its HTTP add-on make scale to zero. They install into one namespace, and the add-on's chart
 	// names its proxy Service after the chart (not the release), which is what ServerlessInterceptorHost
 	// relies on. 0.16 is the add-on line current when this was written; its HTTPScaledObject is v1alpha1.
+	// The Secrets Store CSI Driver gives a hosted customer's pods their sealed secrets as files, opened on the server.
+	SecretsStoreChartName    = "geass-secrets-store-csi-driver"
+	SecretsStoreChartRepo    = "https://kubernetes-sigs.github.io/secrets-store-csi-driver/charts"
+	SecretsStoreChartVersion = "1.6.2"
+	SecretsStoreReleaseChart = "secrets-store-csi-driver"
+	SecretsStoreTargetNS     = "kube-system"
+	// SealedSecretsAnnotation is on a GeassApp that has sealed secrets.
+	SealedSecretsAnnotation = "geass.dev/sealed-secrets"
+
 	ServerlessKEDAChartName    = "geass-keda"
 	ServerlessKEDAChartRepo    = "https://kedacore.github.io/charts"
 	ServerlessKEDAChartVersion = "2.21.0"

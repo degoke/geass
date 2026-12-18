@@ -5,14 +5,12 @@ export function withBase(path: string): string {
 }
 
 export const docsUrl = withBase("docs/");
-export const installDocsUrl = withBase("docs/getting-started/install/");
+export const getStartedDocsUrl = withBase("docs/getting-started/sign-in/");
 export const connectorsDocsUrl = withBase("docs/guides/connectors/");
 export const addServersDocsUrl = withBase("docs/getting-started/add-servers/");
 export const nodePoolsDocsUrl = withBase("docs/guides/node-pools/");
 
 export const siteName = "Geass";
-export const githubUrl = "https://github.com/degoke/geass";
-export const licenseUrl = "https://www.apache.org/licenses/LICENSE-2.0";
 
 /** The link-preview card (src/assets/og.png). It is the same image on every page. */
 export const socialCard = {
@@ -23,7 +21,7 @@ export const socialCard = {
 
 /** What Geass is, in one sentence. The landing page, its structured data and llms.txt all use this. */
 export const siteDescription =
-  "A self-hosted cloud for your own servers, from VPS to bare metal. Deploy apps and databases, scale across machines and connect other clouds, with no lock-in.";
+  "A cloud for your own servers, from VPS to bare metal. Deploy apps and databases, scale across machines and connect other clouds, with no lock-in.";
 
 /**
  * The link-preview image and the Twitter fields, as `<meta>` attributes. The landing layout and every docs page

@@ -1,17 +1,5 @@
 /*
-Copyright 2026 Adegoke Adewoye.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Copyright 2026 Adegoke Adewoye. All rights reserved.
 */
 
 package main
@@ -116,7 +104,7 @@ func main() {
 	var dashboardAddr string
 	var lostNodeAfter time.Duration
 	var runControllers, runDashboard, runControlPlaneHost, outsideCluster bool
-	var operatorImage string
+	var operatorImage, secretsAgentImage, metricsStore, metricsTenant string
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -144,9 +132,17 @@ func main() {
 		"Run only the controller that hosts customers' K3s control planes, on a Geass management cluster.")
 	flag.BoolVar(&outsideCluster, "outside-cluster", false,
 		"The operator runs outside the cluster it manages, which it reaches with --kubeconfig. Needs --operator-image.")
+	flag.StringVar(&secretsAgentImage, "secrets-agent-image", "",
+		"With --control-planes, the image of the secrets agent on customers' servers. "+
+			"Default: the geass-secrets image of the operator's release.")
 	flag.StringVar(&operatorImage, "operator-image", "",
 		"The image of the Geass operator that the cluster's nodes can pull. "+
 			"With --control-planes, the image of each customer's operator.")
+	flag.StringVar(&metricsStore, "metrics-store", "",
+		"The management server's VictoriaMetrics. With --control-planes, customers' operators send their metrics to it. "+
+			"With --outside-cluster, this operator sends its cluster's metrics to it and the dashboard reads them there.")
+	flag.StringVar(&metricsTenant, "metrics-tenant", "",
+		"The label value that keeps this cluster's metrics apart in --metrics-store.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -161,6 +157,8 @@ func main() {
 	if runControlPlaneHost {
 		err := runControlPlanes(ctrl.SetupSignalHandler(), ctrl.GetConfigOrDie(), controlPlaneHostOptions{
 			probeAddr: probeAddr, leaderElect: enableLeaderElection, operatorImage: operatorImage,
+			secretsAgentImage: secretsAgentImage,
+			metricsStore:      metricsStore,
 		})
 		if err != nil {
 			setupLog.Error(err, "Failed to run control plane host")
@@ -170,7 +168,8 @@ func main() {
 	}
 
 	m := mode{controllers: runControllers, dashboard: runDashboard, dashboardAddr: dashboardAddr,
-		outsideCluster: outsideCluster, operatorImage: operatorImage}
+		outsideCluster: outsideCluster, operatorImage: operatorImage,
+		metricsStore: metricsStore, metricsTenant: metricsTenant}
 	if err := m.validate(); err != nil {
 		setupLog.Error(err, "Refusing to start")
 		os.Exit(1)
@@ -287,6 +286,12 @@ func main() {
 			operatorImage:      m.operatorImage,
 		})
 	}
+	if m.controllers && m.outsideCluster && m.metricsStore != "" {
+		if err := addMetricsShipper(mgr, restConfig, m); err != nil {
+			setupLog.Error(err, "Failed to add metrics shipper")
+			os.Exit(1)
+		}
+	}
 	if m.serveDashboard() {
 		if err := addDashboard(mgr, restConfig, dashboardAddr, shared, m); err != nil {
 			setupLog.Error(err, "Failed to add dashboard server")
@@ -336,6 +341,7 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 	if err := (&controller.GeassClusterReconciler{
 		Client:             mgr.GetClient(),
 		Scheme:             mgr.GetScheme(),
+		APIReader:          mgr.GetAPIReader(),
 		LostNodeAfter:      o.lostNodeAfter,
 		DashboardElsewhere: o.dashboardElsewhere,
 	}).SetupWithManager(mgr); err != nil {
@@ -542,6 +548,10 @@ func addDashboard(mgr ctrl.Manager, restConfig *rest.Config, addr string, shared
 		}
 	}
 	return mgr.Add(&dashboard.Server{
+		Hosted:        m.outsideCluster,
+		MetricsStore:  m.metricsStore,
+		MetricsTenant: m.metricsTenant,
+		MetricsHTTP:   controller.DirectHTTPClient(8 * time.Second),
 		// Everything the dashboard reads and writes goes through the client that limits it to the caller's tenant.
 		Client:    dashboard.ScopeClient(mgr.GetClient()),
 		Cache:     mgr.GetCache(),
@@ -603,6 +613,9 @@ type mode struct {
 	// outsideCluster is --outside-cluster: the operator runs on a Geass management cluster, not in the cluster it manages.
 	outsideCluster bool
 	operatorImage  string
+	// metricsStore and metricsTenant are where a customer's operator sends its cluster's metrics.
+	metricsStore  string
+	metricsTenant string
 }
 
 // validate refuses a process that has nothing to do.
@@ -701,7 +714,9 @@ type controlPlaneHostOptions struct {
 	probeAddr   string
 	leaderElect bool
 	// operatorImage is the image of each customer's operator. Empty means this process's own image.
-	operatorImage string
+	operatorImage     string
+	secretsAgentImage string
+	metricsStore      string
 }
 
 // runControlPlanes runs only the GeassControlPlane controller, on a management cluster. It runs no data migrations,
@@ -726,10 +741,23 @@ func runControlPlanes(ctx context.Context, restConfig *rest.Config, o controlPla
 		return err
 	}
 	if err := (&controller.GeassControlPlaneReconciler{
-		Client:        mgr.GetClient(),
-		Scheme:        mgr.GetScheme(),
-		OperatorImage: image,
+		Client:            mgr.GetClient(),
+		Scheme:            mgr.GetScheme(),
+		OperatorImage:     image,
+		SecretsAgentImage: o.secretsAgentImage,
+		MetricsStore:      o.metricsStore,
 	}).SetupWithManager(mgr); err != nil {
+		return err
+	}
+	namespace, err := os.ReadFile(serviceAccountNamespaceFile)
+	if err != nil {
+		return fmt.Errorf("read this pod's namespace: %w", err)
+	}
+	dashboards := &controller.DashboardsCertificate{
+		Client:    mgr.GetClient(),
+		Namespace: strings.TrimSpace(string(namespace)),
+	}
+	if err := mgr.Add(dashboards); err != nil {
 		return err
 	}
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
@@ -782,4 +810,20 @@ func dialServicesThroughAPIServer(restConfig *rest.Config) error {
 	dialer := &clusterdial.Dialer{Config: restConfig, Reader: reader, Direct: transport.DialContext}
 	transport.DialContext = dialer.DialContext
 	return nil
+}
+
+func addMetricsShipper(mgr ctrl.Manager, restConfig *rest.Config, m mode) error {
+	kube, err := kubernetes.NewForConfig(restConfig)
+	if err != nil {
+		return err
+	}
+	return mgr.Add(&controller.MetricsShipper{
+		Client: mgr.GetClient(),
+		Proxy: func(ctx context.Context, path string) ([]byte, error) {
+			return kube.CoreV1().RESTClient().Get().AbsPath(path).DoRaw(ctx)
+		},
+		Gatherer: ctrlmetrics.Registry,
+		Store:    m.metricsStore,
+		Tenant:   m.metricsTenant,
+	})
 }

@@ -17,8 +17,7 @@ An AWS RDS database does not need an AWS connection. Geass connects to an RDS da
 port, user, and password that you enter. Geass never creates, resizes, or deletes an RDS instance. See
 [Connect to a database you host](/docs/guides/databases/#connect-to-a-database-you-host).
 
-This page is about the AWS connection for buckets and backups. That connection belongs to one project, or to one
-organization. To let Geass create **EC2 machines**, make a separate connection under **Server clouds**, with its own
+This page is about the AWS connection for buckets and backups. That connection belongs to one project. To let Geass create **EC2 machines**, make a separate connection under **Server clouds**, with its own
 key and policy. See [Cloud connections for machines](/docs/guides/connectors/clouds/#amazon-ec2).
 
 The connection on this page never creates machines. It also takes only the key of an IAM user. It does not take the
@@ -98,12 +97,11 @@ Geass names every IAM user that it creates `geass-...`. The IAM statement in the
 1. Open **Settings** → **Connectors**.
 2. On the **AWS** card, click **Configure** or **Manage**.
 3. Enter a **Name**, for example `prod-aws`.
-4. Select the **Project**. If organizations are on, you can select an **Organization** instead. Then every project
-   of that organization can use the connection.
+4. Select the **Project**.
 5. Enter the **Access key ID**, the **Secret access key**, and the **Region**. The **Region** starts as `us-east-1`.
 6. Click **Save connection**.
 
-The connection works only for its project or organization. Add one connection for each project that needs AWS.
+The connection works only for its project. Add one connection for each project that needs AWS.
 
 ## Test an AWS connection
 
@@ -209,26 +207,6 @@ Add the connection again with the same name. Then the deletion completes.
 credentials. Click **Edit** on the connection, and enter the new key there.
 
 For the errors of every project connection, see [Cloud connectors](/docs/guides/connectors/#troubleshooting).
-
-## Under the hood
-
-- An AWS connection is a `GeassCloudConnection` in `geass-system`. Its credentials are in the Secret
-  `<name>-credentials`, with the keys `accessKeyId`, `secretAccessKey`, and `region`. See
-  [GeassCloudConnection](/docs/reference/resources/geass-cloud-connection/).
-- The key of each bucket is in the Secret `<bucket>-connection` in the environment of the bucket. The key of the backup
-  bucket is in `geass-backup-storage-<bucket>` in `geass-system`.
-- If you add a connection with the name of an earlier connection, Geass keeps the Secret that exists. A deleted
-  project or an earlier failed save can leave that Secret. To fix the key, replace the Secret:
-
-  ```bash title="Replace the connection key"
-  kubectl -n geass-system create secret generic prod-aws-credentials \
-    --from-literal=accessKeyId=AKIAEXAMPLEEXAMPLE \
-    --from-literal=secretAccessKey=replace-with-the-new-secret-access-key \
-    --from-literal=region=eu-north-1 \
-    --dry-run=client -o yaml | kubectl apply -f -
-  ```
-
-- Geass does not delete the Secret `<name>-credentials` when it deletes a project. Delete it yourself.
 
 ## Related
 

@@ -647,3 +647,22 @@ func TestNodesSayWhichPoolTheyBelongToAndWhetherTheyMayHoldData(t *testing.T) {
 	}
 	t.Fatal("the pool node was not listed")
 }
+
+func TestAPlanetScaleTokenCanBeReplaced(t *testing.T) {
+	f := newComputeFixture(t)
+	status, out := f.call(t, f.admin, http.MethodPost, "/api/v1/cloud-connections/create", map[string]any{
+		"name": "ps", "provider": "PlanetScale", "token": "first", "organization": "acme", "project": testProjectName,
+	})
+	require.Equal(t, http.StatusOK, status, "%v", out)
+
+	status, out = f.call(t, f.admin, http.MethodPatch, "/api/v1/connections/ps", map[string]any{"token": "second"})
+	require.Equal(t, http.StatusOK, status, "%v", out)
+
+	var secret corev1.Secret
+	require.NoError(t, f.srv.Client.Get(context.Background(), client.ObjectKey{Name: "ps-credentials", Namespace: platform.SystemNamespace}, &secret))
+	require.Equal(t, "second", string(secret.Data[platform.SecretKeyToken]))
+	require.Equal(t, "acme", string(secret.Data[platform.SecretKeyOrganization])+secret.StringData[platform.SecretKeyOrganization], "only the token is replaced")
+	var connection geassv1alpha1.GeassCloudConnection
+	require.NoError(t, f.srv.Client.Get(context.Background(), client.ObjectKey{Name: "ps", Namespace: platform.SystemNamespace}, &connection))
+	require.NotEmpty(t, connection.Annotations[platform.AnnotationRecheckConnection], "the new token is checked")
+}

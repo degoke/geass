@@ -103,8 +103,8 @@ The environment or the project is at its limit. The message names the resource t
 - Stop something else in the project.
 
 **A service still waits minutes after you raised the limit.**
-Geass tries again with a delay that grows after each attempt. Wait a few minutes. To retry at once, see
-[Under the hood](#under-the-hood).
+Geass tries again with a delay that grows after each attempt. Wait a few minutes. To retry at once, click
+**Redeploy** on the service, or run `geass deploy APP`.
 
 **You set a limit, and nothing happened.**
 A limit stops only new copies. Services that already run continue to run. They count against the limit from now on.
@@ -117,17 +117,6 @@ A pull request environment reserves the same as the environment that it copies. 
 
 **A database does not start after you set a storage limit.**
 Its volume does not fit in the limit. Raise the storage limit.
-
-## Under the hood
-
-Geass keeps a ResourceQuota `geass-project-quota` and a LimitRange `geass-project-defaults` in the namespace of each environment. The quota holds the lower of the environment limit and what the others leave. Geass puts both back if you change them. The limits are in `spec.projectQuota` and `spec.environmentQuota` of the project. See [GeassProject](/docs/reference/resources/geass-project/).
-
-```bash
-kubectl describe resourcequota geass-project-quota -n morning-beach-production
-kubectl describe limitrange geass-project-defaults -n morning-beach-production
-kubectl get events -n morning-beach-production --sort-by=.lastTimestamp     # a refused volume says "exceeded quota"
-kubectl -n morning-beach-production rollout restart deployment <service>  # try a refused service immediately
-```
 
 ## Related
 

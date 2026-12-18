@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"time"
@@ -212,7 +211,7 @@ func (p *PrometheusClient) QueryVector(ctx context.Context, query string) ([]vec
 	if base == "" {
 		base = defaultPrometheusURL()
 	}
-	u, err := url.Parse(base + "/api/v1/query")
+	u, err := p.endpoint(base, "/api/v1/query")
 	if err != nil {
 		return nil, err
 	}

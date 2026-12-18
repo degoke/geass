@@ -71,7 +71,12 @@ func (r *GeassClusterReconciler) reconcileClusterIssuer(ctx context.Context, clu
 	log := logf.FromContext(ctx)
 	key := client.ObjectKeyFromObject(cluster)
 
-	if !geassv1alpha1.AddonEnabled(cluster.Spec.Addons.CertManager.Enabled) {
+	waitsForUse, err := r.certManagerWaitsForUse(ctx, cluster)
+	if err != nil {
+		log.Error(err, "Failed to check whether cert-manager is needed", "cluster", key.Name)
+		return clusterIssuerRetry
+	}
+	if !geassv1alpha1.AddonEnabled(cluster.Spec.Addons.CertManager.Enabled) || waitsForUse {
 		// With cert-manager switched off it is somebody else's to run, and so are its issuers.
 		if err := r.setClusterIssuerCondition(ctx, key, nil); err != nil {
 			log.Error(err, "Failed to clear ClusterIssuer condition", "cluster", key.Name)

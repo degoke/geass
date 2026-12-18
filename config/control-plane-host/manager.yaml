@@ -28,6 +28,7 @@ spec:
         args:
         - --control-planes
         - --leader-elect
+        - --metrics-store=http://geass-metrics.geass-control-planes.svc:8428
         - --health-probe-bind-address=:8086
         ports:
         - containerPort: 8086

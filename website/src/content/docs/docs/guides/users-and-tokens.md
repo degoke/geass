@@ -1,11 +1,11 @@
 ---
-title: "Users and API tokens"
-description: "Dashboard users and roles, and API tokens and deploy hooks for scripts, CI, the CLI, and agents: create, scope, approve a device code, rotate, and revoke."
+title: "People and API tokens"
+description: "Roles of the people in your organization, and API tokens and deploy hooks for scripts, CI, the CLI, and agents: create, scope, rotate, and revoke."
 ---
 
 Geass has two ways to sign in:
 
-- People sign in to the dashboard. Each person is an **admin** or a **viewer**.
+- People sign in to the dashboard with their Geass account. Each person is an **admin** or a **viewer**.
 - Programs use API tokens. A workspace token acts as an admin, an observer, or a viewer. A project token can deploy
   and edit variables in one environment of one project.
 
@@ -13,18 +13,16 @@ The [command line](/docs/guides/command-line/) gets its token without a password
 approves the code in the dashboard. A tool that can call a URL but cannot send a header uses a deploy hook, a URL that
 deploys one service.
 
-Roles apply to the whole dashboard. There are no permissions for each project. By default, people sign in with a
-password that an admin sets. For invitations, sign-in by email, or organizations, sign people in through
-an identity provider. See [Sign in with an identity provider](/docs/guides/external-sign-in/). Tokens and deploy hooks
-work the same in both cases.
+Roles apply to the whole dashboard. There are no permissions for each project. You manage people in your Geass
+account. See [Add and remove people](/docs/getting-started/sign-in/#add-and-remove-people).
 
 ## Roles
 
 | Role | Held by | Can do |
 | --- | --- | --- |
-| `admin` | People, and workspace tokens with **Full access** | Everything in the dashboard and the API: create, change, and delete resources, deploy, open terminals, and manage settings and connections. Only a signed-in admin, not a token, manages tokens and approves command-line sign-ins. |
+| `admin` | Owners and admins of your organization, and workspace tokens with **Full access** | Everything in the dashboard and the API: create, change, and delete resources, deploy, open terminals, and manage settings and connections. Only a signed-in admin, not a token, manages tokens and approves command-line sign-ins. |
 | `observer` | Workspace tokens with **Read only, with logs** | Read everything that a viewer can read, and also logs, deploy logs, runtime details, and variable names. Change nothing. Use it for a monitoring script or an AI agent that only watches. |
-| `viewer` | People, and workspace tokens with **Read only** | Read the state of the platform. Change nothing, and read nothing sensitive. |
+| `viewer` | Members of your organization, and workspace tokens with **Read only** | Read the state of the platform. Change nothing, and read nothing sensitive. |
 
 A viewer sees service names and status, deployment history, usage, metrics, and cluster events. A viewer does not see
 these items:
@@ -44,134 +42,6 @@ facts about what an observer reads:
 If a viewer tries to change something or read something sensitive, Geass answers `403` with
 `viewer role cannot access this`. An observer gets the same answer for any change.
 
-## Manage users
-
-An admin manages users under **Settings** → **Users**. Only an admin sees this page.
-
-### Add the first admin
-
-The installer prints a setup link. Open the link, and create the first admin on the **Create your admin** page. See
-[Open the dashboard](/docs/getting-started/sign-in/#open-the-dashboard).
-
-### Get a new setup link
-
-Get a new setup link when nobody can sign in, or when the first link expired.
-
-1. Connect to a control plane server with SSH.
-2. Run this command:
-
-   ```bash
-   curl -sfL https://github.com/degoke/geass/releases/latest/download/install.sh | sudo sh -s -- dashboard-link
-   ```
-
-3. Open the link that the command prints.
-4. In **Username**, keep `admin`, or enter another name. To reset the password of a user, enter the name of that user.
-5. In **Password**, enter 12 characters or more.
-6. Click **Create admin**.
-
-Geass creates the admin and signs you in. If you entered the name of an existing user, Geass gives that user the new
-password and the admin role. Geass also signs that user out of all other sessions.
-
-The link works one time, for 24 hours. A new link replaces a link that nobody used. The command waits up to 5 minutes
-for the dashboard address. It prints the link on the dashboard domain, if it has one. Otherwise, it prints the link at
-the public IP address of the server, or an `ssh` command and a link to `http://localhost:8085`. See
-[Troubleshooting](/docs/getting-started/sign-in/#troubleshooting).
-
-### Add a user
-
-1. Open **Settings** → **Users**.
-2. Click **Add user**.
-3. Enter a username. Use letters, digits, and the characters `.`, `_`, `@`, `+`, and `-`. The name has 64 characters
-   or fewer.
-4. Select a role: **Viewer** or **Admin**.
-5. To choose the password, enter 12 to 72 characters. To let Geass make a password, leave the field empty.
-6. Click **Add user**.
-
-When Geass makes the password, the dialog shows it one time. Copy the password, and give it to the person. Geass
-cannot show it again.
-
-Geass compares usernames without case. You cannot add a name that another user has, even with different letter case.
-
-### Change a role
-
-1. Open **Settings** → **Users**.
-2. Click the **⋮** button of the user.
-3. Select **Make admin** or **Make viewer**.
-
-The new role applies to open sessions at their next request. The user does not sign in again.
-
-### Reset a password
-
-1. Open **Settings** → **Users**.
-2. Click the **⋮** button of the user, and select **Reset password**.
-3. Enter a new password, or leave the field empty to let Geass make one.
-4. Click **Reset password**.
-
-Geass signs the user out in all browsers, and the old password stops working. If you reset your own password, the
-dashboard asks you to sign in again.
-
-### Remove a user
-
-1. Open **Settings** → **Users**.
-2. Click the **⋮** button of the user, and select **Remove**.
-3. Click **Remove user**.
-
-Geass signs the user out. Geass does not revoke the tokens that the user made or approved. Revoke them under
-**Settings** → **Tokens**.
-
-Geass keeps one admin at all times. It refuses to remove the last admin or to make the last admin a viewer. To change
-the last admin, first make another user an admin.
-
-### Sign everyone out
-
-To end all sessions, click **Sign out everyone** on **Settings** → **Users**, and confirm. Everyone signs in again,
-and that includes you. API tokens keep working.
-
-### Manage users from the command line
-
-The `geass users` commands do the same as the page. Run `geass login` as an admin first. A project token or an
-organization token cannot manage users.
-
-A token manages viewers only. It cannot make an admin, make a viewer an admin, or set the password of an admin. Do
-these actions in the dashboard.
-
-```bash title="Manage users"
-geass users list
-geass users add maria --role viewer
-geass users set-role sam viewer
-geass users reset-password maria
-geass users remove maria
-geass users sign-out-all
-```
-
-Without `--password-file`, `add` and `reset-password` print the password that Geass made, one time. To set a password
-that you choose, send it in a file or through standard input:
-
-```bash title="Add a user with a password that you choose"
-printf '%s' "$PASSWORD" | geass users add ops --role viewer --password-file -
-```
-
-`remove` and `sign-out-all` ask for confirmation. In a script, add `--yes`. See the
-[command-line reference](/docs/reference/cli/) and the [REST API](/docs/reference/rest-api/).
-
-### Sessions and lockout
-
-A sign-in lasts 12 hours. Use does not make it longer. When a person clicks **Sign out**, Geass ends all of their
-sessions, in all browsers.
-
-Open the dashboard over HTTPS, or on `localhost`. Over plain HTTP at any other address, the browser drops the session
-cookie, and you are signed out immediately.
-
-Geass slows down guessing:
-
-- Five failed sign-ins for one username from one address in one minute lock that username for that address for one
-  minute. The owner, at a different address, is not locked out.
-- 25 failed sign-ins for one username in one minute, from all addresses, lock that username for everyone for one
-  minute.
-- A client with 20 failed sign-ins in one minute is refused for one minute, whatever username it tries.
-
-While a username is locked, the reply is the same `invalid username or password`.
-
 ## API tokens
 
 With an API token, a script can call the [REST API](/docs/reference/rest-api/) without a browser. Geass shows the token
@@ -180,7 +50,7 @@ one time, when you create it.
 | | Workspace token | Project token |
 | --- | --- | --- |
 | Prefix | `gsw_` | `gsp_` |
-| Acts as | A dashboard user, across all projects. When [organizations are on](/docs/guides/organizations-and-workspaces/#tokens), across the projects of the organization of its maker. | A fixed list of actions in one environment of one project |
+| Acts as | A person in the dashboard, across all projects | A fixed list of actions in one environment of one project |
 | Access | **Full access**, **Read only, with logs**, or **Read only** | A fixed list. See [What a project token can do](#what-a-project-token-can-do). |
 | Use when | A script manages many things, or only reads | CI deploys services and edits their variables |
 
@@ -204,8 +74,7 @@ You must sign in to the dashboard as an admin. A token cannot create, list, or r
 6. Click **Create token**.
 7. Copy the token from **Your new token**, and store it in your secret manager. Geass shows it only one time.
 
-An installation can have at most 600 tokens, deploy hooks and approved command-line sign-ins included. An
-[organization](/docs/guides/organizations-and-workspaces/#tokens) can have at most 100.
+A cluster can have at most 600 tokens, deploy hooks and approved command-line sign-ins included.
 
 ### Use a token
 
@@ -221,17 +90,10 @@ curl -fsS -H "Authorization: Bearer $GEASS_TOKEN" https://geass.example.com/api/
 Under `/api/v1`, send writes as JSON. The older routes under `/api` read form fields. Send those requests with
 `curl --data-urlencode`. See [REST API](/docs/reference/rest-api/).
 
-### Use the access token of the identity provider
-
-When people [sign in through an identity provider](/docs/guides/external-sign-in/), a program that is signed in at the
-provider can send the access token of the person instead of a Geass token. This feature is off by default. To turn it
-on and set it up, see
-[Access tokens as a bearer credential](/docs/guides/external-sign-in/#access-tokens-as-a-bearer-credential).
-
 ### What a workspace token can do
 
 - A **Full access** token can do all that a signed-in admin can do, except manage tokens and approve command-line
-  sign-ins. It can also open a terminal. So a leaked **Full access** token is as serious as an admin password.
+  sign-ins. It can also open a terminal. So a leaked **Full access** token is as serious as a stolen admin account.
 - A **Read only, with logs** token reads what an observer reads.
 - A **Read only** token reads what a viewer reads.
 
@@ -248,7 +110,7 @@ A project token works only for the services of its own project and environment. 
   show secrets as names only, and plain configuration with its values.
 
 A project token cannot create or delete services, databases, or buckets. It cannot open a terminal, or change
-domains, projects, settings, users, or connections. For these requests, Geass answers `403` with
+domains, projects, settings, or connections. For these requests, Geass answers `403` with
 `this token cannot access that endpoint`. For a service in another project or environment, Geass answers `404` with
 `app not found`, the same as for a service that does not exist.
 
@@ -432,8 +294,8 @@ project token.
 
 **`400` with `request origin could not be verified`.** A script used a dashboard cookie. Use a token.
 
-**`400` with `too many API tokens; revoke some before creating more`.** The limit of 600 tokens, or 100 for one
-organization, is reached. Revoke tokens that you do not use.
+**`400` with `too many API tokens; revoke some before creating more`.** The limit of 600 tokens is reached. Revoke
+tokens that you do not use.
 
 **`geass login` says that the sign-in was not approved in time.** Nobody approved the code in 10 minutes, or Geass
 restarted. Run the command again.
@@ -443,14 +305,6 @@ restarted. Run the command again.
 
 **`429` with `too many sign-in requests, try again in a minute`.** One address started more than 10 sign-ins in one
 minute, or 100 sign-ins are waiting. Wait one minute.
-
-**You sign in and are signed out immediately.** You opened the dashboard over plain HTTP at an address that is not
-`localhost`. Use HTTPS.
-
-**Nobody can sign in: "dashboard authentication is unavailable".** The list of users has no usable user, has duplicate
-usernames, has only `CHANGE_ME`, or is not valid JSON. Fix the list. See [Under the hood](#under-the-hood).
-
-**A user is locked out.** Wait one minute.
 
 **A deploy hook answers `404` `hook not found`.** The URL is wrong, or the hook, its service, its environment, or its
 project is gone. Make a new hook.
@@ -463,48 +317,9 @@ pins a commit. Deploy it one time from the dashboard, or remove the pinned commi
 **A deploy hook answers `429`.** The hook was called less than 30 seconds ago, or the address tried too many wrong
 hooks. Wait, and call it again. The `Retry-After` header says how long.
 
-## Under the hood
-
-### The user list
-
-Use **Settings** → **Users** to change users. When nobody can sign in, use the
-[`dashboard-link` command](#get-a-new-setup-link).
-
-The list of users is a JSON array in the Secret `geass-dashboard-auth` in `geass-system`, under the key `users`. The
-page and the command line change this key.
-
-```json title="users"
-[
-  { "username": "admin", "password": "a-bcrypt-hash", "role": "admin" },
-  { "username": "maria", "password": "another-bcrypt-hash", "role": "viewer" }
-]
-```
-
-Geass applies these rules to the list:
-
-- `role` is `admin` or `viewer`. An empty role means `viewer`. Geass ignores a user with any other role.
-- Geass compares usernames without case. If two users differ only by case, nobody can sign in until you fix the list.
-- Geass ignores a user with an empty password or the placeholder `CHANGE_ME`.
-
-You can write a plain password. Geass replaces it with a hash at the next sign-in attempt.
-
-The same Secret holds the setup link under the key `setup`: a SHA-256 hash of its token, and its expiry. The first use
-of the link deletes the key. See [The setup link](/docs/operations/installer/#the-setup-link).
-
-You can also set the first users with environment variables. See [Configuration](/docs/reference/configuration/).
-
-### Tokens and sessions
-
-- Geass keeps a hash of each token, never the token, in the Secret `geass-api-tokens` in `geass-system`.
-- The operator log records `Created API token`, `Revoked API token`, and `Approved a command-line sign-in`.
-- **Sign out everyone** makes a new `session-key` in the Secret `geass-dashboard-auth`. If you set
-  `GEASS_DASHBOARD_SESSION_KEY` on the operator, Geass refuses the action. Change the variable instead.
-- When the Secret has no users, Geass reads `GEASS_DASHBOARD_PASSWORD`, `GEASS_DASHBOARD_USERNAME`, or
-  `GEASS_DASHBOARD_USERS` from the environment. When the Secret has users, the Secret wins.
-
 ## Related
 
-- [Sign in](/docs/getting-started/sign-in/)
+- [Sign up and sign in](/docs/getting-started/sign-in/)
 - [Command line](/docs/guides/command-line/)
 - [MCP server](/docs/guides/mcp-server/)
 - [REST API](/docs/reference/rest-api/)

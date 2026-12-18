@@ -68,6 +68,8 @@ type dashboardPlatform struct {
 	// version field every database carries.
 	EngineVersions map[string]string    `json:"engineVersions"`
 	Session        dashboardSessionInfo `json:"session"`
+	// Hosted is a customer's dashboard on hosted Geass.
+	Hosted bool `json:"hosted,omitempty"`
 }
 
 // dashboardRelease is what the cluster runs. Geass is the release of the operator that serves this dashboard, which is
@@ -128,6 +130,8 @@ var fixedSettingsMutations = map[string]func(s *Server, w http.ResponseWriter, r
 	"/settings/auth/clear":           (*Server).handlePlatformAuthClear,
 	"/settings/auth/logout-policy":   (*Server).handlePlatformAuthLogoutPolicy,
 	"/settings/auth/tenancy":         (*Server).handlePlatformAuthTenancy,
+	recoveryPath:                     (*Server).handleSecretsRecoveryStart,
+	sealedRequestPath:                (*Server).handleSecretsKeyRequestAnswer,
 }
 
 func (s *Server) handleAPIMutation(w http.ResponseWriter, r *http.Request) {
@@ -265,8 +269,9 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		data.Platform = s.dashboardPlatform(ctx, data)
 	}
 	data.Platform.Session = s.dashboardSession(r)
+	data.Platform.Hosted = s.Hosted
 	// The overview numbers are the whole cluster's, so they are the platform's alone.
-	for _, metric := range overviewMetrics {
+	for _, metric := range s.overviewMetrics() {
 		if !platformView {
 			break
 		}

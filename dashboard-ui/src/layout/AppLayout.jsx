@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { action, list, resourceName } from "@/lib/api";
 import { alertError } from "@/lib/notify";
-import { canMutate, currentScope, dashboardSession, isPlatformSession, scopeLabel, sessionScopes, useBootstrap } from "@/lib/dashboard";
+import { canMutate, currentScope, dashboardSession, isPlatformSession, scopeLabel, sessionScopes, useBootstrap, isHosted } from "@/lib/dashboard";
 import { openResourceDialog } from "@/lib/services";
 import {
   ACCOUNT_POOLS,
@@ -383,7 +383,7 @@ function AccountNav({ pathname, collapsed, onToggleCollapsed, data }) {
   // The cluster's usage and the platform's settings are for the platform's administrators. An organization is offered its
   // own API tokens under Settings.
   const platformSession = isPlatformSession(data);
-  const settingsLinks = settingsLinksFor(platformSession);
+  const settingsLinks = settingsLinksFor(platformSession, isHosted(data));
   const usageActive = ACCOUNT_USAGE.active(pathname);
   const settingsOn = settingsActive(pathname) && !usageActive;
   const UsageIcon = NAV_ICONS.cluster;

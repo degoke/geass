@@ -1,7 +1,7 @@
 import { useRouterState } from "@tanstack/react-router";
 import { BarChart3, Bell, Building2, Container, Globe, HardDrive, KeyRound, LogIn, Plug, Settings } from "lucide-react";
 import { settingsLinksFor } from "@/lib/platform-nav";
-import { isPlatformSession, useBootstrap } from "@/lib/dashboard";
+import { isPlatformSession, useBootstrap, isHosted } from "@/lib/dashboard";
 import { SettingsShell } from "@/layout/SettingsShell";
 
 const SETTINGS_ICONS = {
@@ -20,7 +20,7 @@ const SETTINGS_ICONS = {
 export function PlatformSettingsLayout({ children }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const { data } = useBootstrap();
-  const nav = settingsLinksFor(isPlatformSession(data)).map((item) => ({
+  const nav = settingsLinksFor(isPlatformSession(data), isHosted(data)).map((item) => ({
     id: item.id,
     label: item.label,
     to: item.to,

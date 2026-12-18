@@ -45,7 +45,7 @@ Find the names of these permissions in the service token settings of PlanetScale
 1. Open **Settings** → **Connectors**.
 2. On the **PlanetScale** card, click **Configure** or **Manage**.
 3. Enter a **Name**.
-4. Select the **Project**. If organizations are on, you can select an **Organization** instead.
+4. Select the **Project**.
 5. Enter the PlanetScale **Organization** and the **Service token**.
 6. Click **Save connection**.
 
@@ -105,8 +105,13 @@ The dashboard has no control yet to list the sizes that your organization can us
 
 ## Rotate and remove
 
-The dashboard has no **Edit** for a PlanetScale connection, and Geass has no other way to replace the token yet. See
-[Under the hood](#under-the-hood). Databases that exist continue to work after a new token, because each has its own
+To replace the token, run this command and paste the new token:
+
+```bash
+geass connections update NAME --credential-file token=-
+```
+
+Geass checks the new token at once. Databases that exist continue to work after a new token, because each has its own
 login.
 
 To remove the connection, click **Remove** on it. Geass refuses while a database uses the connection.
@@ -144,28 +149,8 @@ cluster-sizes call returns for that engine.
 
 For the errors of every project connection, see [Cloud connectors](/docs/guides/connectors/#troubleshooting).
 
-## Under the hood
-
-- A PlanetScale connection is a `GeassCloudConnection` in `geass-system`. Its credentials are in the Secret
-  `<name>-credentials`, with the keys `token` and `organization`. See
-  [GeassCloudConnection](/docs/reference/resources/geass-cloud-connection/).
-- You can also create the database as a `GeassDatabase` with `placement: External`, `provider: PlanetScale`,
-  `mode: Create`, and `connectionRef`. Without `mode: Create`, Geass has nothing to connect to. The field
-  `spec.databaseName` sets a PlanetScale name that is different from the Geass name. See
-  [GeassDatabase](/docs/reference/resources/geass-database/).
-- The login is in the Secret `<database>-connection` in the environment of the database.
-- To rotate the token, replace it in the Secret of the connection on the server:
-
-  ```bash title="Replace the PlanetScale token"
-  kubectl -n geass-system create secret generic prod-planetscale-credentials \
-    --from-literal=token=replace-with-the-new-service-token \
-    --from-literal=organization=acme \
-    --dry-run=client -o yaml | kubectl apply -f -
-  ```
-
 ## Related
 
 - [Cloud connectors](/docs/guides/connectors/)
 - [Databases](/docs/guides/databases/)
 - [REST API](/docs/reference/rest-api/)
-- [GeassCloudConnection](/docs/reference/resources/geass-cloud-connection/)

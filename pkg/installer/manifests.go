@@ -83,6 +83,13 @@ func splitOperatorManifests(data []byte) (crds, rest []byte, crdNames []string, 
 // applying a Deployment whose pod template did not change leaves the old pods running. The digest changes with
 // the image, so the pod template does too.
 func stampOperator(data []byte, releaseName, imageDigest string) ([]byte, error) {
+	return stampDeployment(data, releaseName, imageDigest, "operator", geassNamespace, func(name string) bool {
+		return strings.HasSuffix(name, "controller-manager")
+	})
+}
+
+// stampDeployment stamps the Deployments in namespace whose name matches, and fails when there is none.
+func stampDeployment(data []byte, releaseName, imageDigest, what, namespace string, match func(string) bool) ([]byte, error) {
 	docs, err := manifestDocs(data)
 	if err != nil {
 		return nil, err
@@ -94,7 +101,7 @@ func stampOperator(data []byte, releaseName, imageDigest string) ([]byte, error)
 		if err := yaml.Unmarshal(doc, &obj.Object); err != nil {
 			return nil, err
 		}
-		if obj.GetKind() == "Deployment" && strings.HasSuffix(obj.GetName(), "controller-manager") && obj.GetNamespace() == geassNamespace {
+		if obj.GetKind() == "Deployment" && match(obj.GetName()) && obj.GetNamespace() == namespace {
 			annotations, _, _ := unstructured.NestedStringMap(obj.Object, "spec", "template", "metadata", "annotations")
 			if annotations == nil {
 				annotations = map[string]string{}
@@ -113,7 +120,7 @@ func stampOperator(data []byte, releaseName, imageDigest string) ([]byte, error)
 		out = append(out, doc)
 	}
 	if !stamped {
-		return nil, fmt.Errorf("the embedded manifests have no operator Deployment in %s to stamp", geassNamespace)
+		return nil, fmt.Errorf("the embedded manifests have no %s Deployment in %s to stamp", what, namespace)
 	}
 	return joinDocs(out), nil
 }

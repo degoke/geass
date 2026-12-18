@@ -1,17 +1,5 @@
 /*
-Copyright 2026 Adegoke Adewoye.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Copyright 2026 Adegoke Adewoye. All rights reserved.
 */
 
 package controller
@@ -153,6 +141,7 @@ func (r *GeassAppReconciler) reconcileApp(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, r.Update(ctx, &app)
 	}
 
+	savedUsesOwnLogin := usesOwnImageLogin(&app)
 	if !applyAppDeployedSpec(&app) {
 		return r.setNotReady(ctx, &app, "Service has pending changes and no last deployed snapshot")
 	}
@@ -197,7 +186,8 @@ func (r *GeassAppReconciler) reconcileApp(ctx context.Context, req ctrl.Request)
 	if err := r.reconcileFunctionCode(ctx, &app, wsNS); err != nil {
 		return r.setNotReady(ctx, &app, err.Error())
 	}
-	if err := r.reconcileSecret(ctx, &app, wsNS); err != nil {
+	sealedPending, err := r.reconcileSecretOrWait(ctx, &app, wsNS)
+	if err != nil {
 		return r.setNotReady(ctx, &app, err.Error())
 	}
 	plan, err := r.planScaleToZero(ctx, &app)
@@ -219,6 +209,7 @@ func (r *GeassAppReconciler) reconcileApp(ctx context.Context, req ctrl.Request)
 	if err != nil {
 		return r.setNotReady(ctx, &app, err.Error())
 	}
+	r.deleteUnusedImageLogin(ctx, &app, savedUsesOwnLogin)
 	// An organization's service whose sandboxed runtime is not there keeps its Deployment as it was, and waits.
 	if err := r.reconcileSandboxedDeployment(ctx, &app, wsNS, withScaleToZero(plan), withRegistryPullSecret(pullSecret)); err != nil {
 		return r.notReadyFor(ctx, &app, err)
@@ -362,7 +353,27 @@ func (r *GeassAppReconciler) reconcileApp(ctx context.Context, req ctrl.Request)
 		// The condition goes when the kill is no longer recent, and nothing else will wake the service then.
 		return ctrl.Result{RequeueAfter: oomKillExpiry(oomKill, time.Now())}, nil
 	}
-	return ctrl.Result{}, nil
+	return ctrl.Result{RequeueAfter: addonRequeue(plan.reason, sealedPending)}, nil
+}
+
+// addonRequeue is when to look again at a service that waits for an add-on to be installed.
+func addonRequeue(scaleToZeroReason string, sealedPending bool) time.Duration {
+	if scaleToZeroReason == reasonScaleToZeroInstalling {
+		return serverlessRetry
+	}
+	if sealedPending {
+		return sealedSecretsRetry
+	}
+	return 0
+}
+
+// reconcileSecretOrWait says whether the service waits for the Secrets Store CSI Driver. That is not a failure.
+func (r *GeassAppReconciler) reconcileSecretOrWait(ctx context.Context, app *geassv1alpha1.GeassApp, wsNS string) (bool, error) {
+	err := r.reconcileSecret(ctx, app, wsNS)
+	if errors.Is(err, errSecretsDriverPending) {
+		return true, nil
+	}
+	return false, err
 }
 
 // appPublicURL is the address a service answers on from outside the cluster, or "" when it has no host.
@@ -514,16 +525,22 @@ func (r *GeassAppReconciler) reconcileSecret(ctx context.Context, app *geassv1al
 			secretData[key] = string(value)
 		}
 	}
+	plain, sealedValues := splitSealed(secretData)
 	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: app.Name + "-secret", Namespace: wsNS},
 	}
-	op, err := controllerutil.CreateOrUpdate(ctx, r.Client, secret, func() error {
+	if len(plain) == 0 {
+		if err := client.IgnoreNotFound(r.Delete(ctx, secret)); err != nil {
+			return err
+		}
+	} else if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, secret, func() error {
 		applyGeassLabels(secret, app, "GeassApp")
-		setSecretStrings(secret, secretData)
+		setSecretStrings(secret, plain)
 		return setSameNamespaceOwner(app, secret, r.Scheme)
-	})
-	_ = op
-	return err
+	}); err != nil {
+		return err
+	}
+	return r.reconcileSecretProviderClass(ctx, app, wsNS, sealedValues)
 }
 
 // workloadOption changes how a service's Deployment and Ingress are made.
@@ -644,7 +661,9 @@ func (r *GeassAppReconciler) reconcileDeployment(ctx context.Context, app *geass
 			envFrom = append(envFrom, corev1.EnvFromSource{ConfigMapRef: &corev1.ConfigMapEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: app.Name + "-config"}}})
 		}
 		if len(app.Spec.SecretData) > 0 || app.Spec.SecretRef != nil {
-			envFrom = append(envFrom, corev1.EnvFromSource{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: app.Name + "-secret"}}})
+			// Optional: with only sealed values there is no Secret.
+			envFrom = append(envFrom, corev1.EnvFromSource{SecretRef: &corev1.SecretEnvSource{
+				LocalObjectReference: corev1.LocalObjectReference{Name: app.Name + "-secret"}, Optional: new(true)}})
 		}
 		if len(app.Spec.ConfigData) > 0 {
 			volumes = append(volumes, corev1.Volume{
@@ -657,7 +676,10 @@ func (r *GeassAppReconciler) reconcileDeployment(ctx context.Context, app *geass
 			})
 			volumeMounts = append(volumeMounts, corev1.VolumeMount{Name: "config", MountPath: "/config"})
 		}
-		if len(app.Spec.SecretData) > 0 || app.Spec.SecretRef != nil {
+		if hasSealedSecrets(app) {
+			volumes = append(volumes, sealedSecretsVolume(app))
+			volumeMounts = append(volumeMounts, corev1.VolumeMount{Name: "secret", MountPath: "/secrets", ReadOnly: true})
+		} else if len(app.Spec.SecretData) > 0 || app.Spec.SecretRef != nil {
 			volumes = append(volumes, corev1.Volume{
 				Name: "secret",
 				VolumeSource: corev1.VolumeSource{
@@ -763,9 +785,9 @@ func (r *GeassAppReconciler) reconcileDeployment(ctx context.Context, app *geass
 				Volumes: volumes,
 			},
 		}
-		pullSecret := appImagePullSecret(app)
+		pullSecret := options.pullSecret
 		if pullSecret == nil {
-			pullSecret = options.pullSecret
+			pullSecret = appImagePullSecret(app)
 		}
 		if pullSecret != nil {
 			deploy.Spec.Template.Spec.ImagePullSecrets = []corev1.LocalObjectReference{*pullSecret}
@@ -1013,8 +1035,8 @@ func builtImageReference(build *geassv1alpha1.GeassBuild) (string, error) {
 // registryPullSecretName is the Secret in a service's namespace that its pods pull a built image with.
 func registryPullSecretName(app *geassv1alpha1.GeassApp) string { return app.Name + "-registry-pull" }
 
-// reconcileRegistryPullSecret lets a service's pods pull the image Geass built for it when the registry needs
-// a credential. The credential the build pushes with lives in geass-system, and a pod can only use a pull
+// reconcileRegistryPullSecret lets a service's pods pull the image Geass built for it, or the image it runs with its
+// own registry login, when the registry needs a credential. The credential the build pushes with lives in geass-system, and a pod can only use a pull
 // secret from its own namespace, so it is copied here. It returns nil, and removes a copy that is not wanted
 // any more, for a service that has no built image or whose registry needs no credential.
 func (r *GeassAppReconciler) reconcileRegistryPullSecret(ctx context.Context, app *geassv1alpha1.GeassApp, wsNS string) (*corev1.LocalObjectReference, error) {
@@ -1025,6 +1047,9 @@ func (r *GeassAppReconciler) reconcileRegistryPullSecret(ctx context.Context, ap
 		if _, credentialRef, err = r.buildRegistry(ctx, app); err != nil {
 			return nil, err
 		}
+	}
+	if ref := appImagePullSecret(app); ref != nil && ref.Name == platform.ImagePullSecretName(app.Name) {
+		credentialRef = ref
 	}
 	if credentialRef == nil || credentialRef.Name == "" {
 		// Looked for in the cache first: a delete is a request to the API server, and this runs on every pass of
@@ -1062,6 +1087,39 @@ func (r *GeassAppReconciler) reconcileRegistryPullSecret(ctx context.Context, ap
 		return nil, err
 	}
 	return &corev1.LocalObjectReference{Name: secret.Name}, nil
+}
+
+// usesOwnImageLogin reports whether the service pulls its image with the login saved for it.
+func usesOwnImageLogin(app *geassv1alpha1.GeassApp) bool {
+	ref := appImagePullSecret(app)
+	return ref != nil && ref.Name == platform.ImagePullSecretName(app.Name)
+}
+
+// deleteUnusedImageLogin deletes the registry login saved for a service when neither its saved nor its deployed
+// version (app) uses it. Only a login that Geass made for this service is deleted.
+func (r *GeassAppReconciler) deleteUnusedImageLogin(ctx context.Context, app *geassv1alpha1.GeassApp, savedUsesIt bool) {
+	if savedUsesIt || usesOwnImageLogin(app) {
+		return
+	}
+	login := &corev1.Secret{}
+	if err := r.Get(ctx, client.ObjectKey{Name: platform.ImagePullSecretName(app.Name), Namespace: platform.SystemNamespace}, login); err != nil {
+		return
+	}
+	if login.Labels[platform.LabelManagedBy] != platform.ManagedByValue || !ownedByApp(login, app) {
+		return
+	}
+	if err := r.Delete(ctx, login); client.IgnoreNotFound(err) != nil {
+		logf.FromContext(ctx).Error(err, "Could not delete unused registry login", "app", app.Name)
+	}
+}
+
+func ownedByApp(obj metav1.Object, app *geassv1alpha1.GeassApp) bool {
+	for _, owner := range obj.GetOwnerReferences() {
+		if owner.UID == app.UID {
+			return true
+		}
+	}
+	return false
 }
 
 func gitBuildName(appName string, spec geassv1alpha1.GeassBuildSpec) string {
@@ -1169,7 +1227,7 @@ func (r *GeassAppReconciler) reconcileIngress(ctx context.Context, app *geassv1a
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, ing, func() error {
 		applyGeassLabels(ing, app, "GeassApp")
 		if app.Spec.Ingress.TLSEnabled {
-			ing.Annotations = map[string]string{"cert-manager.io/cluster-issuer": platform.ClusterIssuerName, "traefik.ingress.kubernetes.io/router.entrypoints": "websecure"}
+			ing.Annotations = map[string]string{certManagerIssuerAnnotation: platform.ClusterIssuerName, "traefik.ingress.kubernetes.io/router.entrypoints": "websecure"}
 		} else {
 			ing.Annotations = map[string]string{"traefik.ingress.kubernetes.io/router.entrypoints": "web"}
 		}

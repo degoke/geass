@@ -20,7 +20,7 @@ You need a service. See [Apps](/docs/guides/apps/) or [Functions](/docs/guides/f
 
 Only admins can read or change variables. A read-only user sees "Your viewer role cannot view or change variables." on
 the tab. An `observer` API token can list the variables of a service, but it cannot change them. See
-[Users and API tokens](/docs/guides/users-and-tokens/#roles).
+[People and API tokens](/docs/guides/users-and-tokens/#roles).
 
 ## The four kinds
 
@@ -102,8 +102,7 @@ variable. Remove that variable first.
 
 The connection details of a database also have the keys `host`, `port`, `username`, `password`, and `database`. A
 bucket has the keys `endpoint`, `accessKey`, `secretKey`, and `bucket`. The dashboard and the command line add only the
-connection URL. They have no option to reference a different key yet. See
-[Reference other keys](#reference-other-keys-on-the-server) under Under the hood.
+connection URL. A reference to a different key is not available yet.
 
 Geass does not put the value of one variable into another variable. Geass stores a value such as `${{DATABASE_URL}}`
 as that text.
@@ -231,7 +230,7 @@ See the [REST API](/docs/reference/rest-api/) for authentication and errors.
 - The dashboard never receives the value of a secret. The **Variables** tab shows `••••••••`.
 - Plain variables are not secret. An admin can read them in the dashboard and through the API. A project token of that
   environment can also read them.
-- On a cluster that the installer built, Geass stores secrets encrypted. See [Security](/docs/operations/security/).
+- Geass keeps secret values in the control plane of your cluster. See [Security](/docs/operations/security/#where-they-live).
 - [Templates](/docs/guides/templates/) never copy secret values. A saved template generates a new random value for
   each secret.
 
@@ -267,41 +266,21 @@ first secret one, restart its services. Later changes to a value do not.
 **The wrong value wins.** See the priority order in
 [Where variables appear in the container](#where-variables-appear-in-the-container).
 
-## Under the hood
+## Read what a service receives
 
-For a service `amber-fern` in the environment namespace `proj-1a2b3c4d-production`, Geass writes the plain variables
-to the ConfigMap `amber-fern-config` and the secrets to the Secret `amber-fern-secret`. Shared variables go to
-`geass-shared-variables` and `geass-shared-secrets` in the same namespace. The source of the secrets of a service is
-`amber-fern-secrets` in `geass-system`.
+To list the variables in a running copy of a service, do these steps:
 
-```bash title="Read what a service receives"
-kubectl -n proj-1a2b3c4d-production exec deploy/amber-fern -- printenv | sort
-```
+1. Open the service, and select **Console**.
+2. In the **Pod** menu, select a copy.
+3. Click **Connect**.
+4. Run `printenv | sort`.
 
-### Reference other keys on the server
-
-With access to the cluster, add an `env` entry to the service, and then click **Redeploy** on the service:
-
-```bash
-kubectl -n geass-system edit geassapp amber-fern
-```
-
-```yaml title="Reference individual keys (excerpt)"
-spec:
-  env:
-    - name: DB_HOST
-      valueFrom:
-        secretKeyRef:
-          name: calm-river-connection
-          key: host
-```
-
-The name is the database or bucket ID plus `-connection`. **Settings** → **General** of each resource shows its ID.
+See [Terminal](/docs/guides/observability/#terminal).
 
 ## Related
 
 - [Apps](/docs/guides/apps/) and [Functions](/docs/guides/functions/)
 - [Databases](/docs/guides/databases/) and [Object storage](/docs/guides/object-storage/)
 - [Projects and environments](/docs/guides/projects-and-environments/)
-- [Users and API tokens](/docs/guides/users-and-tokens/)
+- [People and API tokens](/docs/guides/users-and-tokens/)
 - [Security](/docs/operations/security/)

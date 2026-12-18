@@ -23,6 +23,9 @@ rules:
 - apiGroups: [geass.geass.dev]
   resources: [geasscontrolplanes/finalizers]
   verbs: [update]
+- apiGroups: [geass.geass.dev]
+  resources: [geassclusters]
+  verbs: [get, list, watch]
 - apiGroups: [""]
   resources: [secrets, services]
   verbs: [get, list, watch, create, update, patch, delete]
@@ -31,6 +34,9 @@ rules:
   verbs: [get, list, watch, create, update, patch, delete]
 - apiGroups: [networking.k8s.io]
   resources: [ingresses]
+  verbs: [get, list, watch, create, update, patch, delete]
+- apiGroups: [traefik.io]
+  resources: [ingressroutetcps]
   verbs: [get, list, watch, create, update, patch, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -57,6 +63,12 @@ metadata:
     app.kubernetes.io/name: geass
     app.kubernetes.io/component: control-plane-host
 rules:
+- apiGroups: [cert-manager.io]
+  resources: [issuers, certificates]
+  verbs: [get, list, watch, create, update, patch]
+- apiGroups: [traefik.io]
+  resources: [ingressroutes]
+  verbs: [get, list, watch, create, update, patch]
 - apiGroups: [coordination.k8s.io]
   resources: [leases]
   verbs: [get, list, watch, create, update, patch, delete]
@@ -82,3 +94,44 @@ roleRef:
 subjects:
 - kind: ServiceAccount
   name: geass-control-planes
+---
+# rungeass makes each customer's GeassControlPlane in geass-customers, and reads its join token and kubeconfig there.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rungeass
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: rungeass-token
+  annotations:
+    kubernetes.io/service-account.name: rungeass
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rungeass
+  namespace: geass-customers
+rules:
+- apiGroups: [geass.geass.dev]
+  resources: [geasscontrolplanes]
+  verbs: [get, list, watch, create, update, patch, delete]
+- apiGroups: [""]
+  resources: [secrets]
+  verbs: [get, list, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rungeass
+  namespace: geass-customers
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rungeass
+subjects:
+- kind: ServiceAccount
+  name: rungeass
+  namespace: geass-control-planes

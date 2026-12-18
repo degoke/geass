@@ -9,11 +9,13 @@
 # about 20 inotify instances. See docs/hosted-architecture.md.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: geass-control-planes
+transformers:
+- namespace-transformer.yaml
 resources:
 - namespace.yaml
 - rbac.yaml
 - manager.yaml
+- metrics.yaml
 images:
 - name: controller
   newName: ghcr.io/degoke/geass

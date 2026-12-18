@@ -67,6 +67,7 @@ func UpgradeSteps(plan *UpgradePlan) []Step {
 		&ImageImport{},
 		&UpgradeCRDs{Plan: plan},
 		&UpgradeOperator{Plan: plan},
+		&UpgradeControlPlaneHost{Plan: plan},
 		&OperatorTakeover{Plan: plan},
 		&SetK3sTarget{Plan: plan},
 		&WaitForClusterReady{Plan: plan},

@@ -221,17 +221,6 @@ tries again after ten minutes. Look at the service in the dashboard for the curr
 **A closed pull request is still listed after you deleted its environment.** You used **Delete** in the list of
 environments. Click **Close** on the entry under **Open pull requests**.
 
-## Under the hood
-
-The settings are `spec.prEnvironments` on the `GeassProject`, and the open pull requests are its
-`status.pullRequests`. The copies are ordinary `GeassApp` and `GeassDatabase` objects with the label
-`geass.dev/pull-request=<number>`.
-
-```bash title="Inspect pull request environments"
-kubectl -n geass-system get geassproject proj-1a2b3c4d -o jsonpath='{.status.pullRequests}{"\n"}'
-kubectl -n geass-system get geassapps,geassdatabases -l geass.dev/pull-request=12
-```
-
 ## Related
 
 - [GitHub and builds](/docs/guides/github-and-builds/)

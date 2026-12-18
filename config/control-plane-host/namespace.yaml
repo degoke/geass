@@ -5,3 +5,12 @@ metadata:
   labels:
     app.kubernetes.io/name: geass
     pod-security.kubernetes.io/enforce: restricted
+---
+# Customers' K3s servers run privileged, so they are kept apart from the host's own pods.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: geass-customers
+  labels:
+    app.kubernetes.io/name: geass
+    pod-security.kubernetes.io/enforce: privileged

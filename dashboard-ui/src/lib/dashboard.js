@@ -16,6 +16,11 @@ export function useBootstrap() {
   });
 }
 
+/** Whether this is a customer's dashboard on hosted Geass. */
+export function isHosted(data) {
+  return Boolean(data?.platform?.hosted);
+}
+
 export function dashboardSession(data) {
   return data?.platform?.session || { username: "", role: "viewer", canMutate: false };
 }

@@ -1,20 +1,22 @@
 ---
-title: "Add servers"
-description: "Add a server that you have over SSH, or have Geass create one at a cloud. Give it a region, a site, and tags, watch it start, and remove it."
+title: "Connect a server"
+description: "Connect a server that you have over SSH, or have Geass create one at a cloud. Give it a region, a site, and tags, watch it join, and remove it."
 ---
 
-A new install is one server that runs everything. To get more capacity, add more servers. Geass connects to each new
-server over SSH, installs what the server needs, and adds it to the cluster. You can add two kinds of server:
+Your apps, databases, and buckets run on your own servers. Geass connects to each server over SSH, installs the agent
+that the server needs, and adds the server to your cluster. You can add two kinds of server:
 
 - **A server that you have.** Any Linux server that Geass can reach over SSH.
 - **A cloud machine.** Geass creates the machine at a cloud for you. It costs money until you remove the server.
 
+When you connect your first server, Geass creates the control plane of your cluster on its own machines. Then Geass makes
+your dashboard. Your servers run only your work and the parts that it needs.
+
 When the cluster first has two servers, Geass turns on replicated storage. Databases that you create after that keep
 copies on more than one server. See [Storage and volumes](/docs/guides/storage/).
 
-For machines that come and go with the load, use a [pool](/docs/guides/node-pools/) instead. To make the cluster
-survive the loss of one server, see
-[High availability](/docs/operations/high-availability/#run-three-control-plane-servers).
+For machines that come and go with the load, use a [pool](/docs/guides/node-pools/) instead. To keep your databases
+running when a server is lost, see [High availability](/docs/operations/high-availability/).
 
 ## Before you start
 
@@ -36,15 +38,25 @@ A server that you have needs these items:
 
 | From | To | Port | Why |
 | --- | --- | --- | --- |
-| The first server | The new server | 22/tcp, or your SSH port | Geass installs and removes the server over SSH. |
-| The new server | The first server | 6443/tcp | The new server joins the cluster. |
+| Geass | The new server | 22/tcp, or your SSH port | Geass installs and removes the agent over SSH. |
+| The new server | The internet | Outbound TCP | The server connects to your control plane, and downloads the software and the container images. |
+| The internet | The new server | 80/tcp and 443/tcp | Web traffic to your services. |
 | Every server | Every other server | 8472/udp | The private network between servers. |
-| The first server | The new server | 10250/tcp | Metrics of the services on the new server. |
-| The new server | The internet | 443/tcp | Downloads of the software and the container images. |
+| Every server | Every other server | 10250/tcp | Metrics of the services on each server. |
 
-For servers at different providers, see [Multi-provider clusters](/docs/operations/multi-provider/). Those clusters use
-51820/udp instead of 8472/udp. For a server without a public address, see
-[Mesh networking](/docs/operations/mesh-networking/).
+The server needs no inbound port for the control plane. Its agent opens an outbound connection to the control plane.
+
+## Connect your first server
+
+Your dashboard does not exist before your first server. So you connect the first server from your Geass account:
+
+1. Open your Geass account.
+2. Start to connect a server.
+3. Enter the values for **A server I have**, as the next section tells you.
+4. Wait until the server is ready. Then open your dashboard. See
+   [Open your dashboard](/docs/getting-started/sign-in/#open-your-dashboard).
+
+To connect more servers, use **Add server** in the dashboard.
 
 ## Add a server from the dashboard or the command line
 
@@ -79,7 +91,7 @@ Both kinds of server have these settings:
 - **Placement**: an optional region, site, and tags. See
   [Set a server's region, site, and tags](#set-a-servers-region-site-and-tags).
 
-When you add the first server with `None`, every service restarts one time. The same happens when you create the first
+When you add the first server with **Data on this server** set to `None`, every service restarts one time. The same happens when you create the first
 pool. After that, services can run on servers that hold no data.
 
 ### From the command line
@@ -179,7 +191,7 @@ From a terminal, run this command. It reads the host keys from standard input:
 ssh-keyscan -t ed25519 203.0.113.20 | geass servers update edge-1 --known-hosts-file -
 ```
 
-Only the lines for the address of this server change. Lines for other servers in the same Secret stay. Geass refuses
+Only the lines for the address of this server change. Geass keeps the lines for other servers. Geass refuses
 host keys that list no key for the address of the server.
 
 ## Set a server's region, site, and tags
@@ -205,7 +217,7 @@ Placement groups servers, so that you can keep a project on part of the cluster.
 
 Values contain lowercase letters, numbers, and hyphens, with at most 40 characters. They cannot start or end with a
 hyphen. The change does not move running services. A service that restarts goes only to a server that matches. You can
-edit every server, the first server included.
+edit every server.
 
 From a terminal, `geass nodes tag worker-1 --region eu --tags storage --reserved storage` does the same. This command
 replaces all of the placement of the server, so name every tag that the server must keep.
@@ -216,8 +228,7 @@ For how projects use placement, see [Scaling and placement](/docs/guides/scaling
 
 To remove a server that you added, open its menu in the **Nodes** table, and select **Remove**. Enter the name of the
 server to confirm. From a terminal, run `geass servers remove NAME`. You can also remove a server that failed to join.
-You cannot remove a control plane server here. See [Under the hood](#under-the-hood). To remove a server of a pool,
-change the pool.
+To remove a server of a pool, change the pool.
 
 :::caution
 Read the list in the **Remove server** dialog before you confirm. Data whose only copy is on the server is lost when you
@@ -239,7 +250,11 @@ For a cloud machine, Geass moves the services off for up to five minutes. Then G
 with the data on its disk.
 
 If the server was unreachable during the removal, its software stays on it, and the server can join the cluster again.
-Geass has no dashboard option to clean up such a server. See [Under the hood](#under-the-hood).
+To clean up such a server, run this command on it:
+
+```bash
+sudo /usr/local/bin/k3s-agent-uninstall.sh
+```
 
 ## Troubleshooting
 
@@ -248,145 +263,42 @@ same error. An error has the form `step <name> failed: <error>`, with the output
 
 | Error contains | Fix |
 | --- | --- |
-| `i/o timeout` or `connection refused` after `ssh dial` | The first server cannot reach the SSH port. Check the firewalls, the address, and the SSH port. |
+| `i/o timeout` or `connection refused` after `ssh dial` | Geass cannot reach the SSH port. Check the firewalls, the address, and the SSH port. |
 | `unable to authenticate` | The user or the key is wrong, or the public key is not in `authorized_keys` of that user. |
 | `this private key is passphrase protected` | Make a key without a passphrase. |
 | `sudo: a password is required` | Give the user passwordless `sudo`, or use `root`. |
-| `check-cluster-reachable failed` | The new server cannot reach 6443/tcp on the first server. Open the port. If the message says `loopback address`, see [Set the address workers join](#set-the-address-workers-join). |
+| `check-cluster-reachable failed` | The new server cannot reach your control plane. Allow outbound TCP connections from the server. |
 | `is not the key recorded in known_hosts` or `is not listed in known_hosts` | The machine is not the one that you pinned, the machine was rebuilt, or the entry is for another address or port. Check the fingerprint on the machine, and update the host keys. |
 | `known_hosts uses the @revoked marker`, `has hashed host names`, or `has no host keys in it` | Replace the host keys with plain lines from `ssh-keyscan`. |
 | `step check-curl failed` | The server has no `curl` and no `apt-get`. Install `curl`. |
 
-If the server stays at `Joining`, the server installed but did not register. Usually 8472/udp or 6443/tcp is closed, or a
-server with that name already exists.
+If the server stays at `Joining`, the agent installed but did not register. Usually outbound traffic from the server is
+blocked, or a server with that name already exists. To read the log of the agent, run `sudo journalctl -u k3s-agent` on
+the server.
 
 After you fix the cause, click **Retry**, or run `geass servers retry NAME`. See
 [Fix a server that did not join](#fix-a-server-that-did-not-join).
 
-## Under the hood
+## What Geass does on the server
 
-Each server is a `GeassNode` object in the namespace `geass-system`. Its `status.phase` is `Pending`, `Creating` (cloud
-machines only), `Joining`, `Ready`, or `Failed`. The [GeassNode reference](/docs/reference/resources/geass-node/) lists
-every field. The **Status** column shows `status.phase` and `status.message`. To read them with `kubectl`, run this
-command on the first server:
-
-```bash
-sudo k3s kubectl -n geass-system get geassnode edge-1 \
-  -o jsonpath='{.status.phase}{"  "}{.status.message}{"\n"}'
-```
-
-If the phase stays `Joining`, read the K3s agent log on the new server with `sudo journalctl -u k3s-agent`.
-
-If the server was unreachable during its removal, run `sudo /usr/local/bin/k3s-agent-uninstall.sh` on it. If you do
-not, the server can join the cluster again.
-
-Geass has no SSH access to a control plane server, because the installer joined it. So Geass cannot stop K3s on it.
-The dashboard and `geass servers remove` refuse a control plane server for this reason. To remove one, see [High availability](/docs/operations/high-availability/#take-a-server-away).
-
-**Retry** adds the annotation `geass.dev/retry` to a `Failed` server, and Geass starts again from the first step. To
-add the annotation yourself, run this command:
-
-```bash
-sudo k3s kubectl -n geass-system annotate geassnode edge-1 geass.dev/retry=true
-```
-
-Geass installs a `Ready` server again when its node disappears, or stays `NotReady` for more than five minutes. This
-needs the SSH key and SSH access to still work.
-
-The SSH key of a server that you added in the dashboard is the Secret `<name>-ssh` in `geass-system`. **Update host
-keys** changes the key `known_hosts` of this Secret. To write the Secret yourself, use the same private key and the new
-`known_hosts`:
-
-```bash
-sudo k3s kubectl -n geass-system create secret generic edge-1-ssh \
-  --from-file=ssh-privatekey=./geass-worker --from-file=known_hosts=./known_hosts \
-  --dry-run=client -o yaml | sudo k3s kubectl apply -f -
-```
-
-These are the steps that Geass runs on the new server over SSH, through `sudo -n` unless the user is `root`:
+Geass runs these steps on the new server over SSH, through `sudo -n` unless the user is `root`:
 
 1. `check-curl`: installs `curl` with `apt-get` if it is missing.
 2. `install-iscsi`: installs the iSCSI initiator for replicated volumes. A failure does not stop the join.
-3. `install-tailscale` and `join-tailnet`: only for a [Tailscale mesh](/docs/operations/mesh-networking/).
-4. `check-cluster-reachable`: `curl <serverURL>/ping` must answer `pong`.
-5. `check-wireguard` and `open-overlay-port`: only for multi-site clusters.
-6. `write-k3s-config`: writes `/etc/rancher/k3s/config.yaml` with the labels and taints of the placement.
-7. `install-k3s` and `enable-k3s`: install and start the K3s agent with the join token from the Secret `geass-token`.
-
-The new server gets the oldest K3s version of the control plane. Placement becomes the labels
-`topology.kubernetes.io/region`, `topology.kubernetes.io/zone`, and `tag.geass.dev/<tag>=true`. A reserved tag adds the
-taint `tag.geass.dev/<tag>=reserved:NoSchedule`, and a compliance tag adds `tag.geass.dev/<tag>=compliance:NoSchedule`.
-**Data on this server** `None` adds the taint `geass.dev/ephemeral`.
+3. `check-cluster-reachable`: checks that the server reaches your control plane.
+4. `write-k3s-config`: writes `/etc/rancher/k3s/config.yaml` with the placement of the server.
+5. `install-k3s` and `enable-k3s`: install and start the K3s agent with the join token of your cluster.
 
 The join token is on the command line of the install, so local users of the new server can see it while the install
-runs. Anyone who can read Secrets in `geass-system` can read the SSH keys.
+runs.
 
-### Set the address workers join
-
-A new server joins the address in `spec.serverURL` of the `GeassCluster`. The installer writes the address of the first
-server there: usually its private address, for example `https://10.0.0.5:6443`. A multi-site cluster stores the public
-address. To read the address, run this command:
-
-```bash
-sudo k3s kubectl -n geass-system get geasscluster default -o jsonpath='{.spec.serverURL}{"\n"}'
-```
-
-Change the address only when new servers must reach the first server on another address. Examples are a server with
-several network interfaces, or new servers that use a public address or a name:
-
-```bash
-sudo k3s kubectl -n geass-system patch geasscluster default --type merge \
-  -p '{"spec":{"serverURL":"https://10.0.0.5:6443"}}'
-```
-
-If `serverURL` is a loopback address, Geass uses the address that the node of the control plane registered with. If no
-such address exists, the join fails at `check-cluster-reachable`, and the message names the loopback address. Patch
-`serverURL`, and then remove the server and add it again.
-
-### Prepare the new server
-
-You can also describe a server in a manifest, instead of in the dashboard. First save the private key, and optionally
-the host keys, as a Secret:
-
-```bash
-sudo k3s kubectl -n geass-system create secret generic worker-ssh-key \
-  --from-file=ssh-privatekey=./geass-worker \
-  --from-file=known_hosts=./known_hosts
-```
-
-Geass reads the first of these keys that exists: `ssh-privatekey`, `id_rsa`, `private-key`, or `key`. Then apply the
-server:
-
-```yaml title="worker-1.yaml"
-apiVersion: geass.geass.dev/v1alpha1
-kind: GeassNode
-metadata:
-  name: worker-1
-  namespace: geass-system
-spec:
-  role: Worker
-  eip: 203.0.113.20
-  sshUser: ubuntu
-  sshKeySecretRef:
-    name: worker-ssh-key
-  clusterRef:
-    name: default
-    namespace: geass-system
-```
-
-```bash
-sudo k3s kubectl apply -f worker-1.yaml
-```
-
-The name becomes the name of the node, so use a lowercase name that no other node uses. `eip` is the SSH address.
-Optional fields are `sshPort`, `placement`, and `storage`. To remove the server, delete the object:
-`sudo k3s kubectl -n geass-system delete geassnode worker-1`.
+Geass installs a `Ready` server again when it disappears, or stays not ready for more than five minutes. This needs the
+SSH key and SSH access to still work.
 
 ## Related
 
-- [Requirements](/docs/getting-started/requirements/)
+- [Server requirements](/docs/getting-started/requirements/)
 - [Node pools and autoscaling](/docs/guides/node-pools/)
 - [Scaling and placement](/docs/guides/scaling-and-placement/)
-- [Multi-provider clusters](/docs/operations/multi-provider/)
 - [High availability](/docs/operations/high-availability/)
 - [Storage](/docs/guides/storage/)

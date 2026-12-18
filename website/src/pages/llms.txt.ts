@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
 import { getCollection } from "astro:content";
-import { absoluteUrl, githubUrl, siteDescription, siteName, withBase } from "../lib/site";
+import { absoluteUrl, siteDescription, siteName, withBase } from "../lib/site";
 
 // A plain-text map of the docs for AI assistants and agents (https://llmstxt.org). It is built from the docs
 // collection, so a new page shows up here without anyone editing this file.
@@ -21,7 +21,7 @@ export const GET: APIRoute = async ({ site }) => {
     "",
     `> ${siteDescription}`,
     "",
-    "You can run it from a dashboard, a command line, an MCP server or an API. These pages describe what Geass does today. Start with the introduction and the install guide.",
+    "You can run it from a dashboard, a command line, an MCP server or an API. These pages describe what Geass does today. Start with the introduction and the sign-in guide.",
   ];
 
   for (const { dir, label } of sections) {
@@ -36,6 +36,5 @@ export const GET: APIRoute = async ({ site }) => {
     }
   }
 
-  lines.push("", "## Optional", "", `- [Source code and releases](${githubUrl}): the repository, issues and installer downloads`);
   return new Response(`${lines.join("\n")}\n`, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 };

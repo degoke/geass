@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -32,6 +33,9 @@ const (
 	recoverySourceName       = "origin"
 
 	annotationBackupStorageConfig = "geass.dev/backup-storage-config"
+	// annotationBackupKeyActive says that the bucket's own key has worked once. AWS accepts a new key some seconds
+	// after it is made, and a first backup taken before then fails.
+	annotationBackupKeyActive = "geass.dev/backup-key-active"
 
 	// A restore to "now" would ask for changes that have not reached backup storage yet, so the
 	// recovery window ends this long before the present. It is also the coarseness of the end
@@ -222,6 +226,9 @@ func (r *GeassDatabaseReconciler) provisionBackupStorage(ctx context.Context, pr
 	existingAccess := secretValue(stored, platform.BackupSecretKeyAccessKeyID)
 	existingSecret := secretValue(stored, platform.BackupSecretKeySecretAccessKey)
 	if getErr == nil && existingAccess != "" && existingSecret != "" && stored.Annotations[annotationBackupStorageConfig] == config {
+		if err := r.checkBackupKeyActive(ctx, stored, storage.Bucket, region); err != nil {
+			return "", "", "", err
+		}
 		return existingAccess, existingSecret, region, nil
 	}
 
@@ -244,12 +251,41 @@ func (r *GeassDatabaseReconciler) provisionBackupStorage(ctx context.Context, pr
 			secret.Annotations = map[string]string{}
 		}
 		secret.Annotations[annotationBackupStorageConfig] = config
+		if accessKey != existingAccess {
+			delete(secret.Annotations, annotationBackupKeyActive)
+		}
 		secret.Data = backupCredentialData(accessKey, secretKey, region)
 		return nil
 	}); err != nil {
 		return "", "", "", err
 	}
+	if err := r.checkBackupKeyActive(ctx, secret, storage.Bucket, region); err != nil {
+		return "", "", "", err
+	}
 	return accessKey, secretKey, region, nil
+}
+
+// checkBackupKeyActive lists the bucket with its own key until that works once, so that no backup runs with a key
+// that AWS does not know yet.
+func (r *GeassDatabaseReconciler) checkBackupKeyActive(ctx context.Context, stored *corev1.Secret, bucket, region string) error {
+	if stored.Annotations[annotationBackupKeyActive] == valueTrue {
+		return nil
+	}
+	accessKey := secretValue(stored, platform.BackupSecretKeyAccessKeyID)
+	secretKey := secretValue(stored, platform.BackupSecretKeySecretAccessKey)
+	_, err := r.backupStorage(accessKey, secretKey, region).ListObjects(bucket, "geass-key-check/")
+	switch {
+	case err != nil && strings.Contains(err.Error(), "InvalidAccessKeyId"):
+		return fmt.Errorf("the new backup key is not active yet: %w", err)
+	case err != nil:
+		return nil // not about the key: the backups report it
+	}
+	patch := client.MergeFrom(stored.DeepCopy())
+	if stored.Annotations == nil {
+		stored.Annotations = map[string]string{}
+	}
+	stored.Annotations[annotationBackupKeyActive] = valueTrue
+	return r.Patch(ctx, stored, patch)
 }
 
 func backupStorageConfigHash(connection, bucket, region string) string {

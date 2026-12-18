@@ -8,6 +8,8 @@ import (
 // metricScope names what a set of metrics is about. Every query is built from one, so a request for a
 // service, a project or an environment can never read beyond the namespaces it was given.
 type metricScope struct {
+	// kubeletOnly reads machine use from the kubelets' metrics, for a cluster with no node exporter.
+	kubeletOnly bool
 	// namespaces are matched exactly. A scope with none matches nothing.
 	namespaces []string
 	// podPattern, when set, narrows the scope to pods whose name matches this (already escaped) regular expression.
@@ -92,6 +94,12 @@ func (m metricScope) queries() []metricSeriesQuery {
 	}
 	if m.all {
 		// What the machines themselves are doing, beside what the pods on them ask for.
+		if m.kubeletOnly {
+			return append(queries,
+				metricSeriesQuery{"nodeCpu", `sum(rate(node_cpu_usage_seconds_total[2m])) / sum(machine_cpu_cores)`},
+				metricSeriesQuery{"nodeMemory", `sum(node_memory_working_set_bytes) / sum(machine_memory_bytes)`},
+			)
+		}
 		queries = append(queries,
 			metricSeriesQuery{"nodeCpu", `1 - avg(rate(node_cpu_seconds_total{mode="idle"}[2m]))`},
 			metricSeriesQuery{"nodeMemory", `1 - sum(node_memory_MemAvailable_bytes) / sum(node_memory_MemTotal_bytes)`},

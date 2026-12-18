@@ -1,17 +1,5 @@
 /*
-Copyright 2026 Adegoke Adewoye.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Copyright 2026 Adegoke Adewoye. All rights reserved.
 */
 
 package v1alpha1
@@ -26,6 +14,7 @@ import (
 // GeassControlPlaneSpec describes one customer's K3s server. It runs as a pod on a Geass management cluster, with no
 // agent of its own: the customer's servers join it as K3s agents.
 // +kubebuilder:validation:XValidation:rule="has(oldSelf.datastore) == has(self.datastore) && (!has(self.datastore) || self.datastore == oldSelf.datastore)",message="datastore cannot be changed: the cluster's state stays where it was created"
+// +kubebuilder:validation:XValidation:rule="has(oldSelf.apiHost) == has(self.apiHost) && (!has(self.apiHost) || self.apiHost == oldSelf.apiHost)",message="apiHost cannot be changed: the customer's servers joined at it"
 type GeassControlPlaneSpec struct {
 	// version is the K3s release the server runs, such as v1.36.5+k3s1. A newer release upgrades the server. An older
 	// one is refused.
@@ -44,6 +33,15 @@ type GeassControlPlaneSpec struct {
 	// +kubebuilder:validation:Maximum=32767
 	// +optional
 	Port int32 `json:"port,omitempty"`
+
+	// apiHost serves the control plane on port 443 of the management cluster's ingress controller, chosen by the TLS
+	// server name, instead of on a node port. Point it, and the same name with "-relay" after its first label, at the
+	// management cluster. The customer's servers join at https://<apiHost>:443, and run a relay that takes their pods'
+	// connections to the API server there. It cannot be changed after the control plane is created.
+	// +kubebuilder:validation:MaxLength=240
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`
+	// +optional
+	APIHost string `json:"apiHost,omitempty"`
 
 	// hostnames are more names that the server's certificate is valid for.
 	// +optional

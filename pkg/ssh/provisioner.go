@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -106,15 +107,20 @@ func shellQuote(s string) string {
 // the agent it replaces the binary and restarts the service, which is how K3s is upgraded; the node's data, its
 // registration and its running containers are not touched.
 func installK3sCommand(in ProvisionInput) string {
+	exec := "agent"
+	if behindSNIRouter(in.ServerURL) {
+		exec = "agent --disable-apiserver-lb"
+	}
 	return fmt.Sprintf(
 		`curl -sfL https://get.k3s.io | \
  INSTALL_K3S_VERSION=%s \
- INSTALL_K3S_EXEC="agent" \
+ INSTALL_K3S_EXEC="%s" \
  K3S_URL=%s \
  K3S_TOKEN=%s \
  K3S_NODE_NAME=%s \
  sh -`,
 		shellQuote(in.K3sVersion),
+		exec,
 		shellQuote(in.ServerURL),
 		shellQuote(in.Token),
 		shellQuote(in.NodeName),
@@ -216,8 +222,8 @@ type reachabilityFailure struct {
 }
 
 func reachabilityFailures(in ProvisionInput) []reachabilityFailure {
-	url := in.ServerURL
-	lead := "cannot reach the cluster API at " + url + " from this node: "
+	serverURL := in.ServerURL
+	lead := "cannot reach the cluster API at " + serverURL + " from this node: "
 	check := "Check that spec.serverURL on the GeassCluster is the control plane's address on a network this node can reach"
 	ports := "and that TCP 6443 is open to this node, in the host firewall and in the provider's security group."
 	if in.MultiSite {
@@ -228,7 +234,7 @@ func reachabilityFailures(in ProvisionInput) []reachabilityFailure {
 		ports = "and that TCP 6443 is open on the control plane for traffic that arrives from the tailnet, and that the tailnet's access rules let this node reach it."
 	}
 
-	if platform.IsLoopbackURL(url) {
+	if platform.IsLoopbackURL(serverURL) {
 		// Whatever curl said, this is the cause: no machine but the control plane itself can use this address.
 		message := lead + "spec.serverURL on the GeassCluster is a loopback address, which means this node itself to anything " +
 			"that connects to it. Set it to the control plane's private address, or its public address when the nodes " +
@@ -363,4 +369,14 @@ func runStep(ctx context.Context, client *gossh.Client, name, cmd string) error 
 		}
 	}
 	return nil
+}
+
+// behindSNIRouter says the server is a hosted control plane on port 443, chosen by its host name. The agent then
+// connects to that name itself: its load balancer would dial the advertised address, with no name to route by.
+func behindSNIRouter(serverURL string) bool {
+	u, err := url.Parse(serverURL)
+	if err != nil || u.Port() != "443" {
+		return false
+	}
+	return net.ParseIP(u.Hostname()) == nil
 }

@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/degoke/geass/pkg/cloud"
+	"github.com/degoke/geass/pkg/platform"
+
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -389,8 +392,13 @@ func TestAReadyControlPlaneGetsGeassInstalledAndItsOwnOperator(t *testing.T) {
 	require.Contains(t, cc.applied, "geassapps.geass.geass.dev")
 	require.NotContains(t, cc.applied, "geasscontrolplanes.geass.geass.dev")
 	for _, name := range cc.applied {
-		require.True(t, strings.HasSuffix(name, ".geass.geass.dev"), "only Geass's own CRDs: %s", name)
+		if cc.appliedObjects[name]["kind"] == "CustomResourceDefinition" {
+			require.True(t, strings.HasSuffix(name, ".geass.geass.dev"), "only Geass's own CRDs: %s", name)
+		}
 	}
+	agent := cc.appliedObjects[secretsNodeName]
+	require.Equal(t, "DaemonSet", agent["kind"], "the secrets agent runs on the customer's servers")
+	require.Contains(t, fmt.Sprint(agent), "image:"+SecretsAgentImageFor(r.OperatorImage)+" ", "its own small image")
 	token := &corev1.Secret{}
 	require.NoError(t, cc.Get(context.Background(), client.ObjectKey{Namespace: "geass-system", Name: "geass-token"}, token))
 	require.Equal(t, controlPlaneSecret(t, r, "cp-token").Data["token"], token.Data["token"])
@@ -554,4 +562,182 @@ func TestACustomersDashboardIsPublishedWithSignInThroughTheProvider(t *testing.T
 	out = reconcileControlPlane(t, r, out)
 	require.True(t, apierrors.IsNotFound(r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp-dashboard"}, ing)))
 	require.Empty(t, out.Status.DashboardURL)
+}
+
+func TestADeletedControlPlaneDropsItsDatabaseFromTheSharedPostgreSQL(t *testing.T) {
+	cp := testControlPlane()
+	cp.Spec.Datastore = &geassv1alpha1.GeassControlPlaneDatastore{EndpointSecretRef: corev1.SecretKeySelector{
+		LocalObjectReference: corev1.LocalObjectReference{Name: "pg"}, Key: "endpoint"}}
+	endpoint := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "pg", Namespace: "customer-1"},
+		Data: map[string][]byte{"endpoint": []byte("postgres://k3s:pw@pg:5432/customer_1")}}
+	r := controlPlaneReconciler(t, cp, endpoint)
+	var dropped []string
+	r.DropDatastore = func(_ context.Context, endpoint string) error {
+		dropped = append(dropped, endpoint)
+		return nil
+	}
+	ctx := context.Background()
+	cp = reconcileControlPlane(t, r, cp)
+	require.Contains(t, cp.Finalizers, datastoreFinalizer)
+	require.Contains(t, controlPlaneSecret(t, r, "pg").Finalizers, datastoreFinalizer, "a deleted namespace keeps the endpoint")
+
+	require.NoError(t, r.Delete(ctx, cp))
+	_, err := r.Reconcile(ctx, reconcileRequest(cp))
+	require.NoError(t, err)
+	require.Empty(t, dropped, "the K3s server stops first, so kine cannot make the database again")
+	require.True(t, apierrors.IsNotFound(r.Get(ctx, client.ObjectKeyFromObject(cp), &appsv1.StatefulSet{})))
+
+	_, err = r.Reconcile(ctx, reconcileRequest(cp))
+	require.NoError(t, err)
+	require.Equal(t, []string{"postgres://k3s:pw@pg:5432/customer_1"}, dropped)
+	require.True(t, apierrors.IsNotFound(r.Get(ctx, client.ObjectKeyFromObject(cp), &geassv1alpha1.GeassControlPlane{})))
+	require.NotContains(t, controlPlaneSecret(t, r, "pg").Finalizers, datastoreFinalizer)
+}
+
+func TestTheDatastoreDatabaseComesFromTheEndpoint(t *testing.T) {
+	db, admin, err := kineDatabase("postgres://k3s:pw@pg:5432/customer_1?sslmode=disable")
+	require.NoError(t, err)
+	require.Equal(t, "customer_1", db)
+	require.Equal(t, "postgres://k3s:pw@pg:5432/postgres?sslmode=disable", admin)
+
+	db, _, err = kineDatabase("postgres://k3s:pw@pg:5432")
+	require.NoError(t, err)
+	require.Equal(t, kineDefaultDatabase, db)
+
+	for _, bad := range []string{"postgres://k3s:pw@pg/postgres", "postgres://k3s:pw@pg/template1", "mysql://k3s@tcp(db)/x"} {
+		_, _, err := kineDatabase(bad)
+		require.Error(t, err, bad)
+	}
+}
+
+type datastoreBucket struct{ objects map[string]bool }
+
+func (b *datastoreBucket) ListObjects(_, prefix string) ([]cloud.S3Object, error) {
+	var out []cloud.S3Object
+	for key := range b.objects {
+		if strings.HasPrefix(key, prefix) {
+			out = append(out, cloud.S3Object{Key: key})
+		}
+	}
+	return out, nil
+}
+
+func (b *datastoreBucket) DeleteObject(_, key string) error {
+	delete(b.objects, key)
+	return nil
+}
+
+func TestAControlPlaneStreamsItsDatastoreToTheManagementBucketAndDeletesItLater(t *testing.T) {
+	cp := testControlPlane()
+	cp.UID = "uid-1"
+	management := &geassv1alpha1.GeassCluster{ObjectMeta: metav1.ObjectMeta{Name: "geass", Namespace: platform.SystemNamespace},
+		Spec: geassv1alpha1.GeassClusterSpec{EtcdSnapshots: &geassv1alpha1.GeassClusterEtcdSnapshotsSpec{Bucket: "snapshots", Region: "eu-north-1"}}}
+	credentials := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: platform.EtcdSnapshotCredentialsSecretName, Namespace: platform.SystemNamespace},
+		Data: platform.EtcdSnapshotsCredentialsData("AKIA", "secret")}
+	r := controlPlaneReconciler(t, cp, management, credentials)
+	path := "geass-control-planes/customer-1/cp-uid-1"
+	bucket := &datastoreBucket{objects: map[string]bool{path + "/ltx/0/1.ltx": true, "geass/etcd-snapshot-1": true}}
+	r.NewS3 = func(region, endpoint, _, _ string) S3ObjectDeleter {
+		require.Equal(t, "eu-north-1", region)
+		require.Empty(t, endpoint)
+		return bucket
+	}
+	ctx := context.Background()
+	cp = reconcileControlPlane(t, r, cp)
+
+	condition := meta.FindStatusCondition(cp.Status.Conditions, controlPlaneBackups)
+	require.Equal(t, metav1.ConditionTrue, condition.Status)
+	require.Contains(t, condition.Message, "s3://snapshots/"+path)
+	spec := controlPlaneStatefulSet(t, r).Spec.Template.Spec
+	require.Equal(t, "restore", spec.InitContainers[1].Name, "the restore runs after the CAs are copied, before K3s")
+	require.Contains(t, spec.InitContainers[1].Args, "-if-db-not-exists")
+	require.Equal(t, "backup", spec.Containers[1].Name)
+	backup := controlPlaneSecret(t, r, "cp-datastore-backup")
+	require.Contains(t, string(backup.Data[datastoreBackupConfigKey]), "path: "+path)
+	require.Equal(t, "AKIA", string(backup.Data[datastoreBackupAccessKey]))
+
+	require.NoError(t, r.Delete(ctx, cp))
+	for range 2 {
+		_, err := r.Reconcile(ctx, reconcileRequest(cp))
+		require.NoError(t, err)
+	}
+	require.Equal(t, map[string]bool{"geass/etcd-snapshot-1": true}, bucket.objects, "only this control plane's copies go")
+	require.True(t, apierrors.IsNotFound(r.Get(ctx, client.ObjectKeyFromObject(cp), &geassv1alpha1.GeassControlPlane{})))
+}
+
+func TestAControlPlaneWithoutABucketSaysSoAndRunsK3sAlone(t *testing.T) {
+	cp := reconcileControlPlane(t, controlPlaneReconciler(t, testControlPlane()), testControlPlane())
+	condition := meta.FindStatusCondition(cp.Status.Conditions, controlPlaneBackups)
+	require.Equal(t, controlPlaneReasonBackupsOff, condition.Reason)
+}
+
+func TestAControlPlaneWithAnAPIHostIsServedOnPort443ByName(t *testing.T) {
+	cp := testControlPlane()
+	cp.Spec.Port = 0
+	cp.Spec.APIHost = "acme-api.app.example.com"
+	r := controlPlaneReconciler(t, cp)
+	routes := map[string]map[string]any{}
+	r.Client = interceptor.NewClient(r.Client.(client.WithWatch), interceptor.Funcs{
+		Apply: func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+			raw, err := json.Marshal(obj)
+			require.NoError(t, err)
+			fields := map[string]any{}
+			require.NoError(t, json.Unmarshal(raw, &fields))
+			routes[fields["metadata"].(map[string]any)["name"].(string)] = fields
+			return nil
+		},
+	})
+	cc := newCustomerCluster(t, r.Scheme, nil)
+	withCustomerCluster(r, cc)
+	reconcileControlPlane(t, r, cp)
+	rollOutControlPlane(t, r)
+	got := reconcileControlPlane(t, r, cp)
+
+	require.Equal(t, "https://acme-api.app.example.com:443", got.Status.Endpoint)
+	svc := &corev1.Service{}
+	require.NoError(t, r.Get(context.Background(), client.ObjectKeyFromObject(cp), svc))
+	require.Equal(t, corev1.ServiceTypeClusterIP, svc.Spec.Type, "no node port")
+
+	api := routes["cp-api"]["spec"].(map[string]any)
+	require.Equal(t, map[string]any{"passthrough": true}, api["tls"])
+	require.Equal(t, "HostSNI(`acme-api.app.example.com`)", api["routes"].([]any)[0].(map[string]any)["match"])
+	relay := routes["cp-relay"]["spec"].(map[string]any)
+	require.Equal(t, map[string]any{}, relay["tls"], "Traefik ends the relay's TLS with the wildcard certificate")
+	require.Equal(t, "HostSNI(`acme-api-relay.app.example.com`)", relay["routes"].([]any)[0].(map[string]any)["match"])
+
+	pod := controlPlaneStatefulSet(t, r).Spec.Template.Spec
+	require.Contains(t, pod.Containers[0].Args, "--advertise-address="+controlPlaneRelayAddress)
+	require.Contains(t, pod.Containers[0].Args, "--advertise-port=6443")
+	require.Contains(t, pod.Containers[0].Args, "--tls-san=acme-api.app.example.com")
+	require.Equal(t, "relay-address", pod.InitContainers[len(pod.InitContainers)-1].Name)
+
+	ds := cc.appliedObjects[controlPlaneRelayName]
+	require.NotNil(t, ds, "the customer's servers run the relay")
+	require.Contains(t, fmt.Sprint(ds), "snihost=acme-api-relay.app.example.com")
+}
+
+func TestTheCustomersOperatorSendsItsMetricsToTheManagementStore(t *testing.T) {
+	r := controlPlaneReconciler(t, testControlPlane())
+	r.MetricsStore = "http://geass-metrics.geass-control-planes.svc:8428"
+	withCustomerCluster(r, newCustomerCluster(t, r.Scheme, nil))
+	reconcileControlPlane(t, r, testControlPlane())
+	rollOutControlPlane(t, r)
+	reconcileControlPlane(t, r, testControlPlane())
+
+	args := customerOperator(t, r).Spec.Template.Spec.Containers[0].Args
+	require.Contains(t, args, "--metrics-store=http://geass-metrics.geass-control-planes.svc:8428")
+	require.Contains(t, args, "--metrics-tenant="+controlPlaneTenant(testControlPlane()))
+}
+
+func TestTheSecretsAgentImageIsTheOperatorsReleaseUnderItsOwnName(t *testing.T) {
+	for operator, agent := range map[string]string{
+		"ghcr.io/degoke/geass:v1.2.3":    "ghcr.io/degoke/geass-secrets:v1.2.3",
+		"geass-operator:v0.91.2":         "geass-secrets:v0.91.2",
+		"localhost:5000/geass:dev":       "localhost:5000/geass-secrets:dev",
+		"registry.local:5000/team/geass": "registry.local:5000/team/geass-secrets",
+	} {
+		require.Equal(t, agent, SecretsAgentImageFor(operator), operator)
+	}
+	r := &GeassControlPlaneReconciler{OperatorImage: "geass-operator:v1", SecretsAgentImage: "mirror.example/agent:v1"}
+	require.Equal(t, "mirror.example/agent:v1", r.secretsAgentImage(), "a set image wins")
 }

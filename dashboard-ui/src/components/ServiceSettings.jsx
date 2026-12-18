@@ -4,6 +4,7 @@ import { action, resourceName } from "@/lib/api";
 import { canMutate } from "@/lib/dashboard";
 import { alertUser, alertError } from "@/lib/notify";
 import { outOfMemoryNotice, settingsSavedMessage } from "@/lib/services";
+import { extraRoutes, joinCommandLine } from "@/lib/command-line";
 import { projectRegion, tagsInRegion } from "@/lib/placement";
 import { DeployHook } from "@/components/DeployHook";
 import { MemoryReserveHint } from "@/components/MemoryReserveHint";
@@ -72,8 +73,13 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
   const [dockerfile, setDockerfile] = useState(git?.dockerfile || "");
   const [watchPatterns, setWatchPatterns] = useState((git?.watchPatterns || []).join("\n"));
   const [buildCache, setBuildCache] = useState(Boolean(spec.build?.cache));
-  const [command, setCommand] = useState((spec.build?.command || []).join(" "));
-  const [args, setArgs] = useState((spec.build?.args || []).join(" "));
+  const [command, setCommand] = useState(joinCommandLine(spec.build?.command || []));
+  const [args, setArgs] = useState(joinCommandLine(spec.build?.args || []));
+  const [routes, setRoutes] = useState(extraRoutes(spec.ingress));
+  const [commit, setCommit] = useState(git?.commit || "");
+  const [registryUsername, setRegistryUsername] = useState("");
+  const [registryPassword, setRegistryPassword] = useState("");
+  const hasRegistryLogin = Boolean(spec.source?.image?.pullSecret?.name);
   const [workingDir, setWorkingDir] = useState(spec.build?.workingDir || "");
   const [healthPath, setHealthPath] = useState(probePath(spec.deploy?.readinessProbe));
   const [metrics, setMetrics] = useState(Boolean(spec.metrics?.enabled));
@@ -138,8 +144,8 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
                   onSubmit={save("source", fn
                     ? { functionRuntime }
                     : git
-                      ? { repository, branch, context, waitForCI: waitForCI ? "on" : "" }
-                      : { image })}
+                      ? { repository, branch, context, waitForCI: waitForCI ? "on" : "", commit: commit.trim() }
+                      : { image, ...(registryUsername.trim() || registryPassword ? { registryUsername: registryUsername.trim(), registryPassword } : {}) })}
                 >
                   {fn ? (
                     <ResourceSettingsBlock title="Function runtime">
@@ -176,8 +182,16 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
                       <ResourceSettingsBlock title="Wait for CI" description="Deploy only after GitHub Actions checks pass.">
                         <ToggleRow label="Wait for CI" checked={waitForCI} onChange={setWaitForCI} />
                       </ResourceSettingsBlock>
+                      <ResourceSettingsBlock title="Pin a commit">
+                        <SettingsPanel>
+                          <Field label="Commit SHA" description="Leave empty to follow the branch.">
+                            <Input value={commit} onChange={(event) => setCommit(event.currentTarget.value)} placeholder="3f9c2ab" />
+                          </Field>
+                        </SettingsPanel>
+                      </ResourceSettingsBlock>
                     </>
                   ) : (
+                    <>
                     <ResourceSettingsBlock title="Container image">
                       <SettingsPanel>
                         <Field label="Image">
@@ -185,6 +199,23 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
                         </Field>
                       </SettingsPanel>
                     </ResourceSettingsBlock>
+                      <ResourceSettingsBlock title="Registry login">
+                        {hasRegistryLogin ? (
+                          <SettingsPanel>
+                            <Muted size="sm">Login saved.</Muted>
+                            <Button type="button" variant="outline" size="sm" loading={saving === "registry"} onClick={save("registry", { removeRegistryLogin: "on" })}>Remove login</Button>
+                          </SettingsPanel>
+                        ) : null}
+                        <SettingsPanel>
+                          <Field label="Username">
+                            <Input value={registryUsername} onChange={(event) => setRegistryUsername(event.currentTarget.value)} autoComplete="off" />
+                          </Field>
+                          <Field label="Password or token">
+                            <Input type="password" value={registryPassword} onChange={(event) => setRegistryPassword(event.currentTarget.value)} autoComplete="new-password" />
+                          </Field>
+                        </SettingsPanel>
+                      </ResourceSettingsBlock>
+                    </>
                   )}
                   {saveButton("source")}
                 </FormStack>
@@ -197,6 +228,7 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
                   className="rw-rail-form"
                   onSubmit={save("networking", {
                     host: host.trim(),
+                    routes,
                     tls: tls ? "on" : "",
                     dnsVerification: dnsVerification ? "on" : "",
                     port: port.trim(),
@@ -220,6 +252,9 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
                     <SettingsPanel className="rw-resource-settings-panel-spaced">
                       <Field label="Custom domain" description="Point a DNS record at your cluster first.">
                         <Input value={host} onChange={(event) => setHost(event.currentTarget.value)} placeholder="api.example.com" />
+                      </Field>
+                      <Field label="More routes" description="One host or host/path on each line.">
+                        <Textarea rows={3} value={routes} onChange={(event) => setRoutes(event.currentTarget.value)} placeholder={"www.example.com\nexample.com/docs"} />
                       </Field>
                       <Field label="Port" description="Defaults to 8080.">
                         <Input type="number" min="1" max="65535" value={port} onChange={(event) => setPort(event.currentTarget.value)} placeholder="8080" />

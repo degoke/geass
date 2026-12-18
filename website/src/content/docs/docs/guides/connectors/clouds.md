@@ -252,22 +252,9 @@ Notes on the policy:
   }
   ```
 
-- If Geass opens the [control plane firewall](/docs/guides/node-pools/#let-geass-open-the-control-plane) on the
-  security group of the control plane, add this statement. The key can be this key, or the key of another connection
-  to the same account. Geass marks each rule that it adds with the description `geass`.
-
-  ```json
-  {
-    "Sid": "OpenTheControlPlanesGroup",
-    "Effect": "Allow",
-    "Action": ["ec2:AuthorizeSecurityGroupIngress", "ec2:RevokeSecurityGroupIngress"],
-    "Resource": "arn:aws:ec2:eu-north-1:123456789012:security-group/sg-0abc123"
-  }
-  ```
-
 - For spot machines, the account also needs the Spot service-linked role that AWS requires. This policy does not
   cover it. If AWS refuses a spot launch, the error names the missing action.
-- This policy, with the region guard and the control plane statement, ran against a live account in `eu-north-1`.
+- This policy, with the region guard, ran against a live account in `eu-north-1`.
   A call that the policy refuses shows as the message of the machine, and names the action. A service control policy
   of an AWS organization can also refuse a launch. The message then names that policy.
 
@@ -285,8 +272,7 @@ gives no prices, so the list shows the smallest size first.
 **Worth knowing.**
 
 - Geass makes the security group `geass-<cluster>` one time, in the VPC of the subnet. The group lets in tcp 22 and
-  10250 from the control plane. In a multi-site cluster, it also lets in udp 51820 from anywhere. Geass does not change
-  rules on other ports.
+  10250 from the addresses of your nodes and of Geass. Geass does not change rules on other ports.
 - Instances accept only IMDSv2 with one network hop. So your services cannot read the credentials of the instance.
 - Geass launches burstable instances (the `t` families) with standard credits. The AWS default, unlimited, can bill
   more than the hourly price.
@@ -375,15 +361,10 @@ the machine to that private network.
 **Worth knowing.**
 
 - A read-only token passes the check, and fails at the first machine. The connection warns about this.
-- Geass makes the firewall `geass-<cluster>` one time. It lets in tcp 22 and 10250 from the control plane, or SSH
-  from anywhere when Geass knows no control plane address. In a multi-site cluster, it also lets in udp 51820 from
-  anywhere. The firewall drops all other incoming traffic.
+- Geass makes the firewall `geass-<cluster>` one time. It lets in tcp 22 and 10250 from the addresses of your nodes
+  and of Geass. The firewall drops all other incoming traffic.
 - The machine gets a public IPv4 address and no IPv6 address. Hetzner releases the address when Geass deletes the
   server.
-- Hetzner is one of the two clouds where Geass can open the
-  [control plane firewall](/docs/guides/node-pools/#let-geass-open-the-control-plane). Geass adds rules with the
-  description `geass-access` to the firewall that you name, and removes them when the machine goes.
-
 ## Your own service (webhook)
 
 Use a webhook for a provider that Geass has no driver for. For example, a hosting company with its own API, a
@@ -431,13 +412,10 @@ For each machine, Geass makes these things:
 - **Labels**: `geass-managed=true`, `geass-cluster`, `geass-pool`, and `geass-node`. Geass finds its machines by these
   labels. The labels also stop one Geass installation from touching the machines of another installation in the same
   account.
-- **A firewall**, for each cloud that has an API for one. The firewall lets in tcp 22 and 10250 from the control
-  plane, and udp 51820 in a multi-site cluster. Geass never edits a firewall that you name in the settings of a pool.
+- **A firewall**, for each cloud that has an API for one. The firewall lets in tcp 22 and 10250 from the addresses of
+  your nodes and of Geass. Geass never edits a firewall that you name in the settings of a pool.
 - **Nothing else that bills.** Geass makes no snapshots or backups. The disk and the address of a machine are deleted
   with it.
-
-The firewall of the control plane is different. Only AWS and Hetzner connections can change it, and only when you
-name it in a pool. See [Let Geass open the control plane](/docs/guides/node-pools/#let-geass-open-the-control-plane).
 
 ## Prices and billing
 
@@ -495,7 +473,7 @@ To try a cloud safely, do these steps:
 5. In the console of the cloud, make sure that nothing is left.
 6. Then increase the numbers.
 
-If something behaves differently from this page, [open an issue](https://github.com/degoke/geass/issues).
+If something behaves differently from this page, contact support at [rungeass.com](https://rungeass.com).
 
 ## Troubleshooting
 
@@ -532,27 +510,10 @@ deleted at the cloud. Delete the pool or the machines first.
 delete the machines in the console of the cloud. When you remove a connection, Geass does not revoke its credentials
 at the cloud. Revoke them at the cloud too.
 
-## Under the hood
-
-- A connection for machines is a `GeassCloudConnection` in `geass-system`, with `Compute` in `spec.purposes` and no
-  `spec.project`. Its credentials are in the Secret `<name>-credentials`, with the keys from
-  [the table](#the-clouds). See [GeassCloudConnection](/docs/reference/resources/geass-cloud-connection/).
-- The `Ready` condition is `True` when the cloud accepts the credentials. It is `False` with `VerificationFailed` or
-  `CredentialsMissing` otherwise.
-- After you change a Secret by hand, run `geass connections verify NAME` to check it now.
-- To go from temporary credentials back to the key of an IAM user, you can also remove `sessionToken` and `expiresAt`
-  from the Secret.
-
-```bash title="Inspect connections"
-kubectl -n geass-system get geasscloudconnections
-kubectl -n geass-system get geasscloudconnection hetzner -o yaml
-```
-
 ## Related
 
 - [Node pools and autoscaling](/docs/guides/node-pools/)
-- [Add servers](/docs/getting-started/add-servers/)
+- [Connect a server](/docs/getting-started/add-servers/)
 - [Cloud connectors](/docs/guides/connectors/)
 - [Connect AWS](/docs/guides/connectors/aws/) (buckets and backups)
-- [Nodes at more than one provider](/docs/operations/multi-provider/)
 - [Security](/docs/operations/security/)

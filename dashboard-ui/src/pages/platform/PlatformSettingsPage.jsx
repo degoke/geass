@@ -5,11 +5,12 @@ import { AddonSettings } from "@/components/AddonSettings";
 import { AlertSettings } from "@/components/AlertSettings";
 import { AuthSettings } from "@/components/AuthSettings";
 import { UsersSettings } from "@/components/UsersSettings";
+import { SecretsKeySettings } from "@/components/SecretsKeySettings";
 import { RegistrySettings } from "@/components/RegistrySettings";
 import { AppLink } from "@/components/AppLink";
 import { Button, KeyValueTable } from "@/components/geass-ui";
 import { SETTINGS_LINKS } from "@/lib/platform-nav";
-import { canMutate, isPlatformSession } from "@/lib/dashboard";
+import { canMutate, isHosted, isPlatformSession } from "@/lib/dashboard";
 import { SettingsDivider, SettingsPanel, SettingsSection } from "@/layout/SettingsShell";
 import { DomainSettingsPage } from "@/pages/platform/DomainSettingsPage";
 import { ClusterCapacityPage } from "@/pages/platform/ClusterCapacityPage";
@@ -64,7 +65,7 @@ export function PlatformSettingsPage({ data, page, reload }) {
     refetchOnMount: "always",
   });
   // Everything but the tokens is the platform's: an organization's administrators are not offered it, and would be refused.
-  if (page !== "tokens" && page !== "alerts" && page !== "registry" && !isPlatformSession(data)) {
+  if (page !== "tokens" && page !== "alerts" && page !== "registry" && page !== "secrets" && !isPlatformSession(data)) {
     return (
       <SettingsSection title="Settings" flat>
         <p className="rw-rail-body">Only the platform's administrators can change these.</p>
@@ -100,6 +101,13 @@ export function PlatformSettingsPage({ data, page, reload }) {
       </SettingsSection>
     );
   }
+  if ((page === "auth" || page === "users") && isHosted(data)) {
+    return (
+      <SettingsSection title="Settings" flat>
+        <p className="rw-rail-body">People sign in with their Geass account.</p>
+      </SettingsSection>
+    );
+  }
   if (page === "auth") {
     return (
       <SettingsSection title="Sign-in" flat>
@@ -125,6 +133,13 @@ export function PlatformSettingsPage({ data, page, reload }) {
     return (
       <SettingsSection title="Alerts" flat>
         <AlertSettings mutable={canMutate(data)} projects={list(data, "projects")} org={!isPlatformSession(data)} />
+      </SettingsSection>
+    );
+  }
+  if (page === "secrets") {
+    return (
+      <SettingsSection title="Secrets key" flat>
+        <SecretsKeySettings mutable={canMutate(data)} />
       </SettingsSection>
     );
   }

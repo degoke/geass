@@ -13,6 +13,69 @@ new version.
 
 ## [Unreleased]
 
+### Added
+
+- **Management servers for hosted Geass.** `geass install --management` installs the control plane host. The host runs
+  each customer's K3s server as a pod, and each customer's Geass operator beside it.
+- **One port for all control planes.** A GeassControlPlane with `spec.apiHost` is served on port 443 by name, with TLS
+  SNI. Customer servers join with `--disable-apiserver-lb`, and a relay on each server carries pod traffic to the API
+  server.
+- **Datastore backups.** Each customer's SQLite datastore streams to the bucket of the management server's etcd
+  snapshots with Litestream. An empty volume is restored from the bucket before K3s starts.
+- **Metrics in one store.** The management server runs VictoriaMetrics. Each customer's operator sends its cluster's
+  metrics there with the label `geass_tenant`, and the customer's dashboard reads only its own.
+- **Secrets that only customer servers can open.** On hosted Geass, the dashboard and the command line seal each secret
+  with the public key of the customer's servers. Apps get sealed secrets as files in `/secrets`, through the Secrets
+  Store CSI Driver. **Settings** > **Secrets key** downloads the recovery key one time, and restores the key to a new
+  server.
+- **A small image for the secrets agent.** Customer servers pull `ghcr.io/degoke/geass-secrets`, a public image of the
+  agent alone, and not the operator image. `--secrets-agent-image` sets another image on the management server.
+- **Events and runs.** The **Events** tab of a service, a database, or a bucket shows what the cluster reported about
+  it in the last hour. The **Runs** tab lists the scheduled runs of a function, the backups of a database, and the steps
+  of a logical database, with the output of each run. The commands are `geass apps|databases|stores events` and
+  `geass apps|databases runs`. The MCP tools are `resource_events`, `list_runs`, and `run_logs`. Viewers cannot read
+  them.
+- **More routes for a service.** **More routes** under **Networking** adds hostnames and paths to one service. The
+  command is `geass apps update web --route www.example.com`.
+- **Pin a commit.** **Pin a commit** under **Source** builds one commit of a repository service and ignores pushes.
+- **Private images.** **Registry login** under **Source** pulls an image from a private registry. Your servers read
+  the login to pull the image, so it is not sealed. Use a read-only token.
+- **`geass apps update`** and the MCP tool `update_app` change the routes, the start command, and the pinned commit.
+- **Replace a PlanetScale token.** `geass connections update NAME --credential-file token=-` replaces the token of a
+  PlanetScale connection.
+
+### Changed
+
+- **Start arguments with spaces.** **Command** and **Arguments** are split as a shell splits words. To keep a space
+  in one argument, put the argument in quotes.
+- **Proprietary license.** Geass is no longer open source. Versions published earlier under the Apache License 2.0 stay
+  under that license.
+- **The command line downloads from rungeass.com.** Run `curl -sfL https://rungeass.com/install-cli.sh | sh`. The
+  binaries are at `https://rungeass.com/cli/<version>/`.
+
+- **Add-ons on first use.** A hosted customer cluster installs cert-manager when the first ingress asks for a
+  certificate, and KEDA when the first app asks to scale to zero. Its Traefik Hub CRDs have open schemas, which
+  use less memory.
+- **Hosted dashboards hide Domain and Organizations.** rungeass sets a customer's dashboard address and organizations,
+  so the dashboard does not ask for a domain.
+- **Delete removes the shared database.** When a control plane with `spec.datastore` is deleted, its database is
+  dropped from the shared PostgreSQL.
+
+### Removed
+
+- **The public install script and the install guides.** Geass is a hosted service. Customer dashboards have no
+  password sign-in, no **Settings** > **Sign-in**, and no **Settings** > **Users**.
+- **`kubectl` in the docs and the console.** Customers use the dashboard and the command line. The resource reference
+  pages and the **Copy kubectl command** button are gone.
+
+### Fixed
+
+- **A failed service starts again after you change it.** Before, a service with **Failed** stayed failed after a
+  change to its settings. This also applied to databases, buckets, and projects.
+- **A save right after another change is not lost.** A save could fail with "could not complete the request" when
+  Geass had just updated the status of the service. For example, this happened to `geass apps update` just after
+  `geass apps create`.
+
 ## [0.0.1] - 2026-12-14
 
 The first public release, open source under the Apache License 2.0.

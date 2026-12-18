@@ -99,7 +99,7 @@ func TestRestoringADatabaseIsNotCountedAsAFailure(t *testing.T) {
 }
 
 func TestApplyNotReady_aMissingRegistryIsAWaitNotAFailure(t *testing.T) {
-	message := "no container registry is set for builds: set one under Settings > Registry, or set spec.build.registry.repository on the service"
+	message := "no container registry is set for builds: set one under Settings > Registry"
 	retry := ReconcileRetryState{Failures: ReconcileFailureThreshold}
 	started := metav1.NewTime(time.Now().Add(-2 * ReconcileFailureMaxDuration))
 	retry.FailureStarted = &started

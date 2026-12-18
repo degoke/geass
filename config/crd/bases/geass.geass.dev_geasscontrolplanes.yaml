@@ -60,6 +60,15 @@ spec:
                 x-kubernetes-validations:
                 - message: address must be an IP address
                   rule: isIP(self)
+              apiHost:
+                description: |-
+                  apiHost serves the control plane on port 443 of the management cluster's ingress controller, chosen by the TLS
+                  server name, instead of on a node port. Point it, and the same name with "-relay" after its first label, at the
+                  management cluster. The customer's servers join at https://<apiHost>:443, and run a relay that takes their pods'
+                  connections to the API server there. It cannot be changed after the control plane is created.
+                maxLength: 240
+                pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$
+                type: string
               dashboard:
                 description: dashboard publishes the customer's dashboard at a host
                   name, with sign-in through an OpenID Connect provider.
@@ -340,6 +349,10 @@ spec:
                 it was created'
               rule: has(oldSelf.datastore) == has(self.datastore) && (!has(self.datastore)
                 || self.datastore == oldSelf.datastore)
+            - message: 'apiHost cannot be changed: the customer''s servers joined
+                at it'
+              rule: has(oldSelf.apiHost) == has(self.apiHost) && (!has(self.apiHost)
+                || self.apiHost == oldSelf.apiHost)
           status:
             description: status defines the observed state of GeassControlPlane
             properties:

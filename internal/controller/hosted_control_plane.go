@@ -1,17 +1,5 @@
 /*
-Copyright 2026 Adegoke Adewoye.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Copyright 2026 Adegoke Adewoye. All rights reserved.
 */
 
 package controller
@@ -23,6 +11,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/degoke/geass/pkg/release"
 )
@@ -91,4 +80,11 @@ func CachedOutboundIP(detect OutboundIPFunc, ttl time.Duration, now func() time.
 		ip, fetched = got, now()
 		return ip, nil
 	}
+}
+
+// hostedControlPlane says the cluster's control plane runs outside it, as for a customer of hosted Geass: the
+// cluster has no control plane node. Each add-on then costs the host memory, so add-ons wait for their first use.
+func hostedControlPlane(ctx context.Context, c client.Reader) (bool, error) {
+	nodes, err := controlPlaneNodes(ctx, c)
+	return err == nil && len(nodes) == 0, err
 }

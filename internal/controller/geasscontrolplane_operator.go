@@ -93,6 +93,22 @@ func (r *GeassControlPlaneReconciler) bootstrapCustomerCluster(ctx context.Conte
 	if err := r.applyCustomerSignIn(ctx, c, cp); err != nil {
 		return err
 	}
+	if cp.Status.OperatorImage == r.OperatorImage {
+		return nil
+	}
+	for _, obj := range secretsNodeObjects(r.secretsAgentImage()) {
+		if err := c.Apply(ctx, client.ApplyConfigurationFromUnstructured(mustUnstructured(obj)),
+			client.FieldOwner(controlPlaneFieldOwner), client.ForceOwnership); err != nil {
+			return fmt.Errorf("run the secrets agent on the customer's servers: %w", err)
+		}
+	}
+	if cp.Spec.APIHost != "" {
+		relay := apiServerRelay(cp.Spec.APIHost)
+		if err := c.Apply(ctx, client.ApplyConfigurationFromUnstructured(mustUnstructured(relay)),
+			client.FieldOwner(controlPlaneFieldOwner), client.ForceOwnership); err != nil {
+			return fmt.Errorf("run the API server relay on the customer's servers: %w", err)
+		}
+	}
 	cp.Status.OperatorImage = r.OperatorImage
 	return nil
 }
@@ -172,6 +188,10 @@ func (r *GeassControlPlaneReconciler) ensureCustomerOperator(ctx context.Context
 		deploy.Spec.Strategy = appsv1.DeploymentStrategy{Type: appsv1.RecreateDeploymentStrategyType}
 		deploy.Spec.Template.Labels = labels
 		deploy.Spec.Template.Spec = customerOperatorPodSpec(cp, r.OperatorImage)
+		if r.MetricsStore != "" {
+			manager := &deploy.Spec.Template.Spec.Containers[0]
+			manager.Args = append(manager.Args, "--metrics-store="+r.MetricsStore, "--metrics-tenant="+controlPlaneTenant(cp))
+		}
 		return controllerutil.SetControllerReference(cp, deploy, r.Scheme)
 	})
 	return deploy, err
@@ -244,4 +264,9 @@ func deploymentAvailable(deploy *appsv1.Deployment) bool {
 		}
 	}
 	return false
+}
+
+// controlPlaneTenant keeps the customer's metrics apart in the management server's metrics store.
+func controlPlaneTenant(cp *geassv1alpha1.GeassControlPlane) string {
+	return cp.Namespace + "/" + cp.Name
 }

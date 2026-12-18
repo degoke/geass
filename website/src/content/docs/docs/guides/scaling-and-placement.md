@@ -16,7 +16,7 @@ When your servers are full, a [node pool](/docs/guides/node-pools/) can add serv
 
 - To change the region, site, and tags of a server, you need the admin role. Viewers and observers can only read them.
 - To select **Run on** tags for a service or database, you must be a signed-in admin. API tokens cannot set them.
-- Placement matters only when you have more than one server. To add servers, see [Add servers](/docs/getting-started/add-servers/).
+- Placement matters only when you have more than one server. To add servers, see [Connect a server](/docs/getting-started/add-servers/).
 - To see how full your servers are, open the **Usage** page. See [Usage and capacity](/docs/guides/usage-and-capacity/).
 
 ## The words
@@ -255,7 +255,7 @@ When Geass refuses work after the dashboard check, the work shows **Unavailable*
 
 ## Add capacity
 
-1. Add a server. See [Add servers](/docs/getting-started/add-servers/), or let an autoscaling [node pool](/docs/guides/node-pools/) add it. For a regional shortage, give the server the region and tags that the work needs.
+1. Add a server. See [Connect a server](/docs/getting-started/add-servers/), or let an autoscaling [node pool](/docs/guides/node-pools/) add it. For a regional shortage, give the server the region and tags that the work needs.
 2. Or make room free. Lower a size or the copies, delete work that you do not use, or turn off a reservation.
 3. Open the **Usage** page. The new server appears in **Summary** when it is ready.
 
@@ -270,7 +270,7 @@ To remove a server, open its menu on the **Usage** page, and select **Remove**. 
 ## Troubleshooting
 
 **A service stays at "Setting up".**
-The service has no server to run on. See [Under the hood](#under-the-hood) to read the reason. These are the usual causes:
+The service has no server to run on. To read the reason, run `geass status APP`. These are the usual causes:
 
 - The servers are full. See the **Usage** page.
 - No server has the region or tags that the service asks for.
@@ -303,41 +303,12 @@ See the caution in [Autoscaling](#autoscaling).
 **Services wait, and no server is added.**
 Only a pool adds servers. If you have a pool, its region and tags must match the project, and it must be below its most servers. See [Node pools](/docs/guides/node-pools/#troubleshooting).
 
-## Under the hood
-
-A region is the node label `topology.kubernetes.io/region`, and a site is `topology.kubernetes.io/zone`. A tag is `tag.geass.dev/<tag>=true`. A reserved tag adds the taint `tag.geass.dev/<tag>=reserved:NoSchedule`, and a compliance tag adds `tag.geass.dev/<tag>=compliance:NoSchedule`. Autoscaling uses a HorizontalPodAutoscaler. A database records its placement in the annotation `geass.dev/node-placement`.
-
-If a `GeassNode` declares a `placement`, do not label that node by hand. Geass removes the labels that the declaration does not list. Change the `GeassNode`, or use the dashboard.
-
-**Cordon** runs the same change as `kubectl cordon <node>`, and **Uncordon** runs `kubectl uncordon <node>`.
-
-To see why a service waits, read the events of its pod:
-
-```bash
-kubectl get pods -n <project>-<environment> -o wide
-kubectl -n <project>-<environment> describe pod <pod>
-```
-
-- "Insufficient cpu" or "Insufficient memory" means that the servers are full.
-- "didn't match Pod's node affinity/selector" means that no server has the region or tags.
-- "had untolerated taint" means that the server is reserved for another tag.
-
-To read the exact capacity message of a service, and to see placement, run these commands:
-
-```bash
-kubectl -n geass-system get geassapp web -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}{"\n"}'
-kubectl get nodes -L topology.kubernetes.io/region,topology.kubernetes.io/zone
-kubectl get nodes -o custom-columns='NODE:.metadata.name,TAINTS:.spec.taints[*].key'
-kubectl -n longhorn-system get pods -o wide
-```
-
 ## Related
 
 - [Sleep when idle](/docs/guides/scale-to-zero/)
 - [Compliance node tags](/docs/guides/compliance-tags/)
 - [Usage and capacity](/docs/guides/usage-and-capacity/)
 - [Node pools and autoscaling](/docs/guides/node-pools/)
-- [Add servers](/docs/getting-started/add-servers/)
+- [Connect a server](/docs/getting-started/add-servers/)
 - [High availability](/docs/operations/high-availability/)
 - [Storage](/docs/guides/storage/)
-- [Nodes at more than one provider](/docs/operations/multi-provider/)

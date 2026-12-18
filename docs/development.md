@@ -18,7 +18,7 @@ propose a change.
 
 ```text
 cmd/main.go            the operator: controllers, the dashboard and the JSON API, in one binary
-cmd/geass/             the installer: installs or updates K3s and Geass on a server
+cmd/geass/             the installer: installs or updates a Geass management server
 cmd/geass-cli/         the geass command line, including the MCP server (geass mcp)
 api/v1alpha1/          the custom resource types (+kubebuilder markers); zz_generated.* is generated
 internal/controller/   reconciliation: one controller per resource, plus capacity, cluster issuer, K3s upgrade
@@ -36,7 +36,7 @@ dashboard-ui/          the React dashboard (Vite, Mantine); builds into internal
 website/               the public site and user documentation (Astro, Starlight)
 geass-brand/           logos, icons and design tokens
 hack/                  helper programs and scripts: crd compatibility, release, load test, k3s test clusters
-scripts/               install.sh and install-cli.sh, which are published with every release
+scripts/               install-cli.sh, which is published with every release
 test/                  e2e (kind), k3sintegration (real k3s), upgrade (CRD upgrade), limits, scripts
 docs/                  this guide, the release process, the design guide
 ```
@@ -88,7 +88,7 @@ cannot be ordered.
 | Kind | Command | What it needs | What it covers |
 | --- | --- | --- | --- |
 | Unit and envtest | `make test` | Go. The first run downloads a real `kube-apiserver` and `etcd`. | Controllers against a real API server, the dashboard and API, the CLI, the installer's logic, the CRD upgrade test. |
-| Install scripts | `sh test/scripts/install-scripts-test.sh` | a POSIX shell | `install.sh` and `install-cli.sh` against a release laid out in a directory: checksum, tamper and missing-file cases. |
+| Install scripts | `sh test/scripts/install-scripts-test.sh` | a POSIX shell | `install-cli.sh` against a release laid out in a directory: checksum, tamper and missing-file cases. |
 | End to end | `make test-e2e` | Docker and kind | The operator deployed into a kind cluster. |
 | k3s integration | `eval "$(make -s k3s-up)"`, then `make test-k3s-serverless`, `test-k3s-objectstorage`, `test-k3s-limits` | Docker | Things only a real k3s has: its Helm controller, Traefik, KEDA, object storage, network policy. See [test/k3sintegration/README.md](../test/k3sintegration/README.md). |
 | High availability | `make test-k3s-ha` | Docker | A three-server K3s where the server running the operator is taken down. |

@@ -1,17 +1,18 @@
 ---
 title: "What is Geass"
-description: "Geass is open-source software that gives your own servers the workflow of a managed cloud: projects, deploys, databases, buckets, backups, and logs."
+description: "Geass gives your own servers the workflow of a managed cloud: projects, deploys, databases, buckets, backups, and logs. Geass runs the control plane."
 ---
 
-Geass gives a VPS, a bare-metal machine, or a group of servers the workflow of a managed cloud. You install Geass on a
-Linux server with one command. Then you work in a web dashboard:
+Geass gives a VPS, a bare-metal machine, or a group of servers the workflow of a managed cloud. You sign up for Geass,
+and you connect your servers. Then you work in a web dashboard:
 
 1. Create a project.
 2. Add services, databases, and buckets to it.
 3. Review what changed, and click **Deploy changes**.
 
-Geass runs what you deployed. It connects your services to their databases, gives them domains and HTTPS, backs up
-their data, and shows you their logs and metrics. You keep the servers, the data, and the bill.
+Geass runs what you deployed on your servers. It connects your services to their databases, gives them domains and
+HTTPS, backs up their data, and shows you their logs and metrics. Geass runs the control plane of your cluster on its
+own machines. You keep the servers, the data, and the bill for the servers.
 
 You can do the same work from a terminal with the `geass` command line, or an AI agent can do it through the MCP
 server.
@@ -50,21 +51,28 @@ server.
 - **Watch what runs.** Read metrics and live logs, open a terminal in a service, and query a database. Get an
   [alert](/docs/guides/alerts/) in Slack or by email when something breaks. See
   [Logs, metrics, and terminal](/docs/guides/observability/).
-- **Add servers.** Add a server that you have, or let Geass create one at a cloud. See
-  [Add servers](/docs/getting-started/add-servers/).
+- **Add servers.** Connect a server that you have, or let Geass create one at a cloud. See
+  [Connect a server](/docs/getting-started/add-servers/).
 - **Automate.** Use the [command line](/docs/guides/command-line/), the [MCP server](/docs/guides/mcp-server/), or the
   [REST API](/docs/reference/rest-api/). Each one uses an API token with the access level that you select. See
-  [Users and API tokens](/docs/guides/users-and-tokens/).
+  [People and API tokens](/docs/guides/users-and-tokens/).
 
 ## What you do and what Geass does
 
 | You | Geass |
 | --- | --- |
-| Rent or own the servers, and keep their operating system up to date | Installs and runs everything that your services need on those servers |
+| Rent or own the servers, and keep their operating system up to date | Runs the control plane of your cluster, and installs on your servers what your services need |
 | Open ports 80 and 443, and set up DNS | Gets HTTPS certificates and routes traffic to your services |
 | Decide when to add a server, or set a limit for a [node pool](/docs/guides/node-pools/) | Places your services on the servers that have room, and adds or removes pool servers within your limit |
 | Give Geass access to your accounts at AWS, Cloudflare, GitHub, and other clouds | Uses those accounts only for the features that you set up |
-| Decide when to update to a new release | Updates in place when you run the installer again, and keeps your data |
+| Invite people to your organization in your Geass account | Signs them in to your dashboard with the role that your organization gives them |
+
+## Where your apps and data run
+
+- Your services, databases, buckets, and their data run only on your servers.
+- App traffic goes straight to your servers. It does not pass through Geass machines.
+- The control plane of your cluster and your dashboard run on Geass machines. Each customer has a control plane of
+  their own.
 
 ## When Geass fits, and when it does not
 
@@ -73,50 +81,30 @@ and it grows when you add more.
 
 Know these limits before you commit:
 
-- **It is not a managed service.** Nobody runs your servers for you, and there is no uptime guarantee.
-- **A new install has one main server.** If you lose that server, the dashboard stops until it comes back. To survive
-  the loss of one server, add two more main servers. See [High availability](/docs/operations/high-availability/).
-- **You start the updates.** Nothing updates Geass automatically. To update, run the installer again. See
-  [Update Geass](/docs/operations/upgrading/).
+- **Geass does not run your servers.** You keep their operating system up to date, and you replace a server that
+  fails.
+- **One server is one point of failure.** To keep a database running when a server is lost, use three servers. See
+  [High availability](/docs/operations/high-availability/).
 - **HTTPS needs an email address.** Let's Encrypt needs a contact address before Geass can get certificates. See
-  [HTTPS certificates](/docs/getting-started/install/#https-certificates).
-- **Two roles for people.** Dashboard users are admins or viewers. To invite people or to use teams, connect an identity
-  provider. See [Sign in with an identity provider](/docs/guides/external-sign-in/).
-- **Some features are experimental.** Servers at different providers in one cluster, and servers that Geass creates at a
-  cloud, are experimental. Only the Amazon EC2 driver has run against a live account. See
+  [Set the certificate email](/docs/getting-started/connect-domain/#1-set-the-certificate-email).
+- **Two roles for people.** People in the dashboard are admins or viewers. Their role comes from their role in your
+  organization. See [Roles](/docs/getting-started/sign-in/#roles).
+- **Some features are experimental.** Servers that Geass creates at a cloud are experimental. Only the Amazon EC2
+  driver has run against a live account. See
   [Cloud connections for machines](/docs/guides/connectors/clouds/#how-far-to-trust-it).
-- **It needs the internet.** The installer downloads from public hosts. There is no offline install.
 
 ## How it compares to a managed cloud
 
 The workflow is the same. You describe what you want, review it, and deploy it. Then you read its status, metrics, and
-logs in one place. The difference is where it runs and who is responsible:
+logs in one place. The difference is where it runs:
 
-- A managed cloud runs the machines and the platform for you, and it bills you for them.
-- Geass is software that you run on machines that you pay for directly. You keep the control and the data.
-
-## Under the hood
-
-Geass installs [K3s](https://k3s.io/), a small Kubernetes distribution, and runs on it. Each project environment is a
-Kubernetes namespace, and each service is a Kubernetes workload. You never have to use Kubernetes directly. If you want
-the details, see [How Geass works](/docs/overview/how-it-works/).
-
-## License
-
-Geass is licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). The full text is in the
-`LICENSE` file in the repository. In short, you can use, copy, modify, and redistribute Geass for any purpose, including
-commercially and as a hosted service. You must do these things:
-
-- Keep the copyright and license notices.
-- Include the license with each copy that you redistribute.
-- Mark the files that you changed.
-
-If you are not sure that the license covers your use, read the license or ask a lawyer. This page is not legal advice.
+- A managed cloud runs the machines for you, and it bills you for them.
+- With Geass, your work runs on machines that you pay for directly. You keep the control and the data.
 
 ## Where to start
 
-1. Check the [requirements](/docs/getting-started/requirements/).
-2. [Install Geass](/docs/getting-started/install/).
-3. [Open the dashboard](/docs/getting-started/sign-in/).
+1. [Sign up](/docs/getting-started/sign-in/).
+2. Check the [server requirements](/docs/getting-started/requirements/).
+3. [Connect a server](/docs/getting-started/add-servers/).
 4. [Deploy your first app](/docs/getting-started/first-app/).
 5. [Put it on your domain](/docs/getting-started/connect-domain/).

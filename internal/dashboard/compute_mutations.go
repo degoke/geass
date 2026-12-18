@@ -928,16 +928,16 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request, connec
 	if _, ok := r.Form[formPoolRegion]; ok {
 		connection.Spec.Region = strings.TrimSpace(r.FormValue(formPoolRegion))
 	}
-	if descriptor, ok := compute.Lookup(string(connection.Spec.Provider)); ok {
+	if fields := connectionCredentialFields(connection.Spec.Provider); len(fields) > 0 {
 		var secret corev1.Secret
 		if err := s.Client.Get(r.Context(), client.ObjectKey{Name: connection.Spec.SecretRef.Name, Namespace: systemNamespace}, &secret); err == nil {
 			changed := false
-			for _, field := range descriptor.Fields {
-				if value := r.FormValue(field.Key); strings.TrimSpace(value) != "" {
+			for formKey, secretKey := range fields {
+				if value := r.FormValue(formKey); strings.TrimSpace(value) != "" {
 					if secret.Data == nil {
 						secret.Data = map[string][]byte{}
 					}
-					secret.Data[field.Key] = []byte(value)
+					secret.Data[secretKey] = []byte(value)
 					changed = true
 				}
 			}
@@ -946,6 +946,10 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request, connec
 					redirectFormInternalError(w, r, connectionsPath)
 					return
 				}
+				if connection.Annotations == nil {
+					connection.Annotations = map[string]string{}
+				}
+				connection.Annotations[platform.AnnotationRecheckConnection] = time.Now().UTC().Format(time.RFC3339Nano)
 			}
 		}
 	}
@@ -958,6 +962,22 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request, connec
 		return
 	}
 	redirect(w, r, connectionsPath)
+}
+
+// connectionCredentialFields maps the form fields that replace a connection's credentials to their keys in its Secret.
+func connectionCredentialFields(provider geassv1alpha1.GeassCloudProvider) map[string]string {
+	if provider == geassv1alpha1.CloudProviderPlanetScale {
+		return map[string]string{"token": platform.SecretKeyToken}
+	}
+	descriptor, ok := compute.Lookup(string(provider))
+	if !ok {
+		return nil
+	}
+	fields := map[string]string{}
+	for _, field := range descriptor.Fields {
+		fields[field.Key] = field.Key
+	}
+	return fields
 }
 
 func containsPurpose(list []geassv1alpha1.GeassCloudPurpose, want geassv1alpha1.GeassCloudPurpose) bool {

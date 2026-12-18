@@ -66,23 +66,6 @@ addresses earlier on this page.
 
 **Disconnect** removes only the link of the project.
 
-### Several organizations on one app
-
-This section applies when [organizations](/docs/guides/organizations-and-workspaces/#github) are on:
-
-- When a person of an organization links a project, GitHub must list the installation among the installations that
-  the account of that person can use.
-- You cannot link an installation that a project of one organization uses to a project of another organization.
-
-For this check, the app must ask the person to authorize it during installation. An app that Geass makes does this.
-For an app that you registered yourself, do these steps in its settings on GitHub:
-
-1. Turn on **Request user authorization (OAuth) during installation**.
-2. Keep the **Callback URL** as `<dashboard URL>/github/callback`.
-
-Without this setting, Geass tells a person of an organization that GitHub did not say who is connecting. While
-organizations are off, nothing changes.
-
 ## Test, rotate, and remove
 
 **Test GitHub App** compares the webhook URL of the app with `<dashboard URL>/webhooks/github`:
@@ -124,20 +107,6 @@ value under **Manual credentials**.
 **Test GitHub App warns that permissions are missing.** The app can build, but cannot report back. Follow
 [Give an existing GitHub App the new permissions](/docs/guides/github-and-builds/#give-an-existing-github-app-the-new-permissions).
 For an app that you entered under **Manual credentials**, set the permissions on it in GitHub.
-
-## Under the hood
-
-- The GitHub App is on the platform configuration, named `platform`. Its credentials are in the Secret
-  `platform-github-app` in `geass-system`. See
-  [GeassPlatformConfig](/docs/reference/resources/geass-platform-config/).
-- Each linked project has a connection `<project id>-github`, with its installation token in the Secret
-  `<project id>-github-token`. See [GeassGitHubConnection](/docs/reference/resources/geass-github-connection/).
-- You can also give the app credentials to Geass as environment variables. See
-  [Configuration](/docs/reference/configuration/). The dashboard form has priority over the variables.
-
-```bash title="Inspect the GitHub connection"
-kubectl -n geass-system get geassplatformconfig platform -o yaml
-```
 
 ## Related
 

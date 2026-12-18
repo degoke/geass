@@ -81,6 +81,9 @@ func (a *App) providersCmd() *cobra.Command {
 }
 
 // findProvider finds a cloud by its ID or its name, ignoring case, so that hetzner finds Hetzner.
+// planetScaleProvider is the credential a PlanetScale connection holds that can be replaced.
+var planetScaleProvider = client.ComputeProvider{ID: "PlanetScale", Label: "PlanetScale", Fields: []client.ProviderField{{Key: "token", Label: "Service token", Secret: true}}}
+
 func findProvider(providers []client.ComputeProvider, name string) (client.ComputeProvider, bool) {
 	name = strings.TrimSpace(name)
 	for _, provider := range providers {
@@ -709,6 +712,9 @@ func (a *App) connectionsUpdateCmd() *cobra.Command {
 				return err
 			}
 			cloud, ok := findProvider(providers, current.Provider)
+			if !ok && strings.EqualFold(current.Provider, planetScaleProvider.ID) {
+				cloud, ok = planetScaleProvider, true
+			}
 			if !ok {
 				return fmt.Errorf("this connection is for %s, where Geass cannot create machines, so its credentials cannot be replaced here", current.Provider)
 			}

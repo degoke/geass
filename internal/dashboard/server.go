@@ -40,6 +40,13 @@ import (
 
 // Server serves the Geass dashboard API and embedded React application.
 type Server struct {
+	// Hosted is a customer's dashboard on hosted Geass: people sign in only with their Geass account.
+	Hosted bool
+	// MetricsStore is the management server's VictoriaMetrics, which holds this customer's metrics under MetricsTenant.
+	MetricsStore  string
+	MetricsTenant string
+	MetricsHTTP   *http.Client
+
 	Client     client.Client
 	Cache      cache.Cache
 	Addr       string
@@ -2175,12 +2182,21 @@ func (s *Server) handleAppDelete(w http.ResponseWriter, r *http.Request, name st
 // other domains than the one it came from.
 func (s *Server) applyAppHostForm(r *http.Request, app *geassv1alpha1.GeassApp, previousHosts []string, previousProject string) error {
 	moved := app.Spec.Project != previousProject
-	if !formHasValue(r, "host") && !moved {
+	if !formHasValue(r, "host", formRoutes) && !moved {
 		return nil
 	}
+	extra := appExtraRoutes(app)
 	if formHasValue(r, "host") {
 		app.Spec.Ingress.Host = strings.TrimSpace(r.FormValue("host"))
 	}
+	if formHasValue(r, formRoutes) {
+		routes, err := parseRoutes(r.FormValue(formRoutes))
+		if err != nil {
+			return err
+		}
+		extra = routes
+	}
+	setAppRoutes(app, extra)
 	if moved {
 		previousHosts = nil
 	}
@@ -2228,6 +2244,7 @@ func (s *Server) handleAppUpdate(w http.ResponseWriter, r *http.Request, name st
 		http.NotFound(w, r)
 		return
 	}
+	read := app.DeepCopy()
 	fallback = workspaceResourceURL(app.Spec.Project, string(app.Spec.Environment), "apps", name, "settings")
 	deployNow := r.FormValue("deploy") == "on"
 	previousHosts, previousProject := appHosts(&app), app.Spec.Project
@@ -2254,7 +2271,20 @@ func (s *Server) handleAppUpdate(w http.ResponseWriter, r *http.Request, name st
 			redirectFormError(w, r, fallback, "image must be a registry-qualified reference without whitespace")
 			return
 		}
-		app.Spec.Source.Image = &geassv1alpha1.GeassAppImageSource{Image: image}
+		var pullSecret *corev1.LocalObjectReference
+		if app.Spec.Source.Image != nil {
+			pullSecret = app.Spec.Source.Image.PullSecret
+		}
+		app.Spec.Source.Image = &geassv1alpha1.GeassAppImageSource{Image: image, PullSecret: pullSecret}
+	}
+	err := s.applyImageLoginForm(r.Context(), r, &app)
+	if err != nil {
+		redirectFormUserError(w, r, fallback, err)
+		return
+	}
+	if err := applyCommitForm(r, app.Spec.Source.Git); err != nil {
+		redirectFormUserError(w, r, fallback, err)
+		return
 	}
 	if app.Spec.Source.Git != nil && formHasValue(r, "repository", "branch", "dockerfile", "context", "waitForCI", "watchPatterns") {
 		if formHasValue(r, "repository") {
@@ -2328,11 +2358,9 @@ func (s *Server) handleAppUpdate(w http.ResponseWriter, r *http.Request, name st
 	if formHasValue(r, "metrics") {
 		app.Spec.Metrics.Enabled = r.FormValue("metrics") == "on"
 	}
-	if formHasValue(r, "command") {
-		app.Spec.Build.Command = strings.Fields(r.FormValue("command"))
-	}
-	if formHasValue(r, "args") {
-		app.Spec.Build.Args = strings.Fields(r.FormValue("args"))
+	if err := applyStartCommandForm(r, &app); err != nil {
+		redirectFormUserError(w, r, fallback, err)
+		return
 	}
 	if formHasValue(r, "workingDir") {
 		app.Spec.Build.WorkingDir = strings.TrimSpace(r.FormValue("workingDir"))
@@ -2363,7 +2391,7 @@ func (s *Server) handleAppUpdate(w http.ResponseWriter, r *http.Request, name st
 		applied, liveChanged = recordAppSettingsEdit(&app, before)
 	}
 	if applied != settingsUnchanged {
-		if err := s.Client.Update(r.Context(), &app); err != nil {
+		if err := s.updateEditedApp(r.Context(), &app, read); err != nil {
 			redirectFormInternalError(w, r, fallback)
 			return
 		}

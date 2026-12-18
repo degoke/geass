@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "description": "The Geass dashboard: the app the operator serves, and a React component another app can mount.",
-  "license": "Apache-2.0",
+  "license": "UNLICENSED",
   "main": "./dist-lib/index.js",
   "module": "./dist-lib/index.js",
   "types": "./types/index.d.ts",

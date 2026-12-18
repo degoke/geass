@@ -340,6 +340,10 @@ func TestDeletingAsksAPersonWhoIsThere(t *testing.T) {
 func TestSettingVariablesSaysTheyArePending(t *testing.T) {
 	var calls []string
 	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/secrets/key" {
+			reply(w, 404, map[string]any{"error": "no key"})
+			return
+		}
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		calls = append(calls, r.URL.Path+" "+body["key"].(string)+"="+body["value"].(string))

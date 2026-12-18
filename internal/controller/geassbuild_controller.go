@@ -328,7 +328,7 @@ const (
 	kanikoContainerName = "kaniko"
 	// noRegistryMessage is what a build says when there is nowhere to push its image. Geass has no registry
 	// of its own to fall back on, so a build that is not told where to push does not run.
-	noRegistryMessage = "no container registry is set for builds: set one under Settings > Registry, or set spec.build.registry.repository on the service"
+	noRegistryMessage = "no container registry is set for builds: set one under Settings > Registry"
 	// kanikoWorkspace is where the git container checks the repository out and Kaniko reads it from.
 	kanikoWorkspace = "/workspace"
 	// kanikoDigestFile is where Kaniko writes the digest of the image it pushed. It is the container's

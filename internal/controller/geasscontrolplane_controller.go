@@ -1,17 +1,5 @@
 /*
-Copyright 2026 Adegoke Adewoye.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Copyright 2026 Adegoke Adewoye. All rights reserved.
 */
 
 package controller
@@ -21,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -70,8 +59,17 @@ type GeassControlPlaneReconciler struct {
 	Now func() time.Time
 	// OperatorImage is the image of each customer's Geass operator. Empty runs only the K3s servers.
 	OperatorImage string
+	// SecretsAgentImage is the image of the secrets agent on customers' servers. Empty takes it from OperatorImage.
+	SecretsAgentImage string
+	// MetricsStore is the VictoriaMetrics that customers' operators send their metrics to. Empty sends none.
+	MetricsStore string
+	MetricsHTTP  *http.Client
 	// CustomerClient connects to a customer's cluster with its admin kubeconfig. Nil connects for real.
 	CustomerClient func(kubeconfig []byte) (client.Client, error)
+	// DropDatastore drops a deleted control plane's database from the shared PostgreSQL. Nil connects for real.
+	DropDatastore DropDatastoreFunc
+	// NewS3 connects to the bucket of the datastore copies. Nil connects for real.
+	NewS3 func(region, endpoint, accessKey, secretKey string) S3ObjectDeleter
 }
 
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geasscontrolplanes,verbs=get;list;watch;create;update;patch;delete
@@ -87,7 +85,16 @@ func (r *GeassControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	if !cp.DeletionTimestamp.IsZero() {
-		return ctrl.Result{}, nil
+		result, err := r.finalizeDatastore(ctx, cp)
+		if apierrors.IsConflict(err) {
+			return ctrl.Result{RequeueAfter: time.Second}, nil
+		}
+		return result, err
+	}
+	if err := r.ensureDatastoreFinalizers(ctx, cp); apierrors.IsConflict(err) {
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	} else if err != nil {
+		return ctrl.Result{}, err
 	}
 	result, reason, err := r.reconcile(ctx, cp)
 	if apierrors.IsConflict(err) {
@@ -131,6 +138,12 @@ func (r *GeassControlPlaneReconciler) reconcile(ctx context.Context, cp *geassv1
 	}
 	port := svc.Spec.Ports[0].NodePort
 	endpoint := "https://" + net.JoinHostPort(cp.Spec.Address, strconv.Itoa(int(port)))
+	if cp.Spec.APIHost != "" {
+		endpoint = "https://" + net.JoinHostPort(cp.Spec.APIHost, strconv.Itoa(controlPlaneSNIPort))
+		if err := r.ensureSNIRoutes(ctx, cp); err != nil {
+			return ctrl.Result{}, "", err
+		}
+	}
 	if err := r.ensureTokens(ctx, cp, pki, endpoint); err != nil {
 		return ctrl.Result{}, "", err
 	}
@@ -144,7 +157,18 @@ func (r *GeassControlPlaneReconciler) reconcile(ctx context.Context, cp *geassv1
 	if err != nil {
 		return ctrl.Result{}, reason, err
 	}
-	sts, err := r.ensureStatefulSet(ctx, cp, version, svc.Spec.ClusterIP, port)
+	backup, err := r.datastoreBackupFor(ctx, cp)
+	if err != nil {
+		return ctrl.Result{}, "", err
+	}
+	backupHash := ""
+	if backup != nil {
+		if backupHash, err = r.ensureBackupSecret(ctx, cp, backup); err != nil {
+			return ctrl.Result{}, "", err
+		}
+	}
+	setBackupsCondition(cp, backup)
+	sts, err := r.ensureStatefulSet(ctx, cp, version, svc.Spec.ClusterIP, port, backupHash)
 	if err != nil {
 		return ctrl.Result{}, "", err
 	}
@@ -268,6 +292,9 @@ func (r *GeassControlPlaneReconciler) ensureService(ctx context.Context, cp *gea
 		}
 		svc.Labels = controlPlaneLabels(cp)
 		svc.Spec.Type = corev1.ServiceTypeNodePort
+		if cp.Spec.APIHost != "" {
+			svc.Spec.Type, nodePort = corev1.ServiceTypeClusterIP, 0
+		}
 		svc.Spec.Selector = controlPlaneLabels(cp)
 		svc.Spec.Ports = []corev1.ServicePort{{
 			Name:       "https",
@@ -280,6 +307,12 @@ func (r *GeassControlPlaneReconciler) ensureService(ctx context.Context, cp *gea
 	})
 	if err != nil {
 		return nil, fmt.Errorf("serve the control plane on a node port: %w", err)
+	}
+	if cp.Spec.APIHost != "" {
+		if svc.Spec.ClusterIP == "" {
+			return nil, errors.New("the control plane's Service has no cluster IP yet")
+		}
+		return svc, nil
 	}
 	if svc.Spec.ClusterIP == "" || len(svc.Spec.Ports) == 0 || svc.Spec.Ports[0].NodePort == 0 {
 		return nil, errors.New("the control plane's Service has no cluster IP or node port yet")
@@ -355,7 +388,7 @@ func controlPlaneVersion(cp *geassv1alpha1.GeassControlPlane) (string, string, e
 }
 
 func (r *GeassControlPlaneReconciler) ensureStatefulSet(ctx context.Context, cp *geassv1alpha1.GeassControlPlane, version, clusterIP string,
-	port int32) (*appsv1.StatefulSet, error) {
+	port int32, backupHash string) (*appsv1.StatefulSet, error) {
 	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: cp.Name, Namespace: cp.Namespace}}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, sts, func() error {
 		labels := controlPlaneLabels(cp)
@@ -384,6 +417,11 @@ func (r *GeassControlPlaneReconciler) ensureStatefulSet(ctx context.Context, cp 
 		sts.Spec.Replicas = &replicas
 		sts.Spec.Template.Labels = labels
 		sts.Spec.Template.Spec = controlPlanePodSpec(cp, version, clusterIP, port)
+		sts.Spec.Template.Annotations = nil
+		if backupHash != "" {
+			withDatastoreBackup(&sts.Spec.Template.Spec, cp)
+			sts.Spec.Template.Annotations = map[string]string{datastoreBackupAnnotation: backupHash}
+		}
 		return controllerutil.SetControllerReference(cp, sts, r.Scheme)
 	})
 	return sts, err
@@ -394,9 +432,14 @@ func controlPlanePodSpec(cp *geassv1alpha1.GeassControlPlane, version, clusterIP
 	sans := append([]string{cp.Spec.Address, clusterIP,
 		cp.Name + "." + cp.Namespace + ".svc", cp.Name + "." + cp.Namespace + ".svc.cluster.local"}, cp.Spec.Hostnames...)
 	args := make([]string, 0, 10+len(sans))
+	advertise, advertisePort := cp.Spec.Address, int(port)
+	if cp.Spec.APIHost != "" {
+		advertise, advertisePort = controlPlaneRelayAddress, controlPlaneAPIPort
+		sans = append(sans, cp.Spec.APIHost, controlPlaneRelayAddress)
+	}
 	args = append(args, "server", "--disable-agent",
-		"--advertise-address="+cp.Spec.Address,
-		"--advertise-port="+strconv.Itoa(int(port)),
+		"--advertise-address="+advertise,
+		"--advertise-port="+strconv.Itoa(advertisePort),
 		// The server reaches webhooks and pods on the customer's servers through the agents' tunnels.
 		"--egress-selector-mode=cluster",
 		"--disable=metrics-server",
@@ -430,7 +473,7 @@ func controlPlanePodSpec(cp *geassv1alpha1.GeassControlPlane, version, clusterIP
 		}
 	}
 	data := corev1.VolumeMount{Name: "data", MountPath: controlPlaneDataDir}
-	return corev1.PodSpec{
+	spec := corev1.PodSpec{
 		// The pod talks to its own API server over loopback only.
 		AutomountServiceAccountToken: new(bool),
 		EnableServiceLinks:           new(bool),
@@ -460,6 +503,18 @@ func controlPlanePodSpec(cp *geassv1alpha1.GeassControlPlane, version, clusterIP
 			VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: controlPlanePKIName(cp)}},
 		}},
 	}
+	if cp.Spec.APIHost != "" {
+		// The server dials the address it advertises, so the pod holds it too.
+		spec.InitContainers = append(spec.InitContainers, corev1.Container{
+			Name:    "relay-address",
+			Image:   image,
+			Command: []string{"sh", "-c", "ip addr replace " + controlPlaneRelayAddress + "/32 dev lo"},
+			SecurityContext: &corev1.SecurityContext{
+				Capabilities: &corev1.Capabilities{Add: []corev1.Capability{"NET_ADMIN"}},
+			},
+		})
+	}
+	return spec
 }
 
 func statefulSetRolledOut(sts *appsv1.StatefulSet) bool {

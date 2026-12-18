@@ -124,6 +124,10 @@ func upgradeSteps(opts installer.Options) ([]installer.Step, func() installer.Ne
 			"and this one is being updated. To keep copies of this cluster in S3, run the installer with "+
 			"`etcd-snapshots enable`")
 	}
+	if opts.Management.Enable {
+		installer.Warnf("installer", "--management is ignored: this server is being updated. "+
+			"An update keeps the control plane host of a management server up to date")
+	}
 	if os.Getenv("GEASS_K3S_VERSION") != "" && opts.Upgrade.K3sVersion == "" {
 		installer.Warnf("installer", "GEASS_K3S_VERSION is ignored: it picks the K3s of a new cluster, "+
 			"and this one is being updated. To upgrade its K3s as well, pass --k3s-version")
@@ -174,7 +178,7 @@ func installSteps(opts installer.Options) ([]installer.Step, func() installer.Ne
 	address := &installer.WaitForDashboardAddress{}
 	summary := func() installer.NextSteps { return installer.NextStepsFor(setup, access, ready, address, network) }
 
-	return []installer.Step{
+	return withoutSkipped([]installer.Step{
 		// OS, memory, disk, arch, the ACME email, and WireGuard for multi-site.
 		checks,
 		// Uninstall k3s if it is already present (only a reinstall gets here with one), before the firewall step
@@ -184,6 +188,8 @@ func installSteps(opts installer.Options) ([]installer.Step, func() installer.Ne
 		&installer.FirewallSetup{Network: network},
 		// The iSCSI initiator, which Longhorn needs on every node.
 		&installer.NodePrerequisites{},
+		// A management server runs many K3s servers, which need more inotify instances than the default.
+		&installer.ManagementSysctl{Skip: !opts.Management.Enable},
 		// Ask whether the cluster's state is kept off this machine, and if so tell K3s so before it starts.
 		&installer.AskEtcdSnapshots{Choice: snapshots, Flag: opts.EtcdSnapshots.Enable, K3sVersion: k3sVersion},
 		&installer.WriteEtcdSnapshotsDropIn{Choice: snapshots, FirstServer: true},
@@ -200,6 +206,8 @@ func installSteps(opts installer.Options) ([]installer.Step, func() installer.Ne
 		&installer.OperatorDeploy{},
 		// Poll until the operator pod is running.
 		&installer.WaitForOperator{},
+		// A management server also runs each customer's K3s server and Geass operator.
+		&installer.ControlPlaneHostDeploy{Options: opts.Management, ACMEEmail: acmeEmail, Skip: !opts.Management.Enable},
 		// Store the join token the operator needs to add workers.
 		&installer.JoinTokenSecret{},
 		// And, for a Tailscale mesh, the key the operator joins them to the tailnet with.
@@ -218,7 +226,19 @@ func installSteps(opts installer.Options) ([]installer.Step, func() installer.Ne
 		ready,
 		// And for the dashboard at the public IP address, which needs a certificate. It never fails either.
 		address,
-	}, summary
+	}), summary
+}
+
+// withoutSkipped leaves out the steps that do not apply to this install.
+func withoutSkipped(steps []installer.Step) []installer.Step {
+	kept := make([]installer.Step, 0, len(steps))
+	for _, step := range steps {
+		if skipped, ok := step.(interface{ Skipped() bool }); ok && skipped.Skipped() {
+			continue
+		}
+		kept = append(kept, step)
+	}
+	return kept
 }
 
 // linkSummary prints only the link, for an update and for dashboard-link.

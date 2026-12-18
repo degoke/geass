@@ -6,7 +6,7 @@ import og from "../assets/og.png";
 import dashboard from "../assets/dashboard.webp";
 import dashboardLight from "../assets/dashboard-light.webp";
 import grotesk from "../assets/fonts/space-grotesk-latin-wght-normal.woff2?url";
-import { absoluteUrl, docsUrl, jsonLd, licenseUrl, siteName, socialTags, withBase } from "../lib/site";
+import { absoluteUrl, docsUrl, jsonLd, siteName, socialTags, withBase } from "../lib/site";
 
 interface Props {
   /** The search-result title: say what Geass is. */
@@ -47,9 +47,8 @@ const structuredData = {
       url: home,
       description,
       applicationCategory: "DeveloperApplication",
-      applicationSubCategory: "Self-hosted cloud platform",
+      applicationSubCategory: "Cloud platform for your own servers",
       operatingSystem: "Linux",
-      license: licenseUrl,
       softwareHelp: { "@type": "WebSite", url: abs(docsUrl) },
       image: ogImage,
       isPartOf: { "@id": `${home}#website` },

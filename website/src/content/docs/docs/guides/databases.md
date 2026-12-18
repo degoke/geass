@@ -76,7 +76,7 @@ To rename the database, edit its title. This change affects the display name onl
 
 ### Create a database with the REST API
 
-Use a workspace token with the admin role. Project tokens cannot create resources. See [Users and tokens](/docs/guides/users-and-tokens/). The request creates a draft, so deploy it afterwards.
+Use a workspace token with the admin role. Project tokens cannot create resources. See [People and API tokens](/docs/guides/users-and-tokens/). The request creates a draft, so deploy it afterwards.
 
 ```bash
 curl -X POST https://geass.example.com/api/v1/databases \
@@ -132,7 +132,7 @@ The connection string has this form:
 | Redis | `6379` | `redis://:<password>@<host>:6379` |
 | SQLite | `4001` | `http://<host>:4001` |
 
-The **Endpoint** on the **Overview** tab is the host. The host works only from services in the cluster. To read the password and the full connection string, run `geass databases connection <ID> --reveal`. See [Command line and AI agents](#command-line-and-ai-agents). To reach the database from your own computer, see [Under the hood](#under-the-hood).
+The **Endpoint** on the **Overview** tab is the host. The host works only from services in the cluster. To read the password and the full connection string, run `geass databases connection <ID> --reveal`. See [Command line and AI agents](#command-line-and-ai-agents). You cannot reach the database from your own computer yet.
 
 :::caution
 Keep project network isolation on, and read the password from the connection details. Geass makes a random password for each new database, and does not rotate it. A database that an earlier release made keeps its old password, which is the resource ID followed by `-password`. For that database, network isolation is what protects it. See [Network isolation](/docs/guides/network-isolation/).
@@ -415,7 +415,7 @@ For buckets, `geass stores list` and `geass stores get` do the same. See [Object
 
 ## Options
 
-These are the fields that the API accepts. The [resource reference](/docs/reference/resources/overview/) has the full schema.
+These are the fields that the API accepts.
 
 | API field | Meaning | Default |
 | --- | --- | --- |
@@ -431,38 +431,7 @@ These are the fields that the API accepts. The [resource reference](/docs/refere
 | `backups`, `backupRetentionDays` | Backups `on` or `off`, and days to keep. Read on update only | On, 7 days |
 | `connectionRef` | A PlanetScale connection. An AWS RDS database does not need one | None |
 | `databaseName` | The database in the server | The resource ID |
-| `host`, `port`, `username`, `password` | External only. `host` is a hostname or an IP address, with no scheme or port. Geass stores `password` in a Secret | The port of the engine |
-
-## Under the hood
-
-This section is for admins who have `kubectl` access to the cluster.
-
-Each database is a `GeassDatabase` object in the `geass-system` namespace. Its workloads run in the namespace of the environment, `<project ID>-<environment>`. The connection details are in the Secret `<resource ID>-connection` in that namespace. PostgreSQL runs on CloudNativePG, MySQL with HA on MOCO, and MariaDB on the MariaDB operator. SQLite runs on rqlite.
-
-To reach a database from your computer, forward its port, and replace the host with `localhost`. This example is for PostgreSQL:
-
-```bash
-NS=proj-1a2b3c4d-production
-kubectl port-forward -n "$NS" svc/orders-rw 5432:5432
-```
-
-To query your own tables from the PostgreSQL pod, run this command:
-
-```bash
-kubectl exec -n "$NS" orders-1 -c postgres -- psql -d orders -c 'SELECT count(*) FROM users'
-```
-
-To read the status message, where a database runs, and its disks:
-
-```bash
-kubectl get geassdatabase orders -n geass-system \
-  -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}{"\n"}'
-kubectl get geassdatabase orders -n geass-system \
-  -o jsonpath='{.metadata.annotations.geass\.dev/node-placement}{"\n"}'
-kubectl get pods,pvc -n "$NS"
-```
-
-You can also apply a `GeassDatabase` manifest. Such a database starts immediately, with backups off unless you set `spec.backup`. Set `spec.deploy.enabled: true`, or the command line and the API list it as `draft`.
+| `host`, `port`, `username`, `password` | External only. `host` is a hostname or an IP address, with no scheme or port. Geass stores `password` as a secret | The port of the engine |
 
 ## Troubleshooting
 
@@ -487,7 +456,7 @@ Replicated storage is starting or does not work. Geass waits up to 15 minutes, a
 After five failures in a row, or three minutes of failures, Geass stops. To read the error, open the **Deployments** tab. Fix the cause, and then click **Retry**.
 
 **A MySQL or Redis database shows "Object storage is starting." for a long time.**
-The dashboard shows these words for every engine while the database server starts. A first MySQL start can take a few minutes. If it takes longer, an admin can read the events of the pod. See [Under the hood](#under-the-hood).
+The dashboard shows these words for every engine while the database server starts. A first MySQL start can take a few minutes. If it takes longer, open the **Deployments** tab and read the error.
 
 **"Could not pull the database image redis:7.4.11-alpine (ImagePullBackOff)", or the same for `mysql:8.4.11`.**
 A server cannot download the image from Docker Hub. These are the usual causes:
@@ -542,9 +511,6 @@ Check these items, in order:
 
 **A SQLite database answers `503` after a restart.**
 A SQLite database made by an earlier release does not start again after Geass replaces its instance, for example after a server drain. The database stays unavailable, and Geass has no tool to repair it. Move its data into a new SQLite database. A SQLite database that the current release makes does not have this problem.
-
-**A MySQL server in the sandbox says Ready, but its `app` login is refused.**
-MySQL ran out of memory during its first start in the sandbox. Delete the database, and create it again with at least 1 GB of memory. See [What it costs](/docs/operations/sandboxed-runtime/#what-it-costs).
 
 **A restored database stays at "Restoring database from backup".**
 See [Failure modes](/docs/guides/backups-and-restore/#failure-modes).

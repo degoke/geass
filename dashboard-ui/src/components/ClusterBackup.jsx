@@ -16,7 +16,7 @@ export const BACKUP_STATES = {
   failing: { label: "Copies are not arriving", tone: "danger" },
 };
 
-const INSTALLER = "curl -sfL https://github.com/degoke/geass/releases/latest/download/install.sh | sudo sh -s --";
+const INSTALLER = "sudo geass";
 
 const emptyForm = { bucket: "", region: "", endpoint: "", folder: "", insecure: false, accessKey: "", secretKey: "" };
 

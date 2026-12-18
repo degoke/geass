@@ -39,7 +39,8 @@ func sleepyReconciler(t *testing.T, installed bool) *GeassAppReconciler {
 	require.NoError(t, corev1.AddToScheme(scheme))
 	require.NoError(t, appsv1.AddToScheme(scheme))
 	require.NoError(t, networkingv1.AddToScheme(scheme))
-	builder := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&geassv1alpha1.GeassApp{})
+	builder := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&geassv1alpha1.GeassApp{}).
+		WithObjects(controlPlaneNode("server", true))
 	if !installed {
 		builder = builder.WithInterceptorFuncs(interceptor.Funcs{
 			List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {

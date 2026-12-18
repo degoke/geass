@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Menu } from "@mantine/core";
 import { MoreVertical, Plus } from "lucide-react";
 import { action, api } from "@/lib/api";
-import { canMutate } from "@/lib/dashboard";
+import { canMutate, isHosted } from "@/lib/dashboard";
 import { alertUser, alertError, notify } from "@/lib/notify";
 import { useRefreshCompute, useServers } from "@/lib/compute";
 import { defaultRegion, describeTags, platformRegions } from "@/lib/placement";
@@ -319,8 +319,8 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
         </PageSection>
       )}
       <NetworkPolicySection data={data} />
-      <ClusterVersion data={data} />
-      <ClusterBackup mutable={mutable} />
+      {!isHosted(data) && <ClusterVersion data={data} />}
+      {!isHosted(data) && <ClusterBackup mutable={mutable} />}
       <RecoverBackups mutable={mutable} />
       <PageSection
         title="Nodes"
