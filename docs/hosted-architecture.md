@@ -304,9 +304,46 @@ The test used one m7i.large management server and one t3.large customer server.
 
 The test did not check a Git build, alerts, or function triggers. They use the same path.
 
+## Customer's dashboard and sign-in (2026-12-18)
+
+A GeassControlPlane needs only a K3s release and an address. Without `spec.port`, Kubernetes picks a free NodePort, and `status.port` shows it.
+
+With `spec.dashboard`, the host operator publishes the customer's dashboard and turns on sign-in through the identity provider:
+
+1. It makes the Service `<name>-dashboard` and an Ingress for `spec.dashboard.host` on the management cluster. The Ingress has no TLS secret, so the ingress controller serves its default certificate. In production, that is a wildcard certificate for the customers' host names.
+2. It copies the client secret from `spec.dashboard.oidc.credentialRef` to the Secret `geass-sign-in` in the customer's `geass-system`.
+3. It applies `spec.dashboardURL` and `spec.auth` (mode `external` and the `oidc` settings) to the customer's GeassPlatformConfig, with server-side apply. It applies only these fields, on every pass. A change that the customer makes to them does not last.
+
+`spec.dashboard.oidc` has the same fields as `spec.auth.oidc` of a GeassPlatformConfig. The sign-up service gives each customer an OIDC client, and puts the customer's organization in `requireClaim`.
+
+The dashboard needed one change. Before, it refused every sign-in when it had no password users. Now it accepts sign-ins through the provider without password users.
+
+### EC2 test
+
+The test used one m7i.large management server with Traefik and cert-manager. The identity provider was Better Auth 1.7.30, with the OAuth provider and organization plugins. It ran at `https://<server IP>/api/auth`, with a Let's Encrypt IP certificate. The dashboard host was `acme.<IP>.sslip.io`.
+
+| Check | Result |
+|---|---|
+| Control plane with no port | Ready after 74 s, on port 31241 |
+| Customer's GeassPlatformConfig | Mode `external`, the dashboard URL, and the copied secret |
+| Owner of the customer's organization signs in | Admin |
+| Member of the customer's organization signs in | Viewer |
+| Owner of another organization signs in | Refused (`required_claim`) |
+| Server list after sign-in | 200 |
+
+The first run found the problem with no password users. The fix was verified in the same run.
+
+The test did not check these items:
+
+- A wildcard certificate. The test used Traefik's default certificate for the dashboard host and `curl -k`.
+- Back-channel logout and refresh checks through the hosted provider.
+- Removing `spec.dashboard`. The Ingress and Service are removed, but the customer's sign-in settings stay.
+- The customer can still open **Settings** > **Sign-in** in the dashboard. A change there lasts until the next pass of the host operator.
+
 ## Next steps
 
-- Serve each customer's dashboard and API through the hosted front door, with Better Auth.
+- Make the sign-up service create a GeassControlPlane, an OIDC client, and the client secret for each new organization.
+- Hide the sign-in settings and the user list in a hosted customer's dashboard.
 - Remove a customer's database from the shared PostgreSQL when its control plane is deleted.
 - Route all control planes through one port with TLS SNI, instead of a NodePort for each customer.
 - Remove the Traefik Hub CRDs from the K3s Traefik install.

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -29,7 +31,10 @@ import (
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 )
 
-const testControlPlaneClusterIP = "10.43.0.10"
+const (
+	testControlPlaneClusterIP = "10.43.0.10"
+	testFreeNodePort          = 31234
+)
 
 func testControlPlane() *geassv1alpha1.GeassControlPlane {
 	return &geassv1alpha1.GeassControlPlane{
@@ -52,6 +57,11 @@ func controlPlaneReconciler(t *testing.T, objs ...client.Object) *GeassControlPl
 		WithInterceptorFuncs(interceptor.Funcs{Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 			if svc, ok := obj.(*corev1.Service); ok && svc.Spec.ClusterIP == "" {
 				svc.Spec.ClusterIP = testControlPlaneClusterIP
+				for i := range svc.Spec.Ports {
+					if svc.Spec.Type == corev1.ServiceTypeNodePort && svc.Spec.Ports[i].NodePort == 0 {
+						svc.Spec.Ports[i].NodePort = testFreeNodePort
+					}
+				}
 			}
 			return c.Create(ctx, obj, opts...)
 		}}).Build()
@@ -256,7 +266,7 @@ func TestAControlPlaneRenewsItsAdminCertificateBeforeItExpires(t *testing.T) {
 
 // TestTheControlPlaneCRDRejectsABadAddressAndADatastoreChange needs the envtest binaries (make test sets
 // KUBEBUILDER_ASSETS); without them it is skipped, not passed.
-func TestTheControlPlaneCRDRejectsABadAddressAndADatastoreChange(t *testing.T) {
+func TestTheControlPlaneCRDRejectsABadAddressHostOrDatastoreChange(t *testing.T) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Skip("needs the envtest binaries: run it with make test, or set KUBEBUILDER_ASSETS")
 	}
@@ -286,6 +296,14 @@ func TestTheControlPlaneCRDRejectsABadAddressAndADatastoreChange(t *testing.T) {
 	err = c.Update(ctx, cp)
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), "datastore cannot be changed"), err.Error())
+
+	noPort := testControlPlane()
+	noPort.Name, noPort.Generation, noPort.Spec.Port = "no-port", 0, 0
+	require.NoError(t, c.Create(ctx, noPort))
+	badHost := testControlPlane()
+	badHost.Name, badHost.Generation = "bad-host", 0
+	badHost.Spec.Dashboard = &geassv1alpha1.GeassControlPlaneDashboard{Host: "https://acme.example.com"}
+	require.Error(t, c.Create(ctx, badHost))
 }
 
 const testOperatorImage = "ghcr.io/degoke/geass:v0.2.0"
@@ -293,7 +311,8 @@ const testOperatorImage = "ghcr.io/degoke/geass:v0.2.0"
 // customerCluster is a fake of a customer's K3s server. A server-side apply is only recorded.
 type customerCluster struct {
 	client.WithWatch
-	applied []string
+	applied        []string
+	appliedObjects map[string]map[string]any
 }
 
 func newCustomerCluster(t *testing.T, scheme *runtime.Scheme, create func(client.Object) error, objs ...client.Object) *customerCluster {
@@ -304,6 +323,14 @@ func newCustomerCluster(t *testing.T, scheme *runtime.Scheme, create func(client
 			named, ok := obj.(interface{ GetName() string })
 			require.True(t, ok)
 			cc.applied = append(cc.applied, named.GetName())
+			raw, err := json.Marshal(obj)
+			require.NoError(t, err)
+			fields := map[string]any{}
+			require.NoError(t, json.Unmarshal(raw, &fields))
+			if cc.appliedObjects == nil {
+				cc.appliedObjects = map[string]map[string]any{}
+			}
+			cc.appliedObjects[named.GetName()] = fields
 			return nil
 		},
 		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
@@ -452,4 +479,79 @@ func TestTheOperatorWaitsForTheCustomersCRDsToBeEstablished(t *testing.T) {
 	require.Empty(t, cp.Status.OperatorImage, "the CRDs are applied again on the next try")
 	err = r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp-geass"}, &appsv1.Deployment{})
 	require.True(t, apierrors.IsNotFound(err), "no operator before its CRDs")
+}
+
+func TestAControlPlaneWithNoPortKeepsTheFreeOneItWasGiven(t *testing.T) {
+	cp := testControlPlane()
+	cp.Spec.Port = 0
+	r := controlPlaneReconciler(t, cp)
+	out := reconcileControlPlane(t, r, cp)
+	out = reconcileControlPlane(t, r, out)
+
+	require.Equal(t, int32(testFreeNodePort), out.Status.Port)
+	require.Equal(t, "https://203.0.113.7:31234", out.Status.Endpoint)
+	require.Equal(t, "https://203.0.113.7:31234", string(controlPlaneSecret(t, r, "cp-token").Data["url"]))
+	require.Contains(t, controlPlaneStatefulSet(t, r).Spec.Template.Spec.Containers[0].Args, "--advertise-port=31234")
+	svc := &corev1.Service{}
+	require.NoError(t, r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp"}, svc))
+	require.Equal(t, int32(testFreeNodePort), svc.Spec.Ports[0].NodePort)
+}
+
+func TestACustomersDashboardIsPublishedWithSignInThroughTheProvider(t *testing.T) {
+	cp := testControlPlane()
+	cp.Spec.Dashboard = &geassv1alpha1.GeassControlPlaneDashboard{
+		Host: "acme.app.example.com",
+		OIDC: geassv1alpha1.GeassPlatformOIDCSpec{
+			Issuer:        "https://auth.example.com/api/auth",
+			ClientID:      "acme",
+			CredentialRef: &corev1.LocalObjectReference{Name: "acme-sign-in"},
+			RoleClaim:     "org.role",
+			RoleMap:       map[string]string{"owner": "admin", "member": "viewer"},
+			RequireClaim:  map[string]string{"org.id": "org_acme"},
+		},
+	}
+	clientSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "acme-sign-in", Namespace: "customer-1"},
+		Data: map[string][]byte{"clientSecret": []byte("s3cret")}}
+	r := controlPlaneReconciler(t, cp, clientSecret)
+	cc := newCustomerCluster(t, r.Scheme, nil)
+	withCustomerCluster(r, cc)
+	reconcileControlPlane(t, r, cp)
+	rollOutControlPlane(t, r)
+	out := reconcileControlPlane(t, r, cp)
+
+	copied := &corev1.Secret{}
+	require.NoError(t, cc.Get(context.Background(), client.ObjectKey{Namespace: "geass-system", Name: "geass-sign-in"}, copied))
+	require.Equal(t, "s3cret", string(copied.Data["clientSecret"]))
+	config := cc.appliedObjects["platform"]
+	require.NotNil(t, config, "the customer's platform config is applied")
+	require.Equal(t, "geass-system", config["metadata"].(map[string]any)["namespace"])
+	spec := config["spec"].(map[string]any)
+	require.Equal(t, map[string]any{"dashboardURL": "https://acme.app.example.com", "auth": map[string]any{
+		"mode": "external",
+		"oidc": map[string]any{
+			"issuer":        "https://auth.example.com/api/auth",
+			"clientID":      "acme",
+			"credentialRef": map[string]any{"name": "geass-sign-in"},
+			"roleClaim":     "org.role",
+			"roleMap":       map[string]any{"owner": "admin", "member": "viewer"},
+			"requireClaim":  map[string]any{"org.id": "org_acme"},
+		},
+	}}, spec, "only the address and sign-in are owned, so the customer's other settings stay")
+
+	svc := &corev1.Service{}
+	require.NoError(t, r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp-dashboard"}, svc))
+	require.Equal(t, customerOperatorLabels(out), svc.Spec.Selector)
+	require.Equal(t, int32(8085), svc.Spec.Ports[0].TargetPort.IntVal)
+	ing := &networkingv1.Ingress{}
+	require.NoError(t, r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp-dashboard"}, ing))
+	require.Equal(t, "acme.app.example.com", ing.Spec.Rules[0].Host)
+	require.Equal(t, "cp-dashboard", ing.Spec.Rules[0].HTTP.Paths[0].Backend.Service.Name)
+	require.Equal(t, []string{"acme.app.example.com"}, ing.Spec.TLS[0].Hosts)
+	require.Equal(t, "https://acme.app.example.com", out.Status.DashboardURL)
+
+	out.Spec.Dashboard = nil
+	require.NoError(t, r.Update(context.Background(), out))
+	out = reconcileControlPlane(t, r, out)
+	require.True(t, apierrors.IsNotFound(r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp-dashboard"}, ing)))
+	require.Empty(t, out.Status.DashboardURL)
 }

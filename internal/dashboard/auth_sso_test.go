@@ -991,3 +991,20 @@ func TestAValueFromTheProviderIsNeverCutInTheMiddleOfACharacter(t *testing.T) {
 		}
 	}
 }
+
+func TestADashboardWithNoPasswordUsersSignsPeopleInThroughTheProvider(t *testing.T) {
+	f := newSSOFixture(t, platform.AuthModeExternal)
+	auth := &corev1.Secret{}
+	key := client.ObjectKey{Name: platform.DashboardAuthSecretName, Namespace: platform.SystemNamespace}
+	require.NoError(t, f.srv.Client.Get(context.Background(), key, auth))
+	delete(auth.Data, "users")
+	require.NoError(t, f.srv.Client.Update(context.Background(), auth))
+
+	cookie := f.signedInAs(t, testPerson("u-alice", "alice@example.com", "owner"))
+	require.Equal(t, "admin", f.session(t, cookie)["role"])
+
+	f.setMode(t, platform.AuthModeLocal)
+	start, _ := f.startSignIn(t, oidcLoginPath)
+	require.Contains(t, start.Header().Get("Location"), "sso_error=disabled")
+	require.Equal(t, false, f.session(t, cookie)["authenticated"], "with passwords again and no users, nobody is signed in")
+}

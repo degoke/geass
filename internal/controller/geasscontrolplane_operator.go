@@ -90,6 +90,9 @@ func (r *GeassControlPlaneReconciler) bootstrapCustomerCluster(ctx context.Conte
 		}
 		return fmt.Errorf("create the customer's GeassCluster: %w", err)
 	}
+	if err := r.applyCustomerSignIn(ctx, c, cp); err != nil {
+		return err
+	}
 	cp.Status.OperatorImage = r.OperatorImage
 	return nil
 }
@@ -145,16 +148,20 @@ func applyGeassCRDs(ctx context.Context, c client.Client) error {
 
 func customerOperatorName(cp *geassv1alpha1.GeassControlPlane) string { return cp.Name + "-geass" }
 
+func customerOperatorLabels(cp *geassv1alpha1.GeassControlPlane) map[string]string {
+	return map[string]string{
+		"app.kubernetes.io/name":       "geass-operator",
+		"app.kubernetes.io/instance":   cp.Name,
+		"app.kubernetes.io/managed-by": "geass",
+	}
+}
+
 // ensureCustomerOperator runs the customer's Geass operator on the management cluster, connected to their K3s server
 // through its service IP.
 func (r *GeassControlPlaneReconciler) ensureCustomerOperator(ctx context.Context, cp *geassv1alpha1.GeassControlPlane) (*appsv1.Deployment, error) {
 	deploy := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: customerOperatorName(cp), Namespace: cp.Namespace}}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, deploy, func() error {
-		labels := map[string]string{
-			"app.kubernetes.io/name":       "geass-operator",
-			"app.kubernetes.io/instance":   cp.Name,
-			"app.kubernetes.io/managed-by": "geass",
-		}
+		labels := customerOperatorLabels(cp)
 		deploy.Labels = labels
 		if deploy.CreationTimestamp.IsZero() {
 			deploy.Spec.Selector = &metav1.LabelSelector{MatchLabels: labels}

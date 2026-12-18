@@ -38,11 +38,12 @@ type GeassControlPlaneSpec struct {
 	// +required
 	Address string `json:"address"`
 
-	// port is the node port of the management cluster that serves this control plane at address.
+	// port is the node port of the management cluster that serves this control plane at address. Unset means a free
+	// port is picked, and status.port shows it.
 	// +kubebuilder:validation:Minimum=30000
 	// +kubebuilder:validation:Maximum=32767
-	// +required
-	Port int32 `json:"port"`
+	// +optional
+	Port int32 `json:"port,omitempty"`
 
 	// hostnames are more names that the server's certificate is valid for.
 	// +optional
@@ -61,6 +62,25 @@ type GeassControlPlaneSpec struct {
 	// resources are the server's CPU and memory requests and limits.
 	// +optional
 	Resources corev1.ResourceRequirements `json:"resources,omitzero"`
+
+	// dashboard publishes the customer's dashboard at a host name, with sign-in through an OpenID Connect provider.
+	// +optional
+	Dashboard *GeassControlPlaneDashboard `json:"dashboard,omitempty"`
+}
+
+// GeassControlPlaneDashboard is where the customer's dashboard is published and who may sign in to it.
+type GeassControlPlaneDashboard struct {
+	// host is the dashboard's host name. The ingress controller of the management cluster serves it with its default
+	// certificate, such as a wildcard one.
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`
+	// +required
+	Host string `json:"host"`
+
+	// oidc is the identity provider that the customer signs in with. Its credentialRef names a Secret in this
+	// namespace.
+	// +required
+	OIDC GeassPlatformOIDCSpec `json:"oidc"`
 }
 
 // GeassControlPlaneDatastore is an external datastore that K3s reaches through kine.
@@ -106,6 +126,14 @@ type GeassControlPlaneStatus struct {
 	// joinTokenSecretName names the Secret whose key "token" joins a server as a K3s agent.
 	// +optional
 	JoinTokenSecretName string `json:"joinTokenSecretName,omitempty"`
+
+	// port is the node port that serves this control plane.
+	// +optional
+	Port int32 `json:"port,omitempty"`
+
+	// dashboardURL is where the customer's dashboard is published.
+	// +optional
+	DashboardURL string `json:"dashboardURL,omitempty"`
 
 	// operatorImage is the release of the customer's Geass operator whose CRDs the cluster has.
 	// +optional

@@ -60,6 +60,147 @@ spec:
                 x-kubernetes-validations:
                 - message: address must be an IP address
                   rule: isIP(self)
+              dashboard:
+                description: dashboard publishes the customer's dashboard at a host
+                  name, with sign-in through an OpenID Connect provider.
+                properties:
+                  host:
+                    description: |-
+                      host is the dashboard's host name. The ingress controller of the management cluster serves it with its default
+                      certificate, such as a wildcard one.
+                    maxLength: 253
+                    pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$
+                    type: string
+                  oidc:
+                    description: |-
+                      oidc is the identity provider that the customer signs in with. Its credentialRef names a Secret in this
+                      namespace.
+                    properties:
+                      accessTokens:
+                        description: |-
+                          AccessTokens lets a program, or a dashboard embedded in another application, call the API with an access token the
+                          provider issued to a person, as `Authorization: Bearer <token>`. The person acts as they would signing in. Unset means
+                          off.
+                        properties:
+                          audience:
+                            description: |-
+                              Audience is the value the token's aud claim has to contain, and so what says the token was issued for this cluster and
+                              not another one of the same provider. Empty means the client ID. A provider that issues access tokens for an API
+                              (Better Auth does, for a resource) is given the identifier of that resource here.
+                            maxLength: 512
+                            type: string
+                          enabled:
+                            description: |-
+                              Enabled turns it on. It has an effect only while people sign in through the provider (mode external). The token has to
+                              be a signed JWT access token (RFC 9068, header typ "at+jwt") from the issuer, whose audience names this cluster (see
+                              Audience), and whose claims map to a role the way an ID token's do: RoleClaim, RoleMap and RequireClaim, and the
+                              organizations claim when organizations are on.
+                            type: boolean
+                        type: object
+                      clientID:
+                        description: ClientID is the id Geass was registered with
+                          at the provider.
+                        maxLength: 512
+                        type: string
+                      credentialRef:
+                        description: |-
+                          CredentialRef names the Secret in the system namespace whose "clientSecret" key is the client secret.
+                          Leave it empty for a public client that relies on PKCE alone.
+                        properties:
+                          name:
+                            default: ""
+                            description: |-
+                              Name of the referent.
+                              This field is effectively required, but due to backwards compatibility is
+                              allowed to be empty. Instances of this type with an empty value here are
+                              almost certainly wrong.
+                              More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                            type: string
+                        type: object
+                        x-kubernetes-map-type: atomic
+                      displayName:
+                        description: DisplayName is what the sign-in button calls
+                          the provider ("Sign in with Acme").
+                        maxLength: 60
+                        type: string
+                      issuer:
+                        description: |-
+                          Issuer is the provider's issuer URL, exactly as its discovery document names it. It must be https, and
+                          cannot be this machine or a link-local address.
+                        maxLength: 2048
+                        type: string
+                      refreshMinutes:
+                        description: |-
+                          RefreshMinutes makes Geass ask the provider again, this often, whether each person who signed in is still its own and
+                          what it now says of them, so that a role that changed, an organization they were taken out of, or a person who was
+                          removed is noticed within minutes and not when their session ends. It needs a provider that gives refresh tokens
+                          (Geass asks for the offline_access scope). A change ends the person's sessions, and they sign in again to get what is
+                          now true. Zero, the default, is off.
+                        format: int32
+                        maximum: 1440
+                        minimum: 0
+                        type: integer
+                      requireClaim:
+                        additionalProperties:
+                          type: string
+                        description: |-
+                          RequireClaim limits sign-in to people whose ID token has each of these claims with the value given, for
+                          example {"organization_id": "org_123"} to let only the members of one organization in.
+                        maxProperties: 10
+                        type: object
+                      revokeTokensOnLogout:
+                        default: true
+                        description: |-
+                          RevokeTokensOnLogout is whether a back-channel logout from the provider (someone signed out there, or was removed)
+                          also revokes the API tokens and deploy hooks that person made. It always ends their sessions here. Unset means true,
+                          which is the safe choice for offboarding: a provider cannot say whether someone signed out or was removed. Turn it off
+                          when tokens that CI depends on are made from the accounts of people who sign out; their tokens then last until they
+                          expire or are revoked by hand.
+                        type: boolean
+                      roleClaim:
+                        description: |-
+                          RoleClaim is the claim of the ID token that holds a person's role at the provider: a name, or a dotted
+                          path into nested claims. Its value may be a string, a list, or a comma-separated string.
+                        maxLength: 253
+                        type: string
+                      roleMap:
+                        additionalProperties:
+                          type: string
+                        description: |-
+                          RoleMap says which Geass role (admin or viewer) each role at the provider is. A person whose roles map to
+                          none cannot sign in.
+                        maxProperties: 50
+                        type: object
+                      scopes:
+                        description: Scopes are asked for besides openid. Empty means
+                          email and profile.
+                        items:
+                          type: string
+                        maxItems: 20
+                        type: array
+                      sessionMinutes:
+                        default: 60
+                        description: |-
+                          SessionMinutes is how long a sign-in lasts before the person is sent back to the provider, which is how a
+                          role that changed or a person who was removed there is noticed here.
+                        format: int32
+                        maximum: 720
+                        minimum: 5
+                        type: integer
+                      staleGraceMinutes:
+                        description: |-
+                          StaleGraceMinutes is how long the provider can be unreachable before the sessions that could not be checked are ended,
+                          when RefreshMinutes is on. Unset means 120. Until then a session whose check failed because the provider was down is
+                          kept, since it says nothing about the person.
+                        format: int32
+                        maximum: 1440
+                        minimum: 0
+                        type: integer
+                    type: object
+                required:
+                - host
+                - oidc
+                type: object
               datastore:
                 description: |-
                   datastore holds the cluster's state outside the server's volume. Without it, the state is in SQLite on the
@@ -102,8 +243,9 @@ spec:
                 type: array
                 x-kubernetes-list-type: set
               port:
-                description: port is the node port of the management cluster that
-                  serves this control plane at address.
+                description: |-
+                  port is the node port of the management cluster that serves this control plane at address. Unset means a free
+                  port is picked, and status.port shows it.
                 format: int32
                 maximum: 32767
                 minimum: 30000
@@ -191,7 +333,6 @@ spec:
                 type: string
             required:
             - address
-            - port
             - version
             type: object
             x-kubernetes-validations:
@@ -262,6 +403,9 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              dashboardURL:
+                description: dashboardURL is where the customer's dashboard is published.
+                type: string
               endpoint:
                 description: endpoint is the URL that the customer's servers join.
                 type: string
@@ -282,6 +426,10 @@ spec:
                 description: operatorImage is the release of the customer's Geass
                   operator whose CRDs the cluster has.
                 type: string
+              port:
+                description: port is the node port that serves this control plane.
+                format: int32
+                type: integer
               version:
                 description: version is the K3s release the server was last given.
                 type: string

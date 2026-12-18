@@ -27,6 +27,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -78,6 +79,7 @@ type GeassControlPlaneReconciler struct {
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geasscontrolplanes/finalizers,verbs=update
 // +kubebuilder:rbac:groups="",resources=secrets;services,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=apps,resources=statefulsets;deployments,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=networking.k8s.io,resources=ingresses,verbs=get;list;watch;create;update;patch;delete
 
 func (r *GeassControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cp := &geassv1alpha1.GeassControlPlane{}
@@ -123,12 +125,13 @@ func (r *GeassControlPlaneReconciler) reconcile(ctx context.Context, cp *geassv1
 		}
 		return ctrl.Result{}, "", err
 	}
-	endpoint := "https://" + net.JoinHostPort(cp.Spec.Address, strconv.Itoa(int(cp.Spec.Port)))
-	if err := r.ensureTokens(ctx, cp, pki, endpoint); err != nil {
-		return ctrl.Result{}, "", err
-	}
 	svc, err := r.ensureService(ctx, cp)
 	if err != nil {
+		return ctrl.Result{}, "", err
+	}
+	port := svc.Spec.Ports[0].NodePort
+	endpoint := "https://" + net.JoinHostPort(cp.Spec.Address, strconv.Itoa(int(port)))
+	if err := r.ensureTokens(ctx, cp, pki, endpoint); err != nil {
 		return ctrl.Result{}, "", err
 	}
 	internal := "https://" + net.JoinHostPort(svc.Spec.ClusterIP, strconv.Itoa(controlPlaneAPIPort))
@@ -141,7 +144,7 @@ func (r *GeassControlPlaneReconciler) reconcile(ctx context.Context, cp *geassv1
 	if err != nil {
 		return ctrl.Result{}, reason, err
 	}
-	sts, err := r.ensureStatefulSet(ctx, cp, version, svc.Spec.ClusterIP)
+	sts, err := r.ensureStatefulSet(ctx, cp, version, svc.Spec.ClusterIP, port)
 	if err != nil {
 		return ctrl.Result{}, "", err
 	}
@@ -150,6 +153,7 @@ func (r *GeassControlPlaneReconciler) reconcile(ctx context.Context, cp *geassv1
 	}
 
 	cp.Status.Version = version
+	cp.Status.Port = port
 	cp.Status.Endpoint = endpoint
 	cp.Status.KubeconfigSecretName = controlPlaneKubeconfigName(cp)
 	cp.Status.JoinTokenSecretName = controlPlaneTokenName(cp)
@@ -169,6 +173,9 @@ func (r *GeassControlPlaneReconciler) reconcile(ctx context.Context, cp *geassv1
 	}
 	deploy, err := r.ensureCustomerOperator(ctx, cp)
 	if err != nil {
+		return ctrl.Result{}, "", err
+	}
+	if err := r.ensureDashboardRoute(ctx, cp); err != nil {
 		return ctrl.Result{}, "", err
 	}
 	if !deploymentAvailable(deploy) {
@@ -254,6 +261,11 @@ func (r *GeassControlPlaneReconciler) ensureTokens(ctx context.Context, cp *geas
 func (r *GeassControlPlaneReconciler) ensureService(ctx context.Context, cp *geassv1alpha1.GeassControlPlane) (*corev1.Service, error) {
 	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: cp.Name, Namespace: cp.Namespace}}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, svc, func() error {
+		// Without a port in the spec, the port Kubernetes picked is kept.
+		nodePort := cp.Spec.Port
+		if nodePort == 0 && len(svc.Spec.Ports) > 0 {
+			nodePort = svc.Spec.Ports[0].NodePort
+		}
 		svc.Labels = controlPlaneLabels(cp)
 		svc.Spec.Type = corev1.ServiceTypeNodePort
 		svc.Spec.Selector = controlPlaneLabels(cp)
@@ -262,15 +274,15 @@ func (r *GeassControlPlaneReconciler) ensureService(ctx context.Context, cp *gea
 			Protocol:   corev1.ProtocolTCP,
 			Port:       controlPlaneAPIPort,
 			TargetPort: intstr.FromInt32(controlPlaneAPIPort),
-			NodePort:   cp.Spec.Port,
+			NodePort:   nodePort,
 		}}
 		return controllerutil.SetControllerReference(cp, svc, r.Scheme)
 	})
 	if err != nil {
-		return nil, fmt.Errorf("serve the control plane on node port %d: %w", cp.Spec.Port, err)
+		return nil, fmt.Errorf("serve the control plane on a node port: %w", err)
 	}
-	if svc.Spec.ClusterIP == "" {
-		return nil, errors.New("the control plane's Service has no cluster IP yet")
+	if svc.Spec.ClusterIP == "" || len(svc.Spec.Ports) == 0 || svc.Spec.Ports[0].NodePort == 0 {
+		return nil, errors.New("the control plane's Service has no cluster IP or node port yet")
 	}
 	return svc, nil
 }
@@ -342,7 +354,8 @@ func controlPlaneVersion(cp *geassv1alpha1.GeassControlPlane) (string, string, e
 	return desired, "", nil
 }
 
-func (r *GeassControlPlaneReconciler) ensureStatefulSet(ctx context.Context, cp *geassv1alpha1.GeassControlPlane, version, clusterIP string) (*appsv1.StatefulSet, error) {
+func (r *GeassControlPlaneReconciler) ensureStatefulSet(ctx context.Context, cp *geassv1alpha1.GeassControlPlane, version, clusterIP string,
+	port int32) (*appsv1.StatefulSet, error) {
 	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: cp.Name, Namespace: cp.Namespace}}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, sts, func() error {
 		labels := controlPlaneLabels(cp)
@@ -370,20 +383,20 @@ func (r *GeassControlPlaneReconciler) ensureStatefulSet(ctx context.Context, cp 
 		replicas := int32(1)
 		sts.Spec.Replicas = &replicas
 		sts.Spec.Template.Labels = labels
-		sts.Spec.Template.Spec = controlPlanePodSpec(cp, version, clusterIP)
+		sts.Spec.Template.Spec = controlPlanePodSpec(cp, version, clusterIP, port)
 		return controllerutil.SetControllerReference(cp, sts, r.Scheme)
 	})
 	return sts, err
 }
 
-func controlPlanePodSpec(cp *geassv1alpha1.GeassControlPlane, version, clusterIP string) corev1.PodSpec {
+func controlPlanePodSpec(cp *geassv1alpha1.GeassControlPlane, version, clusterIP string, port int32) corev1.PodSpec {
 	image := "rancher/k3s:" + strings.Replace(version, "+", "-", 1)
 	sans := append([]string{cp.Spec.Address, clusterIP,
 		cp.Name + "." + cp.Namespace + ".svc", cp.Name + "." + cp.Namespace + ".svc.cluster.local"}, cp.Spec.Hostnames...)
 	args := make([]string, 0, 10+len(sans))
 	args = append(args, "server", "--disable-agent",
 		"--advertise-address="+cp.Spec.Address,
-		"--advertise-port="+strconv.Itoa(int(cp.Spec.Port)),
+		"--advertise-port="+strconv.Itoa(int(port)),
 		// The server reaches webhooks and pods on the customer's servers through the agents' tunnels.
 		"--egress-selector-mode=cluster",
 		"--disable=metrics-server",
@@ -498,6 +511,7 @@ func (r *GeassControlPlaneReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
 		Owns(&corev1.Secret{}).
+		Owns(&networkingv1.Ingress{}).
 		Named("geasscontrolplane").
 		Complete(r)
 }

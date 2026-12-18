@@ -484,7 +484,8 @@ func (s *Server) loadDashboardAuth(r *http.Request) ([]dashboardUser, []byte, ma
 	if len(users) == 0 {
 		users = envUsers
 	}
-	if len(users) == 0 {
+	// People who sign in through the provider need no password user, such as on a hosted dashboard.
+	if len(users) == 0 && !s.externalAuthActive(r.Context()) {
 		return nil, nil, nil, nil, err, errDashboardAuthUnconfigured
 	}
 	if dashboardUsersHaveDuplicates(users) {
