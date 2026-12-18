@@ -5,7 +5,7 @@ description: "Get a Slack message or an email when a build or deploy fails, a se
 
 Geass can tell you when something goes wrong, so that you do not have to watch the dashboard. You set up one or more **channels**. A channel is a Slack channel or a list of email addresses. You select which alerts each channel gets. Geass then sends a message when a problem starts, and another message when the problem ends.
 
-Alerts are under **Settings** → **Alerts**. Only a signed-in admin can see or change them. Alerts need the [monitoring add-on](/docs/guides/observability/), which is on by default.
+Alerts are under **Settings** → **Alerts**. Only a signed-in admin can see or change them. Alerts need the monitoring add-on, which is off on a new cluster. To turn it on, see [Change the add-ons](/docs/guides/observability/#change-the-add-ons).
 
 ## What you are told about
 

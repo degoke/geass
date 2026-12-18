@@ -19,7 +19,7 @@ The page lists every server with its health. It adds up the CPU and memory that 
   - **Edit** on a server. See [Scaling and placement](/docs/guides/scaling-and-placement/).
   - **Add server** above the **Nodes** table.
   - **Remove** on a server that was added with **Add server**.
-- The page shows what services reserve, not what they use now. To see what they use, the monitoring add-on must be on. The installer turns it on. See [Logs, metrics and terminal](/docs/guides/observability/).
+- The page shows what services reserve, not what they use now. To see what they use, the monitoring add-on must be on. It is off on a new cluster. See [Change the add-ons](/docs/guides/observability/#change-the-add-ons).
 
 ## Open the page
 

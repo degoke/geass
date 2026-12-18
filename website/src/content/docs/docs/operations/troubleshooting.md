@@ -17,7 +17,7 @@ only `kubectl` shows the exact text.
 | The operator and dashboard | Deployment `geass-controller-manager` in namespace `geass-system`. The dashboard is part of the operator. It listens on port 8085 behind the Service `geass-geass-dashboard`. |
 | Geass resources (`GeassApp`, `GeassDatabase`, `GeassProject`, `GeassCluster`, `GeassNode`, `GeassNodePool`, `GeassBuild`, and others) | Namespace `geass-system` |
 | The pods, services, and ingresses of a project environment | Namespace `<project>-<environment>`, for example `morning-beach-production` |
-| Add-ons | `cert-manager`, `monitoring`, `longhorn-system`, `cnpg-system`, `moco-system`, `mariadb-system`, `geass-logging`, and, when it is turned on, `keda` |
+| Add-ons | `cert-manager`, `cnpg-system`, `moco-system`, `mariadb-system`, `geass-logging`, and, when they are turned on, `monitoring`, `longhorn-system`, and `keda` |
 | Helm installs of add-ons | `HelmChart` objects in `kube-system`, installed by `helm-install-<name>` jobs |
 
 Run the `kubectl` commands on the control plane as `sudo k3s kubectl ...`, or set `KUBECONFIG=/etc/rancher/k3s/k3s.yaml`.
@@ -105,12 +105,12 @@ The download failed. The line above the message is the error from curl itself. F
 On any architecture other than x86-64 and arm64, the script exits with "unsupported architecture" before it downloads
 anything. The script deletes its temporary file when it ends.
 
-**"unsupported architecture", "insufficient memory: … (a server with 2 GB is needed …)" or "insufficient disk space on /: … (10240 MB required)".**
+**"unsupported architecture", "insufficient memory: … (a server with 4 GB is needed …)" or "insufficient disk space on /: … (10240 MB required)".**
 The **system checks** step stops at the first requirement that the machine does not meet. The requirements are:
 
 - Linux
 - amd64 or arm64
-- 2 GB of memory for a server: at least 1700 MiB of `MemTotal`, which a machine sold as 2 GB reports
+- 4 GB of memory for a server: at least 3400 MiB of `MemTotal`, which a machine sold as 4 GB reports
 - 10 GB free on `/`
 
 See [Requirements](/docs/getting-started/requirements/).
@@ -515,8 +515,8 @@ kubectl -n monitoring get pods
 kubectl -n longhorn-system get pods -o wide
 ```
 
-`AddonsReady` is false while an add-on is installing or unhealthy. The add-ons are cert-manager, monitoring, and, when
-it is on, Longhorn. Longhorn counts as ready only when every node that can run workloads has a ready Longhorn manager.
+`AddonsReady` is false while an add-on is installing or unhealthy. The add-ons are cert-manager, and, when they are on,
+monitoring and Longhorn. Longhorn counts as ready only when every node that can run workloads has a ready Longhorn manager.
 So a node that joined recently, or a node without the iSCSI initiator, holds back the whole cluster until its manager
 is ready. Fix the add-on or the node, and the cluster becomes ready by itself. To see why a chart is not installing,
 read its job: `kubectl -n kube-system get jobs` and `kubectl -n kube-system logs job/helm-install-<chart>`.
@@ -866,7 +866,7 @@ sudo journalctl -u k3s | grep -i -E "s3|snapshot"
 
 ## Volumes do not attach
 
-Database storage and the storage of the object storage server use Longhorn. Longhorn needs the iSCSI initiator
+When Longhorn is on, database storage and the storage of the object storage server use it. Longhorn needs the iSCSI initiator
 (`iscsid`) on every node. These are signs of trouble:
 
 - A database or the object storage server at "Storage is starting" or "Storage is unavailable".

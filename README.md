@@ -68,10 +68,11 @@ and no premium price. Geass is for these users:
   cannot start, and it removes idle machines. It never goes above the maximum that you set. You can also join servers
   that you already have, over SSH.
 - **Isolation by default.** A project cannot connect to another project until you allow it.
-- **Observability.** See metrics and live logs with history. Open a terminal in a service. Send queries to a database.
+- **Observability.** See metrics and live logs with history. Metrics are an add-on that you turn on. Open a
+  terminal in a service. Send queries to a database.
 - **Updates that keep your data.** Run a newer installer on the control plane, and the cluster
-  [updates in place](https://rungeass.com/docs/operations/upgrading/). The installer makes an etcd snapshot first, and
-  it does not downgrade.
+  [updates in place](https://rungeass.com/docs/operations/upgrading/). The installer makes a snapshot of the cluster's state
+  first, and it does not downgrade.
 - **Automation.** Use the [command line](https://rungeass.com/docs/guides/command-line/), the
   [MCP server](https://rungeass.com/docs/guides/mcp-server/), or the versioned
   [JSON API](https://rungeass.com/docs/reference/rest-api/). All three use the same access rules as the dashboard.
@@ -96,7 +97,7 @@ For all of the limits, see [What is Geass](https://rungeass.com/docs/overview/in
 You need a new Linux server with these properties:
 
 - An amd64 or arm64 processor.
-- 2 GB of memory or more.
+- 4 GB of memory or more.
 - 10 GB or more of free space on `/`.
 - Outbound HTTPS access.
 - Ports 80 and 443 open to the internet, for the dashboard and your services.

@@ -14,8 +14,8 @@ This page tells you where to find each one, how long Geass keeps the data, and w
 
 ## Before you start
 
-- Metrics need the monitoring add-on. The installer turns it on.
-- Log history needs the logging add-on. The installer also turns it on. Live logs need no add-on.
+- Metrics need the monitoring add-on. It is off on a new cluster. To turn it on, see [Change the add-ons](#change-the-add-ons).
+- Log history needs the logging add-on. The installer turns it on. Live logs need no add-on.
 - Every signed-in user can see metrics. Logs and the terminal need an admin. See [Who can see what](#who-can-see-what).
 
 ## Metrics
@@ -164,7 +164,7 @@ A project cannot read the metrics or logs of another project. Geass builds every
 
 ## Metrics and alerts for the operator
 
-The **Geass health** section of the **Usage** page charts Geass itself. Look at it when the platform is slow, for example when a deploy is slow to start.
+The **Geass health** section of the **Usage** page charts Geass itself. The charts need the monitoring add-on. Look at it when the platform is slow, for example when a deploy is slow to start.
 
 | Chart | Shows |
 | --- | --- |
@@ -189,7 +189,7 @@ When the monitoring add-on is on, Geass also watches itself. It sends these aler
 
 ## Change the add-ons
 
-Both add-ons are on by default. To change them, you must be an admin.
+On a new cluster, **Logs** is on and **Metrics** is off. To change them, you must be an admin.
 
 1. Open **Settings** → **Add-ons**.
 2. Find **Metrics** or **Logs**.
@@ -324,7 +324,7 @@ The **Add-ons** page changes the fields under `spec.addons` of the `GeassCluster
 
 | Setting | Values |
 | --- | --- |
-| `spec.addons.monitoring.enabled` | `true` (the default) or `false`. |
+| `spec.addons.monitoring.enabled` | `true` or `false`. The installer sets `false` on a new cluster. |
 | `spec.addons.monitoring.profile` | `lite` (the default) or `full`. |
 | `spec.addons.logging.enabled` | `true` or `false`. |
 | `spec.addons.logging.retentionDays` | 1 to 90. The default is 7. |

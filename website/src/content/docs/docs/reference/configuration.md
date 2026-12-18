@@ -64,11 +64,13 @@ see [Install](/docs/getting-started/install/). For updates, see [Upgrade Geass](
 | `--upgrade` (or the word `upgrade`) | Update the existing cluster. The default when the machine has one |
 | `--k3s-version <release>` | For a new cluster: install this K3s. For an existing cluster: also upgrade the K3s of the control plane to it, and set `spec.k3s.version` so the operator upgrades the workers. One minor version at a time |
 | `--allow-untested-k3s` | Allow a K3s outside the range that the add-ons of this release are known to run on |
-| `--skip-snapshot` | Update without an etcd snapshot first |
+| `--skip-snapshot` | Update without a snapshot of the cluster's state first |
 | `--force` | Update, although the cluster is not ready or a Longhorn volume is degraded |
-| `--etcd-snapshots` | For a new cluster, or a server that joins one: also keep copies of the state of the cluster in an S3 bucket of your own. Without this option, the installer asks on a terminal, and the answer is no unless you answer yes. See [Disaster recovery](/docs/operations/disaster-recovery/) |
-| `etcd-snapshots enable`, `disable`, `status` | On an existing cluster: turn on, turn off, or show the upload of K3s snapshots to S3. `enable` restarts K3s, which makes the API server unavailable for about a minute |
-| `--join-server <url>` | Do not build a cluster. Make this machine an additional control plane server of the cluster at this address. Needs the server token in `GEASS_JOIN_TOKEN` (or `--join-token`), and the K3s release that the cluster runs in `--k3s-version` (or `GEASS_K3S_VERSION`). See [High availability](/docs/operations/high-availability/#run-three-control-plane-servers) |
+| `--etcd-snapshots` | For a new cluster, or a server that joins one: also keep copies of the state of the cluster in an S3 bucket of your own. A new cluster then starts on etcd, not SQLite. Without this option, the installer asks on a terminal, and the answer is no unless you answer yes. See [Disaster recovery](/docs/operations/disaster-recovery/) |
+| `etcd-snapshots enable`, `disable`, `status` | On an existing cluster: turn on, turn off, or show the upload of K3s snapshots to S3. `enable` restarts K3s, which makes the API server unavailable for about a minute. On a server that uses SQLite, `enable` also moves the state of the cluster to etcd. You cannot undo that move |
+| `etcd enable` | On the first server: move the state of the cluster from SQLite to etcd. A second control plane server needs etcd. K3s restarts, so the API server is unavailable for about a minute. Running workloads do not stop. You cannot undo the move. See [The cluster's datastore](/docs/operations/installer/#the-clusters-datastore) |
+| `dashboard-link` | On a control plane server: print a new one-time setup link for the dashboard. See [The setup link](/docs/operations/installer/#the-setup-link) |
+| `--join-server <url>` | Do not build a cluster. Make this machine an additional control plane server of the cluster at this address. The first server must use etcd. Run `etcd enable` there first. Needs the server token in `GEASS_JOIN_TOKEN` (or `--join-token`), and the K3s release that the cluster runs in `--k3s-version` (or `GEASS_K3S_VERSION`). See [High availability](/docs/operations/high-availability/#run-three-control-plane-servers) |
 | `--reinstall` | Delete the cluster on this machine and build a new one. Asks for confirmation on the terminal |
 | `--yes` | Do not ask for confirmation of `--reinstall` |
 | `--version`, `--help` | Print the release of the installer, or the options |
@@ -76,7 +78,7 @@ see [Install](/docs/getting-started/install/). For updates, see [Upgrade Geass](
 When you pipe the script, put options after `-s --`: `curl -sfL .../install.sh \| sudo sh -s -- --force`.
 
 The installer passes its whole environment to the K3s install script, so the `INSTALL_K3S_*` variables of K3s reach that script. Geass
-itself sets `INSTALL_K3S_EXEC` to `server --cluster-init`. If a version was set, Geass also sets `INSTALL_K3S_VERSION`. Without
+itself sets `INSTALL_K3S_EXEC` to `server`. If a version was set, Geass also sets `INSTALL_K3S_VERSION`. Without
 `GEASS_K3S_VERSION`, the installer sets no version, so K3s picks its default release. When the installer upgrades K3s on a running server,
 it passes the arguments of that server, read from its systemd unit, to the K3s script.
 
@@ -91,12 +93,12 @@ It checks the binary against the checksums, and runs the installer only if they 
 
 The installer does these steps, in order:
 
-1. Checks the system: Linux, amd64 or arm64, a server with 2 GB of memory (at least 1700 MiB of `MemTotal`), 10 GiB free on `/`, and `GEASS_ACME_EMAIL` if you set it.
+1. Checks the system: Linux, amd64 or arm64, a server with 4 GB of memory (at least 3400 MiB of `MemTotal`), 10 GiB free on `/`, and `GEASS_ACME_EMAIL` if you set it.
 2. Opens ports 6443/tcp, 10250/tcp, and the overlay port (8472/udp, or 51820/udp for multi-site), if it finds an active `ufw`,
    `firewalld`, or `iptables`.
 3. Removes an existing K3s installation, only when you passed `--reinstall`.
 4. Installs the iSCSI initiator that Longhorn needs.
-5. Installs K3s as a server with embedded etcd (`--cluster-init`).
+5. Installs K3s as a server. K3s keeps the state of the cluster in SQLite. If you turn on copies to S3, K3s uses embedded etcd instead.
 6. Imports the operator image.
 7. Applies the operator manifests.
 8. Stores the K3s join token in the Secret `geass-token`.
@@ -115,6 +117,7 @@ The installer writes these files on the server:
 | --- | --- |
 | `/etc/rancher/k3s/config.yaml` | K3s server settings: the kubelet log limits (described after this table), secrets encryption (`secrets-encryption: true`), and, for multi-site, the WireGuard backend, the external IP, and the certificate name. For a Tailscale mesh, the file has `vpn-auth-file`, the external IP, and the certificate name, and no flannel setting |
 | `/etc/rancher/k3s/vpn-auth` | A Tailscale mesh only: the credentials that K3s joins the tailnet with, mode 600 |
+| `/etc/rancher/k3s/config.yaml.d/40-geass-etcd.yaml` | Only on a server that uses etcd: `cluster-init: true`, so that K3s keeps the state of the cluster in embedded etcd |
 | `/etc/rancher/k3s/k3s.yaml` | The admin kubeconfig that K3s writes |
 | `/var/lib/rancher/k3s/server/node-token` | The join token, also copied to the Secret `geass-token` |
 
@@ -332,9 +335,9 @@ The installer creates one, named `default`. See [GeassCluster](/docs/reference/r
 | --- | --- | --- |
 | `spec.addons.certManager.enabled` | `true` | Install cert-manager. When `false`, Geass removes the cert-manager that it installed, and manages no issuer |
 | `spec.addons.certManager.acmeEmail` | empty (the installer sets it from `GEASS_ACME_EMAIL`) | The Let's Encrypt contact address, at most 254 characters, in the form `name@host.tld`. When it is set, Geass creates and keeps the `letsencrypt-prod` ClusterIssuer that every HTTPS Ingress asks for. Empty means that Geass creates no issuer |
-| `spec.addons.monitoring.enabled` | `true` | Install the monitoring stack (Prometheus and Alertmanager). While it is on, Geass also scrapes the metrics of the operator itself. Geass also adds alert rules for the health of the operator and for what runs in the cluster. Alerts need this add-on. See [Alerts](/docs/guides/alerts/) |
+| `spec.addons.monitoring.enabled` | `true` (the installer sets `false`) | Install the monitoring stack (Prometheus and Alertmanager). While it is on, Geass also scrapes the metrics of the operator itself. Geass also adds alert rules for the health of the operator and for what runs in the cluster. Alerts need this add-on. See [Alerts](/docs/guides/alerts/) |
 | `spec.addons.monitoring.profile` | `lite` | `lite` or `full` footprint |
-| `spec.addons.longhorn.enabled` | `false` (the installer sets `true`) | Install Longhorn for database volumes. Longhorn needs iSCSI on every node |
+| `spec.addons.longhorn.enabled` | `false` (the operator sets `true` when a cluster that the installer built first has two ready servers) | Install Longhorn for database volumes. Longhorn needs iSCSI on every node. If you set this field first, the operator keeps your value |
 | `spec.addons.logging.enabled` | `false` (the installer sets `true`) | Install log collection and the VictoriaLogs store |
 | `spec.addons.logging.retentionDays` | `7` (1 to 90) | How long Geass keeps stored logs |
 | `spec.addons.serverless.enabled` | `false` (the installer does not set it) | Install the scale-to-zero add-on, so services can sleep when idle: KEDA and its HTTP add-on (charts `geass-keda` and `geass-keda-http`, namespace `keda`). Geass also creates a K3s `HelmChartConfig` named `traefik` that lets Traefik route to the proxy of the add-on. If Traefik already has a `HelmChartConfig`, Geass does not change it, and logs what to add. If you turn the add-on off, services stop sleeping, and the sleeping services wake up. Geass never uninstalls KEDA. See [Scale to zero](/docs/guides/scale-to-zero/) |

@@ -11,7 +11,7 @@ deploy. This is the only time that you work on the server.
 
 You need these things:
 
-- A server that meets the [requirements](/docs/getting-started/requirements/): Linux on `amd64` or `arm64`, 2 GB of
+- A server that meets the [requirements](/docs/getting-started/requirements/): Linux on `amd64` or `arm64`, 4 GB of
   memory, 10 GiB free on `/`, and root access.
 - A fresh server. If the server already runs Geass, the installer updates Geass and keeps your data.
 - Ports 80 and 443 open to the internet in the firewall of your provider. The dashboard uses them before it has a
@@ -163,8 +163,8 @@ For every error that the installer can print, see
 ## Under the hood
 
 The installer installs [K3s](https://k3s.io/), a small Kubernetes distribution. Then it starts Geass on it. Geass
-installs the parts that it needs for certificates, metrics, logs, and storage. For the details, the installer variables,
-and a multi-provider install, see [How the installer works](/docs/operations/installer/).
+installs the parts that it needs for certificates, logs, and storage. Metrics are an add-on that you turn on in the
+dashboard. For the details, the installer variables, and a multi-provider install, see [How the installer works](/docs/operations/installer/).
 
 ## Related
 

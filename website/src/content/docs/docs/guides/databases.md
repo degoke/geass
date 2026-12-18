@@ -20,7 +20,7 @@ This page covers one database for each resource. To share one server between man
 - The cluster needs room for the database. Geass refuses the deploy when no server can fit the database. If the project requires node tags, the room must be on servers that carry those tags. See [Where a database runs](#where-a-database-runs).
 - The first PostgreSQL database, the first MariaDB database, and the first highly available MySQL database each take a few extra minutes. Geass sets up the software that runs that engine the first time.
 - For backups, the project needs an AWS connection. For Geass to create a PlanetScale database, the project needs a PlanetScale connection. See [Cloud connectors](/docs/guides/connectors/).
-- To resize a disk later, the cluster needs replicated storage. See [Storage and volumes](/docs/guides/storage/).
+- To resize a disk later, the cluster needs replicated storage. A new cluster gets it when you add a second server. A database that you create before that stays on local storage. See [Storage and volumes](/docs/guides/storage/).
 
 ## Engines
 

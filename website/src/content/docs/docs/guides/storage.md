@@ -33,7 +33,7 @@ The dashboard labels a size of 10 GiB as "10 GB". The sizes are gibibytes (`10Gi
 | Make a disk larger | No | Yes |
 | When it is used | The cluster has no replicated storage, or the database is older than the replicated storage | The cluster had replicated storage when Geass first created the disk |
 
-The installer turns on replicated storage for the clusters that it builds. A cluster without it, for example a local `kind` cluster, uses local storage. You can use Geass on local storage. But you cannot make those disks larger, and the loss of a server loses its data.
+A cluster that the installer builds starts on local storage. Geass turns on replicated storage when the cluster first has two ready servers. A cluster without replicated storage, for example a local `kind` cluster, uses local storage. You can use Geass on local storage. But you cannot make those disks larger, and the loss of a server loses its data.
 
 The number of copies follows the number of servers: one copy on a one-server cluster, two on two servers, and three on three or more. In a cluster with regions, the copies of a project stay in the region of the project.
 
@@ -50,6 +50,10 @@ The object storage server follows the same rules. See [The object storage server
 
 :::note
 Databases created on local storage stay there. Geass does not move a disk to another kind of storage. To move a database to replicated storage, restore a backup into a new database. See [Backups and restore](/docs/guides/backups-and-restore/). A MySQL or SQLite restore loses the changes made after the last daily backup.
+:::
+
+:::tip
+To put your databases on replicated storage from the start, add a second server before you create them. See [Add servers](/docs/getting-started/add-servers/).
 :::
 
 ## Compliance tags and where copies are kept
@@ -75,7 +79,7 @@ See [Where the server's data is kept](/docs/guides/object-storage/#where-the-ser
 
 ## Turn on replicated storage
 
-The installer turns on replicated storage for the cluster that it builds. If it is off, turn it on. You must be an admin.
+Geass turns on replicated storage when the cluster gets its second server. To turn it on earlier, do these steps. You must be an admin.
 
 1. Open **Settings** → **Add-ons**.
 2. Under **Replicated storage**, click **Turn on**.
@@ -190,7 +194,7 @@ On Red Hat family systems, install `iscsi-initiator-utils` with `dnf` or `yum`. 
 
 ### The add-on setting
 
-The **Add-ons** page sets `spec.addons.longhorn.enabled` on the `GeassCluster` named `default`. The operator writes the state to `status.addons`. The state is **Ready** when the chart runs, the CSI driver `driver.longhorn.io` is registered, and every node has a ready Longhorn manager pod.
+The **Add-ons** page sets `spec.addons.longhorn.enabled` on the `GeassCluster` named `default`. On a cluster that the installer built, the annotation `geass.dev/longhorn-on-second-node` makes the operator set this field to `true` when the cluster first has two ready servers. If the field already has a value, the operator keeps it. The operator writes the state to `status.addons`. The state is **Ready** when the chart runs, the CSI driver `driver.longhorn.io` is registered, and every node has a ready Longhorn manager pod.
 
 ### Check the storage
 

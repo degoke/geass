@@ -9,6 +9,9 @@ server over SSH, installs what the server needs, and adds it to the cluster. You
 - **A server that you have.** Any Linux server that Geass can reach over SSH.
 - **A cloud machine.** Geass creates the machine at a cloud for you. It costs money until you remove the server.
 
+When the cluster first has two servers, Geass turns on replicated storage. Databases that you create after that keep
+copies on more than one server. See [Storage and volumes](/docs/guides/storage/).
+
 For machines that come and go with the load, use a [pool](/docs/guides/node-pools/) instead. To make the cluster
 survive the loss of one server, see
 [High availability](/docs/operations/high-availability/#run-three-control-plane-servers).

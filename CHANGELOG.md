@@ -19,6 +19,9 @@ The first public release, open source under the Apache License 2.0.
 
 ### Added
 
+- **A server needs 4 GB of memory.** The installer refuses a server that reports less than 3400 MiB, and the docs say
+  4 GB. On a 2 GB server, K3s restarted every one or two minutes after a database was deployed, also with metrics and
+  logs off and a swap file.
 - **A new cluster is built on a tested K3s.** Without `--k3s-version`, the installer installs `v1.36.5+k3s1`, the K3s
   release that this Geass release is tested on. The installer
   ignores an `INSTALL_K3S_VERSION` or `INSTALL_K3S_EXEC` that is set in its environment.

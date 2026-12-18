@@ -208,7 +208,7 @@ Geass never moves running work. A change to the tags of a server applies when wo
 
 ### Where database volumes go
 
-With the storage add-on that the installer turns on, the data copies of a database stay in its region. A database gets up to three copies, one for each usable server in the region. The copies of a project that requires tags stay on servers with those tags. Geass keeps the copies of other projects off compliance servers.
+With replicated storage, the data copies of a database stay in its region. Geass turns on replicated storage when the cluster gets a second server. A database gets up to three copies, one for each usable server in the region. The copies of a project that requires tags stay on servers with those tags. Geass keeps the copies of other projects off compliance servers.
 
 A new database in a region shows "Storage is starting" until the storage add-on is ready on every server of the region. See [Storage](/docs/guides/storage/).
 

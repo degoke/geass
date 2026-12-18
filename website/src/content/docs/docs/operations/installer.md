@@ -121,11 +121,11 @@ The installer runs these steps in sequence. The names are the names that it prin
 
 | # | Step | What it does |
 | --- | --- | --- |
-| 1 | `system checks` | Requires Linux, `amd64` or `arm64`, a server with 2 GB of memory, and 10 GiB free on `/`. For memory, it requires at least 1700 MiB of `MemTotal`, which is what a machine sold as 2 GB reports. It also checks `GEASS_ACME_EMAIL` and `GEASS_K3S_VERSION` when you set them. With `GEASS_MULTI_SITE`, it validates the public address and tests that WireGuard works |
-| 2 | `remove existing installation` | Does nothing on a bare machine. Uninstalls K3s only when you passed `--reinstall`, after a confirmation and a last etcd snapshot. See [Run the installer again](/docs/getting-started/install/#run-the-installer-again) |
+| 1 | `system checks` | Requires Linux, `amd64` or `arm64`, a server with 4 GB of memory, and 10 GiB free on `/`. For memory, it requires at least 3400 MiB of `MemTotal`, which is what a machine sold as 4 GB reports. It also checks `GEASS_ACME_EMAIL` and `GEASS_K3S_VERSION` when you set them. With `GEASS_MULTI_SITE`, it validates the public address and tests that WireGuard works |
+| 2 | `remove existing installation` | Does nothing on a bare machine. Uninstalls K3s only when you passed `--reinstall`, after a confirmation and a last snapshot of the cluster's state. See [Run the installer again](/docs/getting-started/install/#run-the-installer-again) |
 | 3 | `configure firewall` | Opens 6443/tcp, 10250/tcp, the overlay port, and 80/tcp and 443/tcp for web traffic. It opens them in the first active firewall that it finds: `ufw`, `firewalld`, then `iptables`. With `iptables`, it also saves the rules where the host restores them at boot, if the host does that. This step runs after the installer removes the old K3s. Thus, the rules that it saves are the rules of the host, not the chains of a cluster that is being replaced. If no firewall is active, it prints a warning and continues. See [Requirements](/docs/getting-started/requirements/#ports-and-firewall) |
 | 4 | `install node prerequisites` | Installs and enables the iSCSI initiator that Longhorn needs. If this step fails, the installer logs the failure and does not stop the install |
-| 5 | `install k3s (server)` | Writes `/etc/rancher/k3s/config.yaml`, downloads `https://get.k3s.io`, and runs it with `INSTALL_K3S_EXEC="server --cluster-init"`. The result is a K3s server with embedded etcd, on `v1.36.5+k3s1` or the release that `--k3s-version` names |
+| 5 | `install k3s (server)` | Writes `/etc/rancher/k3s/config.yaml`, downloads `https://get.k3s.io`, and runs it with `INSTALL_K3S_EXEC="server"`. The result is a K3s server on `v1.36.5+k3s1` or the release that `--k3s-version` names. The server keeps the state of the cluster in SQLite, or in embedded etcd when you turn on copies to S3. See [The cluster's datastore](#the-clusters-datastore) |
 | 6 | `wait for k3s ready` | Waits up to 5 minutes for `/etc/rancher/k3s/k3s.yaml`, then runs `k3s kubectl get node` |
 | 7 | `import operator image` | Writes the operator image, which is embedded in the installer, to a temporary file. Then loads the image into the containerd of K3s with `k3s ctr image import` |
 | 8 | `deploy geass-operator` | Applies the embedded manifests with `k3s kubectl apply`: the `geass-system` namespace, the Geass custom resource definitions, RBAC, the operator Deployment, and the dashboard Service |
@@ -134,13 +134,13 @@ The installer runs these steps in sequence. The names are the names that it prin
 | 11 | `apply GeassCluster CR` | Waits up to 60 seconds for the `geassclusters` definition. Then applies the cluster object that this page shows below, with the address of this server as `serverURL`. Without `GEASS_ACME_EMAIL`, it prints the warning that [HTTPS certificates](/docs/getting-started/install/#https-certificates) describes |
 | 12 | `open the dashboard on 127.0.0.1:8085` | Writes the service `geass-dashboard`, starts it, and waits up to 3 minutes for the dashboard to answer. The service is a systemd unit, or an OpenRC script on a server that uses OpenRC. It runs `k3s kubectl port-forward --address 127.0.0.1` to the dashboard Service, so the dashboard answers on `127.0.0.1:8085` only. The service manager starts it again when the dashboard pod changes. If the dashboard does not answer in time, the step prints a warning and does not stop the install. The `ssh` command that the installer prints when the dashboard has no public address uses this service |
 | 13 | `create the dashboard setup link` | When the dashboard has no valid user, writes the hash of a new setup token to the key `setup` of the Secret `geass-dashboard-auth` in `geass-system`. It creates the Secret, or changes only that key of an existing Secret. The installer gives the Secret on standard input, so the log does not contain it. When the dashboard has users, the step makes no link. See [The setup link](#the-setup-link) |
-| 14 | `wait for Geass to be ready` | Waits up to 15 minutes for `status.phase` of the cluster object to be `Ready`, that is, for cert-manager, monitoring, and Longhorn to run. It prints the add-on charts that K3s has not installed yet. If the time ends first, the step prints a warning and does not stop the install |
+| 14 | `wait for Geass to be ready` | Waits up to 15 minutes for `status.phase` of the cluster object to be `Ready`, that is, for cert-manager to run. It also waits for monitoring and Longhorn when they are on. It prints the add-on charts that K3s has not installed yet. If the time ends first, the step prints a warning and does not stop the install |
 | 15 | `wait for the dashboard's address` | Waits up to 5 minutes for `status.dashboardPublicURL` of the cluster object. If the time ends first, the step prints a warning with the reason from the `DashboardPublicIP` condition, and does not stop the install. See [The dashboard at the public IP address](#the-dashboard-at-the-public-ip-address) |
 
 Step 5 writes `/etc/rancher/k3s/config.yaml` with mode 0600. The file sets these things:
 
 - The container log rotation of the kubelet: 50Mi per file and 5 files. Thus, the dashboard has log history to read.
-- K3s secrets encryption. K3s encrypts every Secret in the cluster in its datastore and in its etcd snapshots. See [Security](/docs/operations/security/#secrets).
+- K3s secrets encryption. K3s encrypts every Secret in the cluster in its datastore and in its snapshots. See [Security](/docs/operations/security/#secrets).
 
 The file has this content:
 
@@ -161,6 +161,8 @@ kind: GeassCluster
 metadata:
   name: default
   namespace: geass-system
+  annotations:
+    geass.dev/longhorn-on-second-node: "true"
 spec:
   version: v1
   serverURL: https://10.0.0.5:6443
@@ -168,8 +170,8 @@ spec:
     name: geass-token
     namespace: geass-system
   addons:
-    longhorn:
-      enabled: true
+    monitoring:
+      enabled: false
     logging:
       enabled: true
   dashboard:
@@ -192,7 +194,11 @@ If you set `GEASS_ACME_EMAIL`, the object also has these lines under `addons`:
 
 If the installer cannot find an address, it stores `https://127.0.0.1:6443` and prints a warning. The operator then joins workers on the address of the control plane node itself. See [Add servers](/docs/getting-started/add-servers/#set-the-address-workers-join).
 
-The cluster object does not turn on cert-manager or monitoring, because both are on by default. The operator also installs them. With Longhorn and log collection, that makes four add-ons. The Helm controller of K3s installs them after the installer has exited. A fifth add-on, the serverless add-on, is off. The serverless add-on lets services sleep when they are idle. The installer never sets `spec.addons.serverless.enabled`. See [How Geass works](/docs/overview/how-it-works/) and [Sleep when idle](/docs/guides/scale-to-zero/).
+The cluster object turns on log collection and turns off monitoring. cert-manager is on by default. The Helm controller of K3s installs these add-ons after the installer has exited. To turn on monitoring, open **Settings** → **Add-ons** in the dashboard, and turn on **Metrics**. See [Change the add-ons](/docs/guides/observability/#change-the-add-ons).
+
+The annotation `geass.dev/longhorn-on-second-node` tells the operator to turn on Longhorn when the cluster first has two ready servers. Until then, volumes use local storage on the one server. If you turn Longhorn on or off yourself first, the operator keeps your choice. See [Storage and volumes](/docs/guides/storage/).
+
+The serverless add-on is off. The serverless add-on lets services sleep when they are idle. The installer never sets `spec.addons.serverless.enabled`. See [How Geass works](/docs/overview/how-it-works/) and [Sleep when idle](/docs/guides/scale-to-zero/).
 
 ## Environment variables
 
@@ -217,7 +223,7 @@ The cluster object does not turn on cert-manager or monitoring, because both are
 
 The installer passes its full environment to the K3s install script. Thus, the `INSTALL_K3S_*` variables of K3s take effect when you set them. Geass sets `INSTALL_K3S_EXEC` itself, and it overrides your value. Geass also sets `INSTALL_K3S_VERSION` when you pass `GEASS_K3S_VERSION`. If you set nothing, K3s selects its release channel: the `stable` channel at the time that you install.
 
-The installer also takes options. When you pipe the installer, put the options after `-s --`. The options are `--k3s-version`, `--upgrade`, `--force`, `--skip-snapshot`, `--allow-untested-k3s`, `--reinstall`, `--yes`, `--join-server`, `--etcd-snapshots`, `--version`, and `--help`. For the update options, see [Upgrade Geass](/docs/operations/upgrading/#options). The installer also takes the commands `etcd-snapshots` and `dashboard-link`. See [Disaster recovery](/docs/operations/disaster-recovery/) and [The setup link](#the-setup-link).
+The installer also takes options. When you pipe the installer, put the options after `-s --`. The options are `--k3s-version`, `--upgrade`, `--force`, `--skip-snapshot`, `--allow-untested-k3s`, `--reinstall`, `--yes`, `--join-server`, `--etcd-snapshots`, `--version`, and `--help`. For the update options, see [Upgrade Geass](/docs/operations/upgrading/#options). The installer also takes the commands `etcd-snapshots`, `etcd enable`, and `dashboard-link`. See [Disaster recovery](/docs/operations/disaster-recovery/), [The cluster's datastore](#the-clusters-datastore), and [The setup link](#the-setup-link).
 
 ### Copies of the cluster's state
 
@@ -228,6 +234,27 @@ If you say yes, the installer shows the server token of the cluster on the termi
 :::note
 By default, `sudo` drops variables that you set before it. Write `sudo env NAME=value sh`, not `NAME=value sudo sh`.
 :::
+
+## The cluster's datastore
+
+K3s keeps the state of the cluster in a datastore on the first server. The installer starts K3s on SQLite, which uses less memory than etcd. Two things need embedded etcd:
+
+- Copies of the cluster's state in an S3 bucket. If you turn them on at install time, the new cluster starts on etcd. If you turn them on later with `etcd-snapshots enable`, K3s moves the state to etcd when it restarts.
+- A second control plane server. Before it joins, run `etcd enable` on the first server.
+
+To move the state of the cluster from SQLite to etcd, run this command on the first server:
+
+```bash
+curl -sfL https://github.com/degoke/geass/releases/latest/download/install.sh | sudo sh -s -- etcd enable
+```
+
+The command writes `/etc/rancher/k3s/config.yaml.d/40-geass-etcd.yaml` and restarts K3s. K3s moves the state to etcd when it starts. The API server is unavailable for about a minute. Running workloads do not stop. If the server already uses etcd, the command changes nothing. Workers do not need etcd. They join a server on SQLite.
+
+:::caution
+Run `etcd enable` only when you need etcd. You cannot move the state back to SQLite.
+:::
+
+To see which datastore a server uses, run the installer with `etcd-snapshots status`. On SQLite, it says that the server keeps the state of the cluster in SQLite.
 
 ## Where the installer logs
 
@@ -270,6 +297,7 @@ The installer and K3s leave these files on disk:
 | `/usr/local/bin/k3s`, and `kubectl`, `crictl`, `ctr` symlinks | K3s |
 | `/etc/rancher/k3s/config.yaml` | K3s server settings that the installer writes |
 | `/etc/rancher/k3s/k3s.yaml` | Admin kubeconfig. Root only |
+| `/etc/rancher/k3s/config.yaml.d/40-geass-etcd.yaml` | Only on a server that uses etcd. It tells K3s to keep the state of the cluster in embedded etcd |
 | `/var/lib/rancher/k3s/` | Cluster data, including `server/node-token` |
 | `/usr/local/bin/k3s-uninstall.sh` | The K3s uninstall script |
 | `geass-install-*.log` | The installer log |
@@ -310,7 +338,7 @@ sudo k3s kubectl get pods -A
 
 When cert-manager is up, the conditions also include `ClusterIssuerReady`. This condition does not affect `Ready`. For what it reports, see [HTTPS certificates](/docs/getting-started/install/#https-certificates). To check the issuer itself, run `sudo k3s kubectl get clusterissuer letsencrypt-prod`.
 
-The add-on charts are named `geass-cert-manager`, `geass-kube-prometheus-stack`, `geass-longhorn`, `geass-victoria-logs`, and `geass-fluent-bit`. When you turn on the serverless add-on, there are two more: `geass-keda` and `geass-keda-http`.
+The add-on charts are named `geass-cert-manager`, `geass-victoria-logs`, and `geass-fluent-bit`. When you turn on monitoring, there is also `geass-kube-prometheus-stack`. When Longhorn is on, there is also `geass-longhorn`. When you turn on the serverless add-on, there are two more: `geass-keda` and `geass-keda-http`.
 
 Wait until the cluster reports `Ready=True` before you create your first project. Until then, a project reports `Referenced GeassCluster is not ready`. A resource that you deploy in that time reports that its project or cluster is not ready. After repeated failures, the resource stops retrying. It shows **Failed** until you click **Retry**.
 
@@ -329,7 +357,7 @@ Step 2, `remove existing installation`, treats K3s as installed when any of thes
 - `/etc/systemd/system/k3s.service`
 - `/etc/systemd/system/k3s-agent.service`
 
-The installer then runs the first uninstall script that it finds. The K3s uninstall script removes `/etc/rancher/k3s`, the K3s data directory (`/var/lib/rancher/k3s` by default), and `/var/lib/kubelet`. The data directory holds the embedded etcd database of the cluster and the local-path volumes of K3s. Thus, after a reinstall, these statements are true:
+The installer then runs the first uninstall script that it finds. The K3s uninstall script removes `/etc/rancher/k3s`, the K3s data directory (`/var/lib/rancher/k3s` by default), and `/var/lib/kubelet`. The data directory holds the datastore of the cluster and the local-path volumes of K3s. Thus, after a reinstall, these statements are true:
 
 - Every project, service, database definition, secret, dashboard user, API token, and connection of the old cluster is gone. The data on local-path volumes is also gone.
 - Workers that joined the old cluster continue to run their agents. But they hold credentials of a cluster that no longer exists.
@@ -343,7 +371,7 @@ If K3s files exist but no uninstall script exists, a reinstall stops with `exist
 
 **`Could not download Geass from <url>`.** The download failed. The line above it is the curl error, for example `curl: (22) The requested URL returned error: 404` for a tag or file that does not exist. These are the usual causes: a `GEASS_VERSION` that is not a release, a release with no file for your architecture, or no outbound access to `github.com`. Open the URL in a browser, or run `curl -fI <url>`. The script reports an unsupported architecture before the download, as `unsupported architecture`.
 
-**`✗ system checks failed: insufficient memory: ... MB (a server with 2 GB is needed, which the kernel reports as at least 1700 MB)`, or `insufficient disk space on /`.** See [Requirements](/docs/getting-started/requirements/#memory-and-disk).
+**`✗ system checks failed: insufficient memory: ... MB (a server with 4 GB is needed, which the kernel reports as at least 3400 MB)`, or `insufficient disk space on /`.** See [Requirements](/docs/getting-started/requirements/#memory-and-disk).
 
 **`✗ system checks failed: GEASS_ACME_EMAIL "..." is not an email address`.** The value must look like `name@host.tld`, with no spaces and at most 254 characters. This step runs first, so nothing on the machine has changed. Fix the variable, and run the installer again.
 
@@ -367,7 +395,7 @@ If K3s files exist but no uninstall script exists, a reinstall stops with `exist
 
 **`a multi-site cluster needs this node's public address: set GEASS_NODE_EXTERNAL_IP`, `GEASS_NODE_EXTERNAL_IP "..." is not an IP address`, or `this machine's kernel cannot create a WireGuard interface`.** Fix the variable. Or, on a kernel older than 5.6, install the `wireguard` package.
 
-**The installer finished and the cluster stays `READY=False`.** The add-ons are not up. Check `sudo k3s kubectl -n kube-system get helmcharts` and the pods in `cert-manager`, `monitoring`, and `longhorn-system`. Longhorn needs the iSCSI initiator. Check `command -v iscsiadm`, and the install log lines for `install node prerequisites`.
+**The installer finished and the cluster stays `READY=False`.** The add-ons are not up. Check `sudo k3s kubectl -n kube-system get helmcharts` and the pods in `cert-manager`. When monitoring and Longhorn are on, also check the pods in `monitoring` and `longhorn-system`. Longhorn needs the iSCSI initiator. Check `command -v iscsiadm`, and the install log lines for `install node prerequisites`.
 
 **HTTPS is on for a hostname and the browser warns about the certificate.** Traefik serves its own certificate, because no certificate was issued. Check the issuer, and then the certificates and the ACME challenges:
 

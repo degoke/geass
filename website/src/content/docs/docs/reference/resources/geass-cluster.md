@@ -42,6 +42,8 @@ kind: GeassCluster
 metadata:
   name: default
   namespace: geass-system
+  annotations:
+    geass.dev/longhorn-on-second-node: "true"
 spec:
   version: v1
   serverURL: https://10.0.0.5:6443
@@ -51,15 +53,15 @@ spec:
   addons:
     certManager:
       acmeEmail: ops@example.com
-    longhorn:
-      enabled: true
+    monitoring:
+      enabled: false
     logging:
       enabled: true
   dashboard:
     publicIP: true
 ```
 
-The installer writes the `certManager` block only when `GEASS_ACME_EMAIL` is set. Use a real address, because Let's Encrypt refuses placeholder domains such as `example.com`. The installer leaves the other add-ons at their defaults, so cert-manager and monitoring are on.
+The installer writes the `certManager` block only when `GEASS_ACME_EMAIL` is set. Use a real address, because Let's Encrypt refuses placeholder domains such as `example.com`. The installer turns off monitoring and leaves cert-manager at its default, which is on. It does not set `spec.addons.longhorn.enabled`. The annotation `geass.dev/longhorn-on-second-node` makes the operator turn on Longhorn later. See [What happens under the hood](#what-happens-under-the-hood).
 
 ### A multi-site cluster with the full monitoring profile
 
@@ -105,9 +107,9 @@ spec:
 | `spec.tokenSecretRef.namespace` | string | Optional. Defaults to the namespace of the cluster. | None | Namespace of the Secret. |
 | `spec.addons.certManager.enabled` | boolean | CRD default `true` | None | Installs cert-manager. When you turn it off, Geass removes the HelmChart. |
 | `spec.addons.certManager.acmeEmail` | string | Optional. Empty by default. | Empty, or an address that matches `^[^@\s]+@[^@\s]+\.[^@\s]+$`. At most 254 characters | The contact address of the Let's Encrypt account. This address also gets expiry notices. When it is set and cert-manager is on, the operator creates and keeps the `letsencrypt-prod` ClusterIssuer that every ingress asks for. When it is empty, the operator creates no issuer, and no HTTPS certificate can be issued. The `ClusterIssuerReady` condition reports this. The installer sets the field from `GEASS_ACME_EMAIL`. Let's Encrypt refuses placeholder domains such as `example.com`. |
-| `spec.addons.monitoring.enabled` | boolean | CRD default `true` | None | Installs kube-prometheus-stack. When you turn it off, Geass removes the HelmChart. |
+| `spec.addons.monitoring.enabled` | boolean | CRD default `true` | None | Installs kube-prometheus-stack. The installer sets this field to `false` on a new cluster. When you turn it off, Geass removes the HelmChart. |
 | `spec.addons.monitoring.profile` | string | CRD default `lite` | Enum `lite`, `full` | `lite` turns off Grafana, the default rules, and the default dashboards. `full` leaves those at the chart defaults. Alertmanager is on in both profiles. It sends the alerts of [Alerts](/docs/guides/alerts/). |
-| `spec.addons.longhorn.enabled` | boolean | CRD default `false` | None | Installs Longhorn and the storage classes that Geass uses. Longhorn needs iSCSI on every node. The installer sets this field to `true`. When you turn it off, Geass never uninstalls Longhorn. |
+| `spec.addons.longhorn.enabled` | boolean | CRD default `false` | None | Installs Longhorn and the storage classes that Geass uses. Longhorn needs iSCSI on every node. The installer does not set this field. With the annotation `geass.dev/longhorn-on-second-node`, the operator sets it to `true` when the cluster first has two ready nodes. When you turn it off, Geass never uninstalls Longhorn. |
 | `spec.addons.logging.enabled` | boolean | CRD default `false` | None | Installs log collection: a Fluent Bit pod on each node, and a VictoriaLogs server. The installer sets this field to `true`. When you turn it off, Geass removes both HelmCharts, and the logs that they kept. |
 | `spec.addons.logging.retentionDays` | integer (int32) | CRD default `7` | Minimum 1, maximum 90 | How long Geass keeps stored logs. |
 | `spec.addons.serverless.enabled` | boolean | CRD default `false` | None | Installs KEDA and its HTTP add-on, so that services can [sleep when idle](/docs/guides/scale-to-zero/). It is opt-in: the installer does not set it. It also lets the K3s Traefik route to a Service that is only a name. For this, Geass creates a `HelmChartConfig` named `traefik`, but only when none exists. When you turn it off, the operator stops managing the add-on, and it never uninstalls KEDA. |
@@ -332,6 +334,7 @@ In addition to the charts, the cluster controller keeps these objects in place:
 
   The check runs again after a day, or after half an hour when it could not tell. It also runs when the annotation `geass.dev/recheck-network-policy` is set on the cluster. The check then removes that annotation.
 - **The state of the add-ons.** After the other background work, the operator works out how each add-on of `spec.addons` is doing from its HelmChart, its install Job, and its pods. It writes the result to `status.addons`. It looks again every 30 seconds while an add-on that is on is not ready, and every minute while one has failed. For `longhorn`, the state is `Installing` until the CSI driver is registered and every node has a ready manager.
+- **Longhorn on the second node.** The installer sets the annotation `geass.dev/longhorn-on-second-node: "true"` on a new cluster. While `spec.addons.longhorn.enabled` has no value, the operator counts the nodes that accept new work. When there are two, it sets the field to `true`. If the field already has a value, `true` or `false`, the operator keeps it. A cluster without the annotation, for example a cluster from an earlier release, keeps its setting.
 - **A retry of an add-on.** When the annotation `geass.dev/retry-addon` on the cluster names an add-on that is on, the operator deletes the install Jobs of that add-on. K3s then makes new Jobs. The operator removes the annotation. The **Retry install** button and `geass addons retry` set it.
 - **The release and the schema level.** The operator writes them to `status.release` and `status.schemaVersion` at the start of every reconcile. Before any controller starts, the operator also keeps the ConfigMap `geass-schema` in `geass-system`.
 - **The admission policies.** Geass creates each of these policies the first time that it is needed, and never removes it:

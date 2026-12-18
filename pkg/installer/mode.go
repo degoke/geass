@@ -31,6 +31,8 @@ const (
 	// ModeEtcdSnapshots turns on, turns off or looks at the sending of the cluster's snapshots to S3, on a control plane
 	// server. It changes nothing else.
 	ModeEtcdSnapshots Mode = "etcd-snapshots"
+	// ModeEtcd moves the cluster's state from SQLite to etcd on the first server, which a second server needs.
+	ModeEtcd Mode = "etcd"
 	// ModeDashboardLink prints a new setup link for the dashboard, on a control plane server. It changes nothing else.
 	ModeDashboardLink Mode = "dashboard-link"
 )
@@ -89,6 +91,8 @@ updates the Geass that is already here, keeping everything it holds. It never re
   etcd-snapshots disable   stop sending them. Copies already in the bucket stay
   etcd-snapshots status    say whether this server sends them, where to, and whether the newest copy is recent
 
+  etcd enable              on the first server: move the cluster's state from SQLite to etcd, which a second server
+                           needs. K3s is restarted, which takes the API server away for a minute
   dashboard-link           print a new link that creates a dashboard admin, or resets the password of the user you
                            name. It works once, for 24 hours. Use it when nobody can sign in
 
@@ -133,6 +137,14 @@ func ParseOptions(args []string, getenv func(string) string) (Options, error) {
 				return Options{}, fmt.Errorf("etcd-snapshots needs one of enable, disable or status\n\n%s", usage)
 			}
 			opts.EtcdSnapshots.Action = args[i+1]
+			i++
+			continue
+		}
+		if a == EtcdCommand {
+			if i+1 >= len(args) || args[i+1] != EtcdEnable {
+				return Options{}, fmt.Errorf("etcd needs enable\n\n%s", usage)
+			}
+			opts.Mode = ModeEtcd
 			i++
 			continue
 		}
@@ -185,6 +197,9 @@ func ParseOptions(args []string, getenv func(string) string) (Options, error) {
 	case opts.Mode == ModeDashboardLink && (reinstall || upgrade || opts.JoinServer != "" || opts.EtcdSnapshots.Action != ""):
 		return Options{}, errors.New("dashboard-link only prints a setup link, and cannot be combined with other commands")
 	case opts.Mode == ModeDashboardLink:
+	case opts.Mode == ModeEtcd && (reinstall || upgrade || opts.JoinServer != "" || opts.EtcdSnapshots.Action != "" || opts.Upgrade.K3sVersion != ""):
+		return Options{}, errors.New("etcd enable only moves this server's state to etcd, and cannot be combined with other commands")
+	case opts.Mode == ModeEtcd:
 	case opts.EtcdSnapshots.Action != "" && (reinstall || upgrade || opts.JoinServer != "" || opts.Upgrade.K3sVersion != ""):
 		return Options{}, errors.New("etcd-snapshots only changes how this server sends snapshots, and cannot be combined with --reinstall, --upgrade, --join-server or --k3s-version")
 	case opts.EtcdSnapshots.Action != "":
@@ -246,6 +261,15 @@ func ChooseMode(want Mode, here Existing) (Mode, error) {
 			return "", errors.New("this machine is a worker, which has no database to snapshot. Run this on a control plane server")
 		}
 		return ModeEtcdSnapshots, nil
+	}
+	if want == ModeEtcd {
+		switch {
+		case !here.K3sPresent:
+			return "", errors.New("this machine has no K3s. Run the installer without etcd enable to build a cluster")
+		case here.Agent:
+			return "", errors.New("this machine is a worker, which has no datastore of its own. Run etcd enable on the first server")
+		}
+		return ModeEtcd, nil
 	}
 	if want == ModeDashboardLink {
 		switch {

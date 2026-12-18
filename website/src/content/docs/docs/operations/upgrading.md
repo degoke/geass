@@ -57,7 +57,7 @@ The installer prints each step as `→ <name>` and `✓ <name>`. It stops at the
 | Step | What it does |
 | --- | --- |
 | `check the cluster before updating` | Reads the cluster and changes nothing. See [What stops an update](#what-stops-an-update). |
-| `snapshot the cluster's etcd` | Takes a snapshot of the cluster's state. The snapshot is the way back. See [Go back](#go-back). |
+| `snapshot the cluster's state` | Takes a snapshot of the cluster's state. The snapshot is the way back. On SQLite, the installer stops K3s and copies the database. The API server is unavailable for a short time, but running workloads do not stop. See [Go back](#go-back). |
 | `upgrade k3s (control plane)` | Updates K3s on this server. Only with `--k3s-version`. |
 | `import operator image`, `update custom resource definitions`, `update geass-operator` | Installs the new release of Geass. |
 | `wait for the new operator to take over` | Waits up to 15 minutes for the new Geass to start and report its release. If it does not, the installer puts the previous release back. See [When the new operator does not take over](#when-the-new-operator-does-not-take-over). |
@@ -101,6 +101,7 @@ If the dashboard has users, the update makes no link and prints nothing new. If 
 | `--upgrade` | Say that you want an update. This is the default when the machine has a cluster. |
 | `--reinstall`, `--yes` | Delete the cluster and install a new one. See [Reinstall](#reinstall). |
 | `etcd-snapshots enable`, `disable`, `status` | Not an update. Send the snapshots of this server to an S3 bucket of your own. See [Disaster recovery](/docs/operations/disaster-recovery/). |
+| `etcd enable` | Not an update. Move the state of the cluster from SQLite to etcd. A second control plane server needs etcd. See [The cluster's datastore](/docs/operations/installer/#the-clusters-datastore). |
 | `--join-server <url>` | Not an update. Add this machine as one more control plane server. See [High availability](/docs/operations/high-availability/#run-three-control-plane-servers). |
 | `--version`, `--help` | Print the release of the installer, or the options. |
 
@@ -204,7 +205,7 @@ The previous release can also fail to start. The usual cause is that K3s deleted
 
 ## Go back
 
-To undo an update, restore the snapshot that the installer took first. The snapshot holds everything that the cluster stores: projects, services, secret variables, settings, and the previous Geass. Geass has no dashboard option or command to restore the snapshot yet. See [Restore the snapshot](#restore-the-snapshot).
+To undo an update, restore the snapshot that the installer took first. On a server that uses etcd, the snapshot is a K3s etcd snapshot. On a server that uses SQLite, it is a copy of the SQLite database. The snapshot holds everything that the cluster stores: projects, services, secret variables, settings, and the previous Geass. Geass has no dashboard option or command to restore the snapshot yet. See [Restore the snapshot](#restore-the-snapshot).
 
 After the restore, the cluster comes back as it was before the update. Everything that changed after the snapshot is lost, for example new services, projects, secret variables, and API tokens.
 
@@ -298,6 +299,8 @@ A new release must read what the old release stored, and write it back without l
 
 **`could not take an etcd snapshot`.** K3s can take a snapshot only of the embedded datastore that the installer sets up. If you accept that you have no way back, add `--skip-snapshot`.
 
+**`could not copy the cluster's SQLite database`.** The installer could not stop K3s, copy the database, or start K3s again. The message says which. If K3s is stopped, run `sudo systemctl start k3s`. If you accept that you have no way back, add `--skip-snapshot`.
+
 **Services that used to reach each other time out after an update.** Network isolation now applies to their projects. Allow the caller under **Settings** > **Network** of the receiving project.
 
 **The cluster stays not ready after an update.** An add-on is updating or failing. See [Under the hood](#under-the-hood) for the commands that show which one.
@@ -359,9 +362,11 @@ curl -sfL https://get.k3s.io | sudo env INSTALL_K3S_VERSION=<release> INSTALL_K3
 
 ### Restore the snapshot
 
-Run these commands on the control plane server:
+The `summary` step of the update prints the path of the snapshot. Its name starts with `geass-pre-upgrade`. If the name ends in `.db`, the server uses SQLite. See [Restore a SQLite copy](#restore-a-sqlite-copy).
 
-1. Find the snapshot. Its name starts with `geass-pre-upgrade`:
+To restore an etcd snapshot, run these commands on the control plane server:
+
+1. Find the snapshot:
 
    ```bash
    sudo k3s etcd-snapshot ls
@@ -383,12 +388,30 @@ If you also updated K3s and no worker has moved yet, you can install the old K3s
 curl -sfL https://get.k3s.io | sudo INSTALL_K3S_VERSION=<the old version> INSTALL_K3S_SKIP_START=true sh -s - server --cluster-init
 ```
 
+On a server that uses SQLite, leave out `--cluster-init`. With it, K3s moves the state of the cluster to etcd.
+
 Do not do that after workers have moved, because a worker must not run a newer K3s than the control plane. Keep the new K3s, and restore only the data.
 
 To restore on a different machine, you need two things that the snapshot does not hold:
 
 - The server token from `/var/lib/rancher/k3s/server/token` on the old machine. Without it, the restore fails with `bootstrap data already found and encrypted with different token`. Keep a copy outside the cluster.
 - The line `secrets-encryption: true` in `/etc/rancher/k3s/config.yaml` on the new machine. Without it, reads of secret variables fail with `identity transformer tried to read encrypted data`.
+
+### Restore a SQLite copy
+
+On a server that uses SQLite, the snapshot is a copy of `/var/lib/rancher/k3s/server/db/state.db`. It is in `/var/lib/rancher/k3s/server/db/snapshots`, as `<name>-<time>.db`. The copy can also have `-wal` and `-shm` files. Run these commands on the control plane server:
+
+```bash
+db=/var/lib/rancher/k3s/server/db
+copy=$db/snapshots/<copy name>.db
+sudo systemctl stop k3s
+sudo rm -f $db/state.db-wal $db/state.db-shm
+sudo cp $copy $db/state.db
+for f in wal shm; do sudo test -f $copy-$f && sudo cp $copy-$f $db/state.db-$f; done
+sudo systemctl start k3s
+```
+
+Remove the `-wal` and `-shm` files of the current database before you copy. SQLite applies them to the database that it opens.
 
 ### Update from source
 
@@ -409,6 +432,8 @@ sudo k3s etcd-snapshot save --name before-v0.2.0
 make deploy IMG=geass-operator:v0.2.0      # with KUBECONFIG set to the cluster
 sudo k3s kubectl -n geass-system rollout status deployment/geass-controller-manager
 ```
+
+On a server that uses SQLite, `k3s etcd-snapshot save` fails. Instead, stop K3s, copy `/var/lib/rancher/k3s/server/db/state.db` and its `-wal` and `-shm` files, and start K3s.
 
 Do not change only the image. A release can add fields and permissions, and `make deploy` applies them with the image.
 

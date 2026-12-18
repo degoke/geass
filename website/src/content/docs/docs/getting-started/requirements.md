@@ -14,7 +14,7 @@ You do not need a domain or any outside account to install Geass and deploy your
 | --- | --- | --- |
 | CPU architecture | `amd64` (x86_64) or `arm64` (aarch64) | Yes |
 | Operating system | Linux. Any common distribution works. | Yes (Linux only) |
-| Memory | A server sold as 2 GB | Yes |
+| Memory | A server sold as 4 GB | Yes |
 | Disk | 10 GiB free on `/` | Yes |
 | Access | root, or a user that can run `sudo` | No |
 | Network | Outbound HTTPS to the internet | No |
@@ -22,12 +22,16 @@ You do not need a domain or any outside account to install Geass and deploy your
 
 ## Memory and disk
 
-The installer needs at least 1700 MiB of memory, as the kernel reports it. A plan sold as "2 GB" usually passes. A
-1 GB plan does not pass.
+The installer needs at least 3400 MiB of memory, as the kernel reports it. A plan sold as "4 GB" usually passes. A
+2 GB plan does not pass. On a 2 GB server, Kubernetes restarts again and again after you deploy a database, also with
+metrics and logs off. Kubernetes, certificates, and storage use about 1.7 GB before you deploy anything.
 
-These numbers are the minimum to install. They are not a sizing guide. Geass also runs logs, metrics, certificates, and
-storage on the same server. These parts use memory and disk before you deploy anything. Metrics keep 15 days of
-data, up to 4 GB. Logs keep 7 days of data, up to 4 GiB.
+On a 4 GB server, Geass with metrics, logs, and one PostgreSQL database uses about 3 GB of memory. That leaves about
+800 MB for your services. For several databases or larger services, use 8 GB.
+
+These numbers are the minimum to install. They are not a sizing guide. Geass also runs logs, certificates, and storage on
+the same server. When you turn on metrics, Geass runs them there too. These parts use memory and disk before you deploy
+anything. Metrics keep 15 days of data, up to 4 GB. Logs keep 7 days of data, up to 4 GiB.
 
 By default, a new service reserves 0.1 CPU and 128 MB of memory. If a new service does not fit on your servers, Geass
 does not start it. The service shows a message that tells you to add capacity. To see the free capacity, open **Usage** in the left rail.
@@ -97,7 +101,7 @@ sudo -n true && echo "sudo ok"
 
 ## Troubleshooting
 
-**`insufficient memory: ... MB`.** The server has less than 2 GB of memory. Use a larger plan.
+**`insufficient memory: ... MB`.** The server has less than 4 GB of memory. Use a larger plan.
 
 **`insufficient disk space on /: ... MB (10240 MB required)`.** Free space on the root filesystem, or make the disk
 larger. The check counts free space on `/`, even if you store data in a different location later.
@@ -113,7 +117,7 @@ to get a new link to the dashboard.
 ### Operating system details
 
 - The installer installs [K3s](https://k3s.io/), so K3s must support the machine.
-- Database volumes need the iSCSI initiator on every server. The installer installs it with `apt-get`, `dnf`, `yum`, or
+- Replicated database volumes need the iSCSI initiator on every server. The installer installs it with `apt-get`, `dnf`, `yum`, or
   `zypper`. If it cannot, it logs the problem and continues. Then install `open-iscsi` (Debian, Ubuntu) or
   `iscsi-initiator-utils` (Red Hat family) yourself.
 - [Compliance node tags](/docs/guides/compliance-tags/) check everything only on Kubernetes 1.36 or later. To see the
@@ -129,7 +133,8 @@ Geass has no offline install. If you limit outbound traffic, allow HTTPS to thes
 | --- | --- |
 | `github.com` and the hosts that it redirects to | The Geass installer and K3s releases |
 | `get.k3s.io` | The K3s installer |
-| `charts.jetstack.io`, `prometheus-community.github.io`, `charts.longhorn.io`, `victoriametrics.github.io`, `fluent.github.io` | The add-ons that the installer turns on |
+| `charts.jetstack.io`, `victoriametrics.github.io`, `fluent.github.io` | The add-ons that the installer turns on |
+| `prometheus-community.github.io`, `charts.longhorn.io` | Metrics and replicated storage. Only when they are on. |
 | `acme-v02.api.letsencrypt.org` | HTTPS certificates |
 | `cloudnative-pg.github.io`, `cybozu-go.github.io` | PostgreSQL, and high availability MySQL. Only when you create one. |
 | `kedacore.github.io` | Sleep when idle. Only when you turn it on. |

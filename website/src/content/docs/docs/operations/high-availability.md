@@ -40,6 +40,7 @@ Geass itself runs as one copy. When the server that runs Geass is lost, Geass st
 You need these things:
 
 - A cluster that the Geass installer built. A K3s that was installed in another way, or that uses an external database, cannot take more servers.
+- The state of the cluster in etcd on the first server. A new install keeps it in SQLite. The first step of [Join a server](#join-a-server) moves it.
 - Two more machines that meet the [requirements](/docs/getting-started/requirements/). Put them on the **same private network** as the first server, with fast links between them. Do not use [multi-site mode](/docs/operations/multi-provider/) for the servers. The installer refuses a join with `GEASS_MULTI_SITE` set.
 - **Three servers, not two.** The cluster needs most of its servers to answer. With two servers, the loss of either server stops the cluster. Use three servers to survive the loss of one, or five servers to survive the loss of two.
 - These ports open between the servers, in the host firewall and in the security group of your provider:
@@ -57,9 +58,17 @@ The installer opens these ports in the host firewall of the machine that joins. 
 
 To join a server, you run the installer on the new machine. The dashboard **Add server** button adds workers only.
 
-1. Get the join token of the cluster. Geass has no dashboard option to show the token yet. See [Under the hood](#under-the-hood).
-2. In the dashboard, open **Usage** in the left rail. In **Version**, read the release in **K3s (control plane)**.
-3. On the **new** machine, run the installer with the address of the first server, the token, and the K3s release. Give the token in the environment, so that the process list does not show it:
+1. On the **first** server, move the state of the cluster from SQLite to etcd:
+
+   ```bash
+   curl -sfL https://github.com/degoke/geass/releases/latest/download/install.sh | sudo sh -s -- etcd enable
+   ```
+
+   K3s restarts, so the API server is unavailable for about a minute. Running workloads do not stop. You cannot move the state back to SQLite. If the first server sends snapshots to S3, it already uses etcd, and the command changes nothing.
+
+2. Get the join token of the cluster. Geass has no dashboard option to show the token yet. See [Under the hood](#under-the-hood).
+3. In the dashboard, open **Usage** in the left rail. In **Version**, read the release in **K3s (control plane)**.
+4. On the **new** machine, run the installer with the address of the first server, the token, and the K3s release. Give the token in the environment, so that the process list does not show it:
 
    ```bash
    curl -sfL https://github.com/degoke/geass/releases/latest/download/install.sh | \
@@ -67,9 +76,9 @@ To join a server, you run the installer on the new machine. The dashboard **Add 
      GEASS_K3S_VERSION=v1.36.5+k3s1 sh
    ```
 
-4. Wait for the installer to finish.
-5. Repeat steps 3 and 4 for the third machine. Join one machine at a time.
-6. In the dashboard, open **Usage** in the left rail. The **Nodes** table shows each new server with the role `control-plane`.
+5. Wait for the installer to finish.
+6. Repeat steps 4 and 5 for the third machine. Join one machine at a time.
+7. In the dashboard, open **Usage** in the left rail. The **Nodes** table shows each new server with the role `control-plane`.
 
 The new server must run the same K3s release as the other servers. The installer cannot read the release from the cluster before the join, so you give it. After the join, the installer compares the releases, and stops with instructions if they are different.
 
@@ -234,11 +243,13 @@ Join two more control plane servers to remove the single point of failure. A new
 
 **One instance does not start after a server was lost.** Its volume had its only copy on the lost server. Bring the server back, or wait for Geass to replace the instance. You can also restore the database from a backup into a new database.
 
+**The installer on the new server stops with "this machine cannot reach TCP 2379 and 2380".** The first server still keeps the state of the cluster in SQLite, or a firewall closes the ports. Run `etcd enable` on the first server. Then open the ports. See [Join a server](#join-a-server).
+
 **A new control plane server does not join, and the installer stops with "this server did not join".** The first server might have been installed without secrets encryption. To confirm the cause, see [Under the hood](#under-the-hood).
 
 ## Under the hood
 
-The control plane uses K3s with embedded etcd. The readiness check is a `GeassHAReadiness` object named `platform` in `geass-system`. A highly available PostgreSQL database is a CloudNativePG `Cluster`. MySQL uses MOCO, and MariaDB uses the MariaDB operator.
+The control plane uses K3s. A new install keeps the state of the cluster in SQLite. After `etcd enable`, K3s keeps it in embedded etcd. The readiness check is a `GeassHAReadiness` object named `platform` in `geass-system`. A highly available PostgreSQL database is a CloudNativePG `Cluster`. MySQL uses MOCO, and MariaDB uses the MariaDB operator.
 
 ```bash
 # The control plane servers (true in both columns)

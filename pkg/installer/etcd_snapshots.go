@@ -203,6 +203,8 @@ func (s *AskEtcdSnapshots) Run() error {
 // WriteEtcdSnapshotsDropIn tells K3s to send snapshots, before it starts, when the choice was yes.
 type WriteEtcdSnapshotsDropIn struct {
 	Choice *EtcdSnapshotsChoice
+	// FirstServer starts the new cluster on etcd, which snapshots need. A server that joins one has etcd already.
+	FirstServer bool
 }
 
 func (s *WriteEtcdSnapshotsDropIn) Name() string { return "tell k3s to send snapshots to S3" }
@@ -210,6 +212,11 @@ func (s *WriteEtcdSnapshotsDropIn) Name() string { return "tell k3s to send snap
 func (s *WriteEtcdSnapshotsDropIn) Run() error {
 	if s.Choice == nil || !s.Choice.Enabled {
 		return nil
+	}
+	if s.FirstServer {
+		if err := writeEtcdDatastoreDropIn(s.Name()); err != nil {
+			return err
+		}
 	}
 	return writeEtcdSnapshotsDropIn(s.Name())
 }
@@ -302,8 +309,8 @@ func EtcdSnapshotsSteps(opts Options) []Step {
 	}
 }
 
-// EtcdSnapshotsHostCheck refuses a machine that cannot send snapshots: a worker, a K3s that does not run its own etcd, a
-// K3s that does not know the setting.
+// EtcdSnapshotsHostCheck refuses a machine that cannot send snapshots: a worker, or a K3s that does not know the setting.
+// A server on SQLite can: turning snapshots on moves it to etcd.
 type EtcdSnapshotsHostCheck struct {
 	// Enabling says that the machine is about to be changed, so that its K3s has to know the setting.
 	Enabling bool
@@ -314,10 +321,6 @@ func (s *EtcdSnapshotsHostCheck) Name() string { return "check that this server 
 func (s *EtcdSnapshotsHostCheck) Run() error {
 	if _, err := os.Stat("/etc/systemd/system/k3s-agent.service"); err == nil {
 		return errors.New("this machine is a worker: it runs the K3s agent, which has no database to snapshot. Run this on a control plane server")
-	}
-	if _, err := os.Stat(k3sEtcdDataDirPath); err != nil {
-		return fmt.Errorf("this K3s does not keep its data in its own embedded etcd (%s is not here), which is the only datastore K3s can send "+
-			"snapshots of. Geass installs it that way, so a K3s that was set up another way has to be backed up by whatever set it up", k3sEtcdDataDirPath)
 	}
 	if !s.Enabling {
 		return nil
@@ -346,10 +349,28 @@ func (s *EnableEtcdSnapshots) Run() error {
 		fmt.Println("  K3s on this server already sends snapshots to S3")
 		return nil
 	}
+	switching := !k3sUsesEtcd()
+	if switching {
+		if err := canMoveToEtcd(); err != nil {
+			return err
+		}
+	}
 	if err := writeEtcdSnapshotsDropIn(s.Name()); err != nil {
 		return err
 	}
-	return restartK3sServer(s.Name())
+	if switching {
+		if err := writeEtcdDatastoreDropIn(s.Name()); err != nil {
+			return err
+		}
+		fmt.Println("  K3s keeps the cluster's state in SQLite, which cannot be snapshotted: it moves it to etcd as it restarts")
+	}
+	if err := restartK3sServer(s.Name()); err != nil {
+		return err
+	}
+	if switching && !k3sUsesEtcd() {
+		return fmt.Errorf("K3s restarted but %s is not there, so it did not move to etcd. See `journalctl -u k3s`", k3sEtcdDataDirPath)
+	}
+	return nil
 }
 
 // DisableEtcdSnapshots takes the drop-in away and restarts K3s. Copies that are already in the bucket stay there.
@@ -380,6 +401,11 @@ func restartK3sServer(step string) error {
 	if _, err := sh.run(step, commandOptions{echoStderr: true}, "systemctl", "restart", "k3s"); err != nil {
 		return fmt.Errorf("restart K3s: %w. The drop-in is in place; K3s starts with it the next time it is restarted", err)
 	}
+	return waitForK3sAPI(step)
+}
+
+// waitForK3sAPI waits up to 5 minutes for K3s's API server to answer.
+func waitForK3sAPI(step string) error {
 	deadline := time.Now().Add(5 * time.Minute)
 	var lastErr error
 	for {
@@ -389,7 +415,7 @@ func restartK3sServer(step string) error {
 			lastErr = err
 		}
 		if !time.Now().Before(deadline) {
-			return fmt.Errorf("K3s did not answer within 5 minutes of its restart: %v. See `journalctl -u k3s`", lastErr)
+			return fmt.Errorf("K3s did not answer within 5 minutes of its start: %v. See `journalctl -u k3s`", lastErr)
 		}
 		fmt.Println("  waiting for the K3s API server...")
 		time.Sleep(pollInterval)
@@ -406,6 +432,9 @@ func (s *ShowEtcdSnapshots) Run() error {
 		fmt.Println("  this server: sends its snapshots to S3 (" + etcdSnapshotsDropInPath() + ")")
 	} else {
 		fmt.Println("  this server: does not send snapshots to S3. Turn it on with `etcd-snapshots enable`")
+	}
+	if !k3sUsesEtcd() {
+		fmt.Println("  this server keeps the cluster's state in SQLite. `etcd-snapshots enable` moves it to etcd")
 	}
 	out, err := kubectl(s.Name(), nil, "get", "geassclusters.geass.geass.dev", "-n", geassNamespace, "-o", "json")
 	if err != nil {

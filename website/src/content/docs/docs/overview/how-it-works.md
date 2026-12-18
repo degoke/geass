@@ -7,18 +7,20 @@ Geass is a Kubernetes operator that runs on a K3s cluster that you own, and a we
 
 ## The parts
 
-- **The cluster.** The installer installs [K3s](https://k3s.io/) in server mode with an embedded etcd database (`server --cluster-init`). K3s supplies the parts that Geass uses: containerd, the overlay network, CoreDNS, the Traefik ingress controller, and a Helm controller. The Helm controller installs charts from `HelmChart` objects. The first server is the control plane. Workers join it as K3s agents. See [Add servers](/docs/getting-started/add-servers/).
+- **The cluster.** The installer installs [K3s](https://k3s.io/) in server mode. K3s keeps the state of the cluster in SQLite. With copies to S3, or with more than one control plane server, K3s uses embedded etcd instead. K3s supplies the parts that Geass uses: containerd, the overlay network, CoreDNS, the Traefik ingress controller, and a Helm controller. The Helm controller installs charts from `HelmChart` objects. The first server is the control plane. Workers join it as K3s agents. See [Add servers](/docs/getting-started/add-servers/).
 - **The operator.** One Deployment, `geass-controller-manager`, in the `geass-system` namespace, with one replica and leader election. The operator must run on the control plane, because the installer loads its image there. The operator has controllers for clusters, nodes, node pools, projects, services, builds, terminal sessions, databases, logical databases, buckets, backup records, connections, high availability readiness, and the platform settings.
 - **The dashboard.** A React application that is embedded in the operator binary. The operator serves the dashboard on port 8085, behind the `ClusterIP` Service `geass-geass-dashboard`. The dashboard has no database and no server of its own: its HTTP API reads and writes Kubernetes objects. The dashboard signs users in itself (see [Sign in to the dashboard](/docs/getting-started/sign-in/)) and accepts API tokens for scripts. The same process serves the versioned JSON API under `/api/v1`. This API gives the operations of the dashboard in a shape that a program can call. A stream of change events (`/api/events`) keeps open browser tabs current.
-- **Add-ons.** The operator installs these add-ons. It creates `HelmChart` objects in `kube-system`, and the Helm controller of K3s applies them:
+- **Add-ons.** The operator installs add-ons. It creates `HelmChart` objects in `kube-system`, and the Helm controller of K3s applies them. A new cluster has these add-ons on:
   - cert-manager.
-  - A lite Prometheus stack for metrics.
-  - Longhorn for database and object storage volumes.
   - Fluent Bit with VictoriaLogs for log history.
+
+  A new cluster has these add-ons off:
+  - A lite Prometheus stack for metrics and alerts. To turn it on, open **Settings** → **Add-ons**.
+  - Longhorn for database and object storage volumes. The operator turns it on when the cluster first has two ready servers.
 
   The operator adds other add-ons when you first need them: CloudNativePG when you create a PostgreSQL database, and Helm charts for MySQL and Redis. In-cluster object storage is not a chart. When you set up object storage, the operator itself runs the server that you selected, SeaweedFS or Garage. The operator runs that server from a pinned image, as a Deployment in `geass-system`.
 
-  One add-on is opt-in: KEDA and its HTTP add-on, in the `keda` namespace. KEDA and its HTTP add-on let a service sleep when idle. The operator installs them only when `spec.addons.serverless.enabled` is set on the cluster, and the operator never uninstalls them. See [Sleep when idle](/docs/guides/scale-to-zero/).
+  KEDA and its HTTP add-on, in the `keda` namespace, are also opt-in. KEDA and its HTTP add-on let a service sleep when idle. The operator installs them only when `spec.addons.serverless.enabled` is set on the cluster, and the operator never uninstalls them. See [Sleep when idle](/docs/guides/scale-to-zero/).
 
   When the metrics add-on is on, the operator also creates a `ServiceMonitor` and a `PrometheusRule` in the `monitoring` namespace. Both objects are named `geass-operator`. With these objects, Prometheus scrapes the operator and has alert rules for failing or stalled reconciles, for example `GeassReconcileErrors`. Alertmanager is part of the metrics add-on. Alertmanager sends the alerts for which an admin sets up channels (see [Alerts](/docs/guides/alerts/)). The operator alerts go to those channels as cluster problems. The **Usage** page charts the metrics of the operator under **Geass health**.
 
@@ -41,15 +43,15 @@ Geass is a Kubernetes operator that runs on a K3s cluster that you own, and a we
                             |
         HTTPS on your domain, or kubectl port-forward (first sign-in)
                             |
-+---------------- control plane server: K3s server + embedded etcd ------------------+
++---------------- control plane server: K3s server + SQLite or etcd -----------------+
 |  Traefik ingress (ports 80 and 443)                                                |
 |                                                                                    |
 |  namespace geass-system                                                            |
 |    geass-controller-manager = operator (controllers) + dashboard (UI and API)      |
 |    Geass objects: projects, services, databases, buckets, nodes ... and Secrets    |
 |                                                                                    |
-|  add-ons: cert-manager, Prometheus, Longhorn, Fluent Bit + VictoriaLogs            |
-|  opt-in add-on: KEDA + HTTP add-on (services that sleep when idle)                 |
+|  add-ons: cert-manager, Fluent Bit + VictoriaLogs                                  |
+|  opt-in add-ons: Prometheus, Longhorn, KEDA + HTTP add-on                          |
 |  namespaces <project-id>-<environment>: your workloads                             |
 +------------------------------------------------------------------------------------+
         |  K3s agent, port 6443 and the overlay network        |
@@ -66,7 +68,7 @@ operator --> a cloud's API to create and delete machines          (only if you c
 
 | Component | Runs on |
 | --- | --- |
-| K3s server, etcd, the operator, the dashboard | The control plane server. The operator is pinned there |
+| K3s server and its datastore, the operator, the dashboard | The control plane server. The operator is pinned there |
 | Traefik and the other K3s system pods | Wherever Kubernetes schedules them |
 | Services, databases, buckets, add-on pods | Any node that they are allowed on. The region of the project and the node tags that you set decide. K3s does not keep workloads off the control plane server, so a single-server install runs everything on one machine. See [Scaling and placement](/docs/guides/scaling-and-placement/) |
 | The K3s agent and your workloads on a worker | The worker |
@@ -114,7 +116,7 @@ Geass has no database of its own. All of its state is in Kubernetes or on the di
 
 | What | Where |
 | --- | --- |
-| Projects, services, databases, buckets, nodes, connections, the platform settings, and their pending changes | Kubernetes objects of the `geass.geass.dev` group, stored in the embedded etcd of K3s on the disk of the control plane |
+| Projects, services, databases, buckets, nodes, connections, the platform settings, and their pending changes | Kubernetes objects of the `geass.geass.dev` group, stored in the datastore of K3s on the disk of the control plane. The datastore is SQLite or embedded etcd |
 | Dashboard users, session key, login lockouts, and the hash of the setup link | The Secret `geass-dashboard-auth` |
 | API tokens (a hash of each secret), including the tokens that `geass login` and agents hold | The Secret `geass-api-tokens` |
 | Command-line sign-ins that wait for approval | The memory of the operator only, for 10 minutes. A restart of the operator cancels them |
@@ -123,16 +125,16 @@ Geass has no database of its own. All of its state is in Kubernetes or on the di
 | The schedule token of a function (only for a function that has schedules or is an event handler) | The Secret `<service-id>-trigger` in the namespace of the service |
 | TLS certificates | The cert-manager Secret `<service-id>-tls` in the namespace of the service. The ACME account key, `letsencrypt-prod-account-key`, is in `cert-manager`. The certificate of the dashboard at the public IP address is the Secret `geass-dashboard-public-ip-tls` in `geass-system` |
 | Plain service variables | The settings of the service. Geass applies them to the workload of the service as a ConfigMap |
-| PostgreSQL, MySQL, and SQLite data | Volumes on the nodes. The installer turns on Longhorn. With Longhorn, a volume keeps one copy on each node, up to three, or one copy for each instance for highly available Postgres. A database created without Longhorn uses the K3s `local-path` storage on one node |
+| PostgreSQL, MySQL, and SQLite data | Volumes on the nodes. Geass turns on Longhorn when the cluster gets a second server. With Longhorn, a volume keeps one copy on each node, up to three, or one copy for each instance for highly available Postgres. A database created without Longhorn uses the K3s `local-path` storage on one node |
 | Redis data | Memory only. Geass runs Redis without persistence |
 | In-cluster bucket contents | The object storage server (SeaweedFS or Garage), on one volume that you size when you set it up. The default size is 10 Gi. With Longhorn, the server keeps up to three copies on different nodes. Without Longhorn, it keeps one copy on one node |
 | AWS S3 buckets | Your AWS account |
 | Database backups | A bucket in your AWS account that you select in **Project settings** |
-| Metrics | Prometheus: 15 days, at most 4 GB, on a 5 Gi volume |
+| Metrics | Prometheus, when you turn on the monitoring add-on: 15 days, at most 4 GB, on a 5 Gi volume |
 | Log history | VictoriaLogs: 7 days by default, at most 4 GiB |
 | Container images you build | The registry that you configure |
 
-By default, the state of the cluster stays on the control plane disk. The embedded etcd of K3s takes snapshots on its defaults: twice a day, with five kept, in the same data directory. So these snapshots do not protect you if you lose the disk. The installer takes one more snapshot before it updates the cluster, so that you can undo an update. See [Upgrade Geass](/docs/operations/upgrading/#go-back). If you turn it on, K3s also sends each snapshot to an S3 bucket of your own. See [Disaster recovery](/docs/operations/disaster-recovery/#keep-copies-of-the-clusters-state). Database backups to S3 are the only backups of the contents of your databases. See [FAQ](/docs/overview/faq/#is-geass-itself-backed-up).
+By default, the state of the cluster stays on the control plane disk. On SQLite, K3s takes no snapshots. On embedded etcd, K3s takes snapshots on its defaults: twice a day, with five kept, in the same data directory. So these snapshots do not protect you if you lose the disk. The installer takes one more snapshot before it updates the cluster, so that you can undo an update. On SQLite, that snapshot is a copy of the database. See [Upgrade Geass](/docs/operations/upgrading/#go-back). If you turn it on, K3s also sends each snapshot to an S3 bucket of your own. See [Disaster recovery](/docs/operations/disaster-recovery/#keep-copies-of-the-clusters-state). Database backups to S3 are the only backups of the contents of your databases. See [FAQ](/docs/overview/faq/#is-geass-itself-backed-up).
 
 ## Namespaces and names
 

@@ -205,7 +205,7 @@ The command stops K3s and deletes its files, the cluster's state, and its local 
 - A server added over SSH is a `GeassNode` in `geass-system`. The **Remove** button deletes it. Geass then runs `/usr/local/bin/k3s-agent-uninstall.sh` on the machine over SSH.
 - The access key of an AWS connection is in the Secret `<connection>-credentials` in `geass-system`. Deleting the project does not delete that Secret.
 - Geass does not delete the volume claims of a MySQL database. They go when the project's namespace is deleted.
-- The cluster's state is the embedded etcd database in `/var/lib/rancher/k3s`. `k3s-uninstall.sh` deletes it, with `/etc/rancher/k3s` and `/var/lib/kubelet`. Longhorn data is in `/var/lib/longhorn`.
+- The cluster's state is the K3s datastore in `/var/lib/rancher/k3s`. The datastore is SQLite or embedded etcd. `k3s-uninstall.sh` deletes it, with `/etc/rancher/k3s` and `/var/lib/kubelet`. Longhorn data is in `/var/lib/longhorn`.
 - Geass never uninstalls KEDA or the admission policies of compliance tags. Only the uninstall of K3s removes them.
 
 ## Related

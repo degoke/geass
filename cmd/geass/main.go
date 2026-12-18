@@ -65,6 +65,8 @@ func run(args []string) int {
 		steps = installer.RefreshServerSteps()
 	case installer.ModeEtcdSnapshots:
 		steps = installer.EtcdSnapshotsSteps(opts)
+	case installer.ModeEtcd:
+		steps = installer.EtcdSteps()
 	case installer.ModeDashboardLink:
 		steps, summary = dashboardLinkSteps()
 	case installer.ModeReinstall:
@@ -184,7 +186,7 @@ func installSteps(opts installer.Options) ([]installer.Step, func() installer.Ne
 		&installer.NodePrerequisites{},
 		// Ask whether the cluster's state is kept off this machine, and if so tell K3s so before it starts.
 		&installer.AskEtcdSnapshots{Choice: snapshots, Flag: opts.EtcdSnapshots.Enable, K3sVersion: k3sVersion},
-		&installer.WriteEtcdSnapshotsDropIn{Choice: snapshots},
+		&installer.WriteEtcdSnapshotsDropIn{Choice: snapshots, FirstServer: true},
 		// Download the get.k3s.io installer and run it in server mode.
 		&installer.K3sInstall{Network: network, Version: k3sVersion},
 		// Poll until /etc/rancher/k3s/k3s.yaml exists.

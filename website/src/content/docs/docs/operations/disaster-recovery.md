@@ -11,7 +11,7 @@ Geass protects your data in three layers, and each layer protects against differ
 
 | Layer | Protects against | On by default? |
 | --- | --- | --- |
-| **Copies inside the cluster**: replicated volumes, highly available databases, three control plane servers | The loss of a machine | Longhorn replicates volumes when Longhorn is on. Databases and servers are [your choice](/docs/operations/high-availability/) |
+| **Copies inside the cluster**: replicated volumes, highly available databases, three control plane servers | The loss of a machine | Longhorn replicates volumes when Longhorn is on. Geass turns it on when the cluster gets a second server. Databases and servers are [your choice](/docs/operations/high-availability/) |
 | **Database backups** in your S3 bucket | The loss of the data of a database, or of the cluster that it ran in | On for new Postgres databases. See [Backups and restore](/docs/guides/backups-and-restore/) |
 | **Copies of the cluster's own state** in your S3 bucket | The loss of the disk of the control plane. That disk holds every project, service, secret, and record of your backups | **No: you opt in.** This page |
 
@@ -27,12 +27,16 @@ Copies inside the cluster do not help against a mistake, or against a lost disk 
 | The disk of a worker, or the part of that disk that the volume of a database was on | Volumes with a copy on another node continue. Databases on local storage lose their data | Restore from the [backup](/docs/guides/backups-and-restore/) of the database into a new database |
 
 :::caution
-Keep the copies that this page describes. A new install is one control plane server, and its disk holds the only copy of the cluster. K3s takes snapshots of its own database twice a day, but it keeps them on that same disk. Without the copies on this page, if you lose the disk, you lose the cluster.
+Keep the copies that this page describes. A new install is one control plane server, and its disk holds the only copy of the cluster. On SQLite, which a new install uses, K3s takes no snapshots. On etcd, K3s takes snapshots twice a day, but it keeps them on that same disk. Without the copies on this page, if you lose the disk, you lose the cluster.
 :::
+
+Before each update, the installer also takes a snapshot on the disk of the control plane. On SQLite, the snapshot is a copy of the database. It lets you undo an update. It does not protect you if you lose the disk. See [Go back](/docs/operations/upgrading/#go-back).
 
 ## Keep copies of the cluster's state
 
-K3s can send each of its snapshots to an S3 bucket, and also keep them on disk. Geass sets this up in two parts:
+K3s can send each of its snapshots to an S3 bucket, and also keep them on disk. K3s takes snapshots only of embedded etcd. A new install keeps the state of the cluster in SQLite. When you turn on copies, the installer moves that state to etcd. You cannot move it back. See [The cluster's datastore](/docs/operations/installer/#the-clusters-datastore).
+
+Geass sets up the copies in two parts:
 
 1. You tell K3s on the control plane one time to send copies. This part needs the installer, because it changes the machine and restarts K3s.
 2. The cluster gives the location of the bucket. This part is a setting that you can change at any time, with no restart.
@@ -96,7 +100,7 @@ curl -sfL https://github.com/degoke/geass/releases/latest/download/install.sh | 
   GEASS_ETCD_SNAPSHOTS_ACCESS_KEY=AKIA… GEASS_ETCD_SNAPSHOTS_SECRET_KEY=… sh -s -- --etcd-snapshots
 ```
 
-On a cluster that is already running, run the `etcd-snapshots` command of the installer on the control plane server. The command restarts K3s. The API server is unavailable for about one minute, but the workloads that run do not stop.
+On a cluster that is already running, run the `etcd-snapshots` command of the installer on the control plane server. The command restarts K3s. The API server is unavailable for about one minute, but the workloads that run do not stop. If the server keeps the state of the cluster in SQLite, K3s moves it to etcd when it restarts.
 
 ```bash
 curl -sfL https://github.com/degoke/geass/releases/latest/download/install.sh | \
@@ -117,7 +121,7 @@ The installer checks the variables before it changes anything. Then it waits for
 
 The installer has two more commands:
 
-- `etcd-snapshots status` tells you whether this server sends copies, and what the bucket holds.
+- `etcd-snapshots status` tells you whether this server sends copies, and what the bucket holds. On a server that uses SQLite, it also says so.
 - `etcd-snapshots disable` stops the copies from this server. The copies that are already in the bucket stay.
 
 In a cluster with three control plane servers, each server takes snapshots. Thus run `etcd-snapshots enable` on every server, one server at a time. For a server that joins, add `--etcd-snapshots` to `--join-server`. The installer needs K3s v1.30.3 or newer for this. If your K3s is older, the installer tells you.
@@ -158,7 +162,7 @@ The **Cluster backup** state of the cluster is one of these:
 | **Copies are arriving** | The newest copy in the bucket is less than 25 hours old |
 | **Copies are not arriving** | One of these: no copy came within 13 hours after you set the bucket, the newest copy is more than 25 hours old, Geass could not read the bucket with the key, or the key is not in the cluster. The message tells you which |
 
-When copies stop arriving, Geass sends a **Cluster problem** [alert](/docs/guides/alerts/) after ten minutes. If a bucket stays empty, the usual reason is that nobody told K3s to send copies. Run `etcd-snapshots enable` on the control plane.
+When copies stop arriving, Geass sends a **Cluster problem** [alert](/docs/guides/alerts/) after ten minutes. Alerts need the monitoring add-on. If a bucket stays empty, the usual reason is that nobody told K3s to send copies. Run `etcd-snapshots enable` on the control plane.
 
 ## Rebuild a cluster from a copy
 
@@ -174,7 +178,7 @@ You need these items:
    - The cluster was built for [nodes at more than one provider](/docs/operations/multi-provider/).
    - You changed `/etc/rancher/k3s/config.yaml`.
 
-2. **Install K3s, but do not start it.** Use the K3s release that the cluster ran. Install it as a server with its own etcd, as the installer does:
+2. **Install K3s, but do not start it.** Use the K3s release that the cluster ran. Install it as a server with its own etcd, because a copy is a snapshot of etcd:
 
    ```bash
    curl -sfL https://get.k3s.io | sudo env INSTALL_K3S_VERSION=v1.36.5+k3s1 INSTALL_K3S_SKIP_START=true \
@@ -297,7 +301,7 @@ Geass offers the records that it makes for 30 days. **When they expire, only the
 
 ## Disk failures
 
-When a disk fails, the cluster tells you with the **Storage failing** [alert](/docs/guides/alerts/):
+When a disk fails, the cluster tells you with the **Storage failing** [alert](/docs/guides/alerts/). Alerts need the monitoring add-on. The alerts are:
 
 | Sent when | Means | After |
 | --- | --- | --- |
@@ -314,7 +318,7 @@ A disk can fail without any of these signs. For example, if nothing has read a f
 - Geass replaces an instance of a highly available Postgres database when its node was lost, or when its volume has no copy left. Sometimes the volume of an instance is healthy but empty, because somebody removed its data from a disk that is still there. That instance continues to crash. Longhorn makes a new empty copy, and nothing can tell that instance from a database that is slow to start. To replace that instance by hand, remove its claim, and then remove its pod.
 - Geass makes a new machine only for a worker that it created at a cloud, and only in the cases that [Node pools](/docs/guides/node-pools/#safety) lists. For a control plane server, and for a server that you joined over SSH, the replacement starts when you add the new machine.
 - The copies are as old as the last 00:00 or 12:00. Before a risky change, take a copy with `sudo k3s etcd-snapshot save`.
-- A cluster that Geass did not install cannot send copies this way. A cluster that uses a database other than the etcd of K3s also cannot.
+- A cluster that Geass did not install cannot send copies this way. A K3s that uses an external database, for example PostgreSQL, also cannot.
 
 ## Related
 

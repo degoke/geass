@@ -563,7 +563,7 @@ Everything secret is a Kubernetes Secret:
 [Cloud connectors](/docs/guides/connectors/) lists the names.
 
 - **At rest.** On the clusters that it builds, the installer turns on K3s secrets encryption (`secrets-encryption: true`,
-  AES-CBC). Thus, Secrets are encrypted in the K3s datastore and in its etcd snapshots. This includes the snapshot that the
+  AES-CBC). Thus, Secrets are encrypted in the K3s datastore and in its snapshots. This includes the snapshot that the
   installer takes before an upgrade. Encryption has these limits:
   - It does not keep a Secret from anyone that the API lets read it, because the API server decrypts the Secret for them.
   - It does not keep a Secret from root on a control plane server.
@@ -886,7 +886,7 @@ kubectl -n geass-system logs deployment/geass-controller-manager -c manager
    the internet only if you publish services (certificates need 80). Limit 22 to the addresses that you use.
 7. Keep project network isolation on (`Project`, the default). Open a project only on purpose. In-cluster databases made
    by an earlier release have a password that someone can guess from their name, so isolation is their main protection.
-8. Encrypt the disk of the control plane. Keep the server token (`/var/lib/rancher/k3s/server/token`) and your etcd
+8. Encrypt the disk of the control plane. Keep the server token (`/var/lib/rancher/k3s/server/token`) and your
    snapshots outside the cluster, in a protected location. The installer turns on K3s secrets encryption, but K3s keeps the
    key on the disk of the server. A restore needs the token (see [Go back](/docs/operations/upgrading/#go-back)). If you
    run K3s that you installed by hand, turn on `secrets-encryption` in it.
@@ -921,8 +921,9 @@ Geass does not do these things for you:
 - **Operating system.** Patches, kernel updates, SSH configuration, disk encryption, and time sync on every server.
 - **K3s.** Geass upgrades K3s only when you ask it to, with `--k3s-version` (the control plane) and `spec.k3s.version`
   (the workers). It does not patch K3s automatically, and it does not watch for K3s security releases. These tasks are
-  yours. See [Upgrading](/docs/operations/upgrading/#update-k3s). Each update leaves an etcd snapshot in
-  `/var/lib/rancher/k3s/server/db/snapshots`, and this snapshot holds every Secret in the cluster. Protect the snapshots as
+  yours. See [Upgrading](/docs/operations/upgrading/#update-k3s). Each update leaves a snapshot in
+  `/var/lib/rancher/k3s/server/db/snapshots`. On SQLite, the snapshot is a copy of the database. The snapshot holds every
+  Secret in the cluster. Protect the snapshots as
   you protect the disk, and delete old snapshots.
 - **Network.** Provider firewalls and security groups, DNS, and DDoS protection.
 - **TLS.** A real contact address for the Let's Encrypt account, port 80 reachable for validation, and the domain that you
@@ -930,8 +931,8 @@ Geass does not do these things for you:
   certificates. But if you run your own issuer or your own cert-manager (`spec.addons.certManager.enabled: false`), you
   must keep it working.
 - **Control plane backups.** Geass backs up databases to S3 when you configure it. The K3s datastore holds the Secrets
-  and resources in `geass-system` (users, tokens, connections, and projects). By default, its etcd snapshots stay on the
-  disk of the server. K3s sends copies to an S3 bucket of your own only after you turn this on. See
+  and resources in `geass-system` (users, tokens, connections, and projects). By default, its snapshots stay on the
+  disk of the server. On SQLite, K3s takes no snapshots of its own. K3s sends copies to an S3 bucket of your own only after you turn this on. See
   [Disaster recovery](/docs/operations/disaster-recovery/#keep-copies-of-the-clusters-state). Keep the snapshots and the
   bucket as protected as the Secrets that they contain.
 - **Your accounts.** Two-factor sign-in, key hygiene, and audit logs on AWS, Cloudflare, PlanetScale, and GitHub. The same

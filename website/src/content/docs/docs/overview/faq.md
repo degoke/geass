@@ -98,9 +98,10 @@ See [Requirements](/docs/getting-started/requirements/) and
 
 ### Why does the installer reject my 2 GB server?
 
-The installer needs at least 1700 MiB of memory, as the kernel reports it. The kernel reports less than the size of
-the plan. Most "2 GB" servers report 1.7 to 1.95 GiB, so they pass. A 1 GB server does not. To check, run `grep MemTotal /proc/meminfo`. The installer also needs 10 GiB
-free on `/`. These numbers are a minimum. See [Requirements](/docs/getting-started/requirements/#memory-and-disk).
+Geass needs a server with 4 GB of memory. On a 2 GB server, Kubernetes restarts again and again after you deploy a
+database. The installer needs at least 3400 MiB of memory, as the kernel reports it. Most "4 GB" servers report 3.5 to
+3.9 GiB, so they pass. To check, run `grep MemTotal /proc/meminfo`. The installer also needs 10 GiB free on `/`. These
+numbers are a minimum. See [Requirements](/docs/getting-started/requirements/#memory-and-disk).
 
 ### Can I run it on a server without a public IP?
 
@@ -202,7 +203,7 @@ from any provider can also join over SSH.
 | Redis data | Memory only. Redis does not save to disk |
 | Buckets in the cluster | A volume on your servers |
 | AWS S3 buckets and database backups | Your AWS account |
-| Metrics and logs | Volumes on your servers: 15 days of metrics and 7 days of logs by default |
+| Metrics and logs | Volumes on your servers: 15 days of metrics and 7 days of logs by default. Metrics are off until you turn them on |
 
 See [How Geass works](/docs/overview/how-it-works/#where-state-lives).
 
@@ -217,8 +218,8 @@ Redis and external databases have no backups in Geass. See [Backups and restore]
 
 ### Is Geass itself backed up?
 
-Only on the same disk, unless you add a bucket. K3s saves the cluster state twice a day on the disk of the server. Geass
-saves one more copy before each update. These copies do not survive the loss of the disk, and they do not include your
+Only on the same disk, unless you add a bucket. Geass saves a copy of the cluster state before each update. When K3s
+keeps the state in etcd, K3s also saves it twice a day on the disk of the server. These copies do not survive the loss of the disk, and they do not include your
 database data.
 
 To keep copies off the server, set a bucket in **Cluster backup** on the **Usage** page. The installer also asks about

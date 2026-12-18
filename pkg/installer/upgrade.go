@@ -219,7 +219,7 @@ type EtcdSnapshot struct {
 	Label string
 }
 
-func (s *EtcdSnapshot) Name() string { return "snapshot the cluster's etcd" }
+func (s *EtcdSnapshot) Name() string { return "snapshot the cluster's state" }
 
 // k3sSnapshotDir is where K3s keeps its snapshots unless told otherwise, and where the snapshot of an update goes.
 // It is a variable so that tests can point it at a directory of their own.
@@ -261,6 +261,16 @@ func (s *EtcdSnapshot) Run() error {
 	// where this step looks for the file.
 	if err := mkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create %s: %w", dir, err)
+	}
+	if !k3sUsesEtcd() {
+		found, err := copySQLiteDatastore(s.Name(), dir, name)
+		if err != nil {
+			return fmt.Errorf("could not copy the cluster's SQLite database: %w. If you accept that there is no way back, add --skip-snapshot", err)
+		}
+		plan.SnapshotDir, plan.SnapshotName = dir, name
+		Logf(s.Name(), "Database copied to %s", found)
+		fmt.Printf("  snapshot: %s\n", found)
+		return nil
 	}
 	args := []string{"etcd-snapshot", "save", "--name", name, "--dir", dir}
 	_, err := sh.run(s.Name(), commandOptions{echoStdout: false, echoStderr: true}, "k3s", args...)

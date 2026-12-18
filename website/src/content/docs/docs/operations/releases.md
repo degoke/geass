@@ -43,7 +43,7 @@ A release number is `vMAJOR.MINOR.PATCH`, as [Semantic Versioning](https://semve
 Three rules apply to every version. These rules make an update safe:
 
 - **The data a cluster holds is kept.** The custom resources only get new fields. If a release changes the shape of stored data, the new operator migrates the data when it starts. Before the installer changes anything, it makes sure that the new definitions can still read the stored data.
-- **A cluster is never downgraded.** The installer does not install a release that is older than the release that the cluster runs. The reason is that the newer release might have stored data that the older release cannot read. If a release has a problem, the fix is a newer release. To go back, restore the etcd snapshot that the installer made before the update. See [Upgrade Geass](/docs/operations/upgrading/#go-back).
+- **A cluster is never downgraded.** The installer does not install a release that is older than the release that the cluster runs. The reason is that the newer release might have stored data that the older release cannot read. If a release has a problem, the fix is a newer release. To go back, restore the snapshot that the installer made before the update. See [Upgrade Geass](/docs/operations/upgrading/#go-back).
 - **K3s moves only when you ask.** A Geass update does not upgrade K3s unless you give `--k3s-version`. K3s moves one minor version at a time.
 
 ## Which release to install

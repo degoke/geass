@@ -67,7 +67,7 @@ Check each item before you start.
 - [ ] **A public address for every node.** A fixed IP that the other nodes can reach, for example `203.0.113.10`.
 - [ ] **A kernel with WireGuard on every node.** WireGuard is built in from Linux 5.6. Older kernels need the
   `wireguard` package. The installer and the worker setup both test for WireGuard and stop with a clear message.
-- [ ] **The usual requirements.** A server with 2 GB of memory (at least 1700 MiB of `MemTotal`) and 10 GiB free on `/`. See
+- [ ] **The usual requirements.** A server with 4 GB of memory (at least 3400 MiB of `MemTotal`) and 10 GiB free on `/`. See
   [Requirements](/docs/getting-started/requirements/).
 - [ ] **Firewall and security group rules** at every provider. The next section lists them.
 - [ ] **SSH from the control plane** to each future worker, as `root` or as a user with passwordless `sudo`, for

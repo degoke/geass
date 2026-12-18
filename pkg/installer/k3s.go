@@ -57,11 +57,7 @@ func (s *K3sInstall) Run() error {
 		shArgs = []string{"-x", "-s", "-"}
 	}
 
-	env := append(environWithout(os.Environ(), "INSTALL_K3S_EXEC", "INSTALL_K3S_VERSION"),
-		"INSTALL_K3S_VERSION="+version, "INSTALL_K3S_EXEC=server --cluster-init")
-	envLog := []string{"INSTALL_K3S_EXEC=server --cluster-init", "INSTALL_K3S_VERSION=" + version}
-
-	// INSTALL_K3S_EXEC=server runs the control plane + embedded etcd.
+	env, envLog := k3sInstallEnv(os.Environ(), version)
 	return runCommandWithOptions(s.Name(), commandOptions{
 		env:        env,
 		envLog:     envLog,
@@ -69,6 +65,14 @@ func (s *K3sInstall) Run() error {
 		echoStdout: true,
 		echoStderr: true,
 	}, "sh", shArgs...)
+}
+
+// k3sInstallEnv is the environment of K3s's install script. The server starts on SQLite, or on etcd when a drop-in
+// written before it asks for it (see datastore.go).
+func k3sInstallEnv(base []string, version string) (env, envLog []string) {
+	env = append(environWithout(base, "INSTALL_K3S_EXEC", "INSTALL_K3S_VERSION"),
+		"INSTALL_K3S_VERSION="+version, "INSTALL_K3S_EXEC=server")
+	return env, []string{"INSTALL_K3S_EXEC=server", "INSTALL_K3S_VERSION=" + version}
 }
 
 // writeK3sConfig installs the server's configuration file before k3s starts, so every setting is in

@@ -323,3 +323,50 @@ func TestReconcileLonghornWaitsForEveryNodesManagerBeforeCreatingClasses(t *test
 	require.True(t, ready)
 	require.Equal(t, "3", getStorageClass(t, c, platform.StorageClassReplicated).Parameters["numberOfReplicas"])
 }
+
+func installerBuiltCluster(enabled *bool) *geassv1alpha1.GeassCluster {
+	cluster := &geassv1alpha1.GeassCluster{ObjectMeta: metav1.ObjectMeta{
+		Name: "default", Namespace: "geass-system",
+		Annotations: map[string]string{platform.AnnotationLonghornOnSecondNode: "true"},
+	}}
+	cluster.Spec.Addons.Longhorn.Enabled = enabled
+	return cluster
+}
+
+func TestLonghornIsTurnedOnWhenAnInstallerBuiltClusterGetsASecondNode(t *testing.T) {
+	ctx := context.Background()
+	cluster := installerBuiltCluster(nil)
+	r, c := longhornTestReconciler(t, cluster, testNode("server"))
+
+	require.NoError(t, r.enableLonghornOnSecondNode(ctx, cluster))
+	require.Nil(t, cluster.Spec.Addons.Longhorn.Enabled, "one node has nothing to copy a volume to")
+
+	require.NoError(t, c.Create(ctx, testNode("worker", func(n *corev1.Node) {
+		n.Spec.Taints = []corev1.Taint{{Key: "node.kubernetes.io/not-ready", Effect: corev1.TaintEffectNoSchedule}}
+	})))
+	require.NoError(t, r.enableLonghornOnSecondNode(ctx, cluster))
+	require.Nil(t, cluster.Spec.Addons.Longhorn.Enabled, "a node that is not ready yet does not count")
+
+	require.NoError(t, c.Create(ctx, testNode("worker-2")))
+	require.NoError(t, r.enableLonghornOnSecondNode(ctx, cluster))
+	var stored geassv1alpha1.GeassCluster
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(cluster), &stored))
+	require.True(t, geassv1alpha1.LonghornEnabled(stored.Spec.Addons))
+}
+
+func TestLonghornIsLeftAloneWhenItWasChosenOrTheInstallerDidNotBuildTheCluster(t *testing.T) {
+	ctx := context.Background()
+	off := false
+	chosen := installerBuiltCluster(&off)
+	r, c := longhornTestReconciler(t, chosen, testNode("a"), testNode("b"))
+	require.NoError(t, r.enableLonghornOnSecondNode(ctx, chosen))
+	var stored geassv1alpha1.GeassCluster
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(chosen), &stored))
+	require.False(t, geassv1alpha1.LonghornEnabled(stored.Spec.Addons), "a choice of off is kept")
+
+	other := &geassv1alpha1.GeassCluster{ObjectMeta: metav1.ObjectMeta{Name: "kind", Namespace: "geass-system"}}
+	r, c = longhornTestReconciler(t, other, testNode("a"), testNode("b"))
+	require.NoError(t, r.enableLonghornOnSecondNode(ctx, other))
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(other), &stored))
+	require.Nil(t, stored.Spec.Addons.Longhorn.Enabled, "a cluster such as kind may have no iSCSI")
+}

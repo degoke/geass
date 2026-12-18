@@ -99,7 +99,7 @@ Geass selects the kind of storage for the disk when it first creates the server.
 
 | Cluster | Where the data is |
 | --- | --- |
-| Has replicated storage (the installer turns it on) | Copies on up to three servers. A server placed in a region keeps its copies in that region. A server placed on servers with tags keeps its copies on servers with those tags |
+| Has replicated storage. Geass turns it on when the cluster gets a second server | Copies on up to three servers. A server placed in a region keeps its copies in that region. A server placed on servers with tags keeps its copies on servers with those tags |
 | Has no replicated storage, for example a local `kind` cluster | One copy on the server where the object storage server runs |
 
 Copies on several servers keep the data when a server is lost. The copies are not a backup. When you delete an object, Geass deletes it from every copy. See [Storage and volumes](/docs/guides/storage/).

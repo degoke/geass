@@ -11,7 +11,7 @@ The numbers come from a measurement of 500 to 20,000 services on one machine. No
 
 ## Size your servers
 
-The [requirements](/docs/getting-started/requirements/) give the minimum server: 2 GB of memory and 10 GiB of free disk. That minimum is for the installer. It is not a size for your workload. The add-ons that Geass installs, for example metrics and logs, use part of the server before you deploy anything.
+The [requirements](/docs/getting-started/requirements/) give the minimum server: 4 GB of memory and 10 GiB of free disk. That minimum is for the installer. It is not a size for your workload. The add-ons that Geass installs, for example logs, and metrics when you turn them on, use part of the server before you deploy anything.
 
 To see how much room your servers have, open **Usage** in the left rail. The summary shows **CPU available**, **Memory available**, and **Healthy nodes**. The **Nodes** table shows the CPU and memory of each server. See [Usage and capacity](/docs/guides/usage-and-capacity/).
 
@@ -26,7 +26,7 @@ For a large cluster, use these sizes:
 | Services | What to do |
 | --- | --- |
 | Up to 10,000 | Nothing for Geass. After a restart, Geass is back to work in about a minute and a half. Use fast disks under the control plane server. |
-| 10,000 to 20,000 | Watch **Geass health**. The memory alert fires at about 17,000 services. [Raise the size limit of the cluster's state](#the-clusters-state), and run three control plane servers. |
+| 10,000 to 20,000 | Turn on the monitoring add-on, and watch **Geass health**. The memory alert fires at about 17,000 services. [Raise the size limit of the cluster's state](#the-clusters-state), and run three control plane servers. |
 | More than 20,000 | Not measured. Geass reaches its 1 GiB limit at about 27,000 services. [Raise its memory limit](#memory), and measure your own cluster. Think about more than one cluster, because one Geass holds its whole cluster in memory. |
 
 ## Watch the cluster as it grows
@@ -75,7 +75,7 @@ Geass makes one change at a time on purpose. Two services in one project share s
 
 ### The cluster's state
 
-The cluster's state has a size limit of **2 GiB**. Each service uses about 21 to 34 KiB, so 20,000 services use about 427 MiB. Events and add-ons use the same space. When the state reaches its limit, the cluster stops accepting changes until somebody compacts it.
+On etcd, the cluster's state has a size limit of **2 GiB**. A new install keeps the state in SQLite, which has no such limit. A cluster with three control plane servers uses etcd. Each service uses about 21 to 34 KiB, so 20,000 services use about 427 MiB. Events and add-ons use the same space. When the state reaches its limit, the cluster stops accepting changes until somebody compacts it.
 
 You can raise the limit to 8 GiB, the largest recommended size. Geass has no dashboard option or command for this yet. See [Under the hood](#under-the-hood).
 
@@ -93,7 +93,7 @@ A larger state makes snapshots slower and larger.
 
 ## Under the hood
 
-The memory limit is the container limit of the `geass-controller-manager` Deployment in `geass-system`, with `GOMEMLIMIT` set to 800 MiB. The scheduler places the pod by its request of 128 MiB. Geass runs one worker for each controller. The cluster's state is the embedded etcd of K3s. To count what Geass manages, run `sudo k3s kubectl get geassapps,geassdatabases -A --no-headers | wc -l`.
+The memory limit is the container limit of the `geass-controller-manager` Deployment in `geass-system`, with `GOMEMLIMIT` set to 800 MiB. The scheduler places the pod by its request of 128 MiB. Geass runs one worker for each controller. The cluster's state is in SQLite or in the embedded etcd of K3s. To count what Geass manages, run `sudo k3s kubectl get geassapps,geassdatabases -A --no-headers | wc -l`.
 
 To raise the memory limit of Geass, run these commands on the control plane server. These values follow the same ratio as the measured values, but were not measured:
 
@@ -109,7 +109,7 @@ To see the current limit, run this command:
 sudo k3s kubectl -n geass-system get deploy geass-controller-manager -o jsonpath='{.spec.template.spec.containers[0].resources}'
 ```
 
-To raise the size limit of the cluster's state to 8 GiB, do these steps on each control plane server:
+To raise the size limit of the cluster's state to 8 GiB on etcd, do these steps on each control plane server:
 
 1. Add these lines to `/etc/rancher/k3s/config.yaml`:
 

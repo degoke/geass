@@ -304,6 +304,9 @@ func (r *GeassClusterReconciler) reconcileAddons(ctx context.Context, cluster *g
 	// Unlike the add-ons above there is deliberately no "else: uninstall" branch.
 	// Longhorn holds user data, so switching the flag off must never be what
 	// removes it; taking it out is an explicit, manual operation.
+	if err := r.enableLonghornOnSecondNode(ctx, cluster); err != nil {
+		return false, false, err
+	}
 	if geassv1alpha1.LonghornEnabled(cluster.Spec.Addons) {
 		if ready, err := r.reconcileLonghorn(ctx); err != nil {
 			return false, false, err
