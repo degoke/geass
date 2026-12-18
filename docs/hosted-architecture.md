@@ -1,0 +1,237 @@
+# Hosted Geass architecture
+
+This document records the decisions for hosted Geass, made on 2026-12-16 and 2026-12-17. Geass becomes a hosted product. Customers sign up, connect their own servers, and run their apps on those servers. Geass runs only the orchestration.
+
+## Goals
+
+- Customer workloads and data run only on the customer's own servers.
+- Customer data does not pass through Geass machines and does not stay on them.
+- A customer server runs only what its workloads need: the container runtime, the node agent, and the web entry point.
+- A customer can replace any server, for example move from AWS to DigitalOcean, without changing the cluster.
+- The cost to Geass for each customer stays small, because the company is bootstrapped.
+
+## Decisions
+
+| Area | Decision |
+|---|---|
+| Distribution | No installer and no self-hosted Geass. Users sign up and use Geass from the cloud. |
+| Sign-in | Better Auth. |
+| Server connections | SSH first, then AWS accounts. |
+| Kubernetes control plane | One K3s server for each customer, run as a pod on Geass machines with `--disable-agent`. The GeassControlPlane operator creates and upgrades these pods. k0smotron was tested and not chosen. |
+| Free tier | No shared cluster. Every customer gets a dedicated control plane. The free tier limits the number of servers. |
+| When a control plane is made | When the customer connects their first server, not at sign-up. |
+| Customer servers | Join their control plane with the normal K3s agent, over the agent's outbound tunnel. They need no inbound port except 80 and 443 for their apps. |
+| App traffic | DNS points straight at customer servers. Geass does not proxy app traffic. |
+| App domain | A domain separate from the product domain, on the Public Suffix List. |
+| Secrets, default | A key pair made on the customer's first server. The private key stays on the customer's servers. The dashboard encrypts each secret in the browser with the public key. Geass stores only the encrypted text. |
+| Secrets, own store | The customer can use their own AWS Secrets Manager, Vault, or Infisical. Geass stores only the name of each secret. |
+| Secrets, fallback | Encryption at rest with a key for each customer. Geass can read these secrets. |
+| Secret delivery | The Secrets Store CSI Driver gives a pod its secrets as files. No Kubernetes Secret is made. |
+| Metrics | Central. Each customer server runs a small agent (vmagent) that sends metrics to one VictoriaMetrics on Geass machines, with each customer kept apart. Alerts run centrally. |
+| Logs | On the customer's servers. The dashboard reads them through the tunnel when a user opens them. |
+| Replicated storage | Longhorn, in each customer's cluster, on the customer's disks. |
+| Geass operator | One instance for each customer, on Geass machines, connected to that customer's control plane through its service IP. |
+| Datastore | SQLite in the control plane pod by default. Shared PostgreSQL through kine is the option for high availability. |
+| Operators in customer clusters | Installed when the customer first uses the feature, for example CloudNativePG with the first PostgreSQL database. |
+
+## Why each customer has a control plane
+
+A customer is root on their own servers. In a shared cluster, every server holds a credential for the shared API server and can read the servers and services of other customers. A separate control plane for each customer keeps customers apart: they share no network, no join token, and no credentials.
+
+On EC2, a K3s server pod used 249 MiB with no server joined and 398 MiB with a server and Traefik. A k0smotron control plane used 289–335 MiB and 437 MiB. The sections below give the measurements.
+
+## Secrets with a key on the customer's servers
+
+1. The customer's first server makes a key pair. The private key does not leave the customer's servers.
+2. The dashboard encrypts each secret in the browser with the public key.
+3. Geass stores the encrypted text.
+4. When a pod starts, the server decrypts the secret and mounts it as a file.
+5. A new server gets the private key from an existing server of the same customer.
+6. The customer downloads a recovery key one time. The recovery key restores the secrets if all servers are lost.
+
+Secrets are write-only in the dashboard. A user can replace a value but cannot read it.
+
+## Open problems
+
+- Database operators, such as CloudNativePG, make Kubernetes Secrets for the passwords they generate. These Secrets are stored in the hosted control plane. Each operator needs its own fix.
+- An app that reads secrets from environment variables needs a way to load them from files.
+- A customer server that is offline cannot give the private key to a new server. The recovery key covers this case.
+
+## Spike results (2026-12-16)
+
+The spike ran on EC2 in eu-north-1. The management server was a t3.large with K3s, cert-manager, and k0smotron v2.3.4 in standalone mode. The customer server was a t3.small with Ubuntu 24.04.
+
+| Measurement | Result |
+|---|---|
+| Memory for each customer on the management server | About 400 MiB: 345 MiB for the control plane pod and 32 MiB for its etcd |
+| Idle CPU for each customer | About 100 millicores |
+| k0smotron and cert-manager together | 87 MiB |
+| Time until a control plane is ready | About 70 seconds |
+| Memory added to the customer server, with one app | About 213 MiB more than bare Ubuntu |
+| Largest process in a control plane | kube-apiserver, about 290 MiB |
+
+What the spike showed:
+
+- The customer server joined with outbound connections only. Logs and `exec` work through the tunnel.
+- An app with a host port on the customer server answered from the internet.
+- A second customer's control plane showed no servers.
+- The customer server's credential failed against the second customer's control plane, because each control plane has its own certificate authority.
+- The default k0s version of k0smotron v2.3.4 is v1.27.9. That version crashed when 10 control planes started at the same time on a t3.large. With `spec.version: v1.36.8-k0s.0`, 10 control planes started at the same time on the same server type were all ready in about 3.5 minutes, with no restarts. Always set `spec.version`.
+
+The measured cost is about twice the vendor benchmark. CPU limits density as much as memory does: 10 idle customers used about one core.
+
+The customer server ran the k0s worker, kubelet, containerd, kube-router, kube-proxy, CoreDNS, metrics-server, and the Konnectivity agent. It had no ingress controller yet.
+
+## Tuning results (2026-12-17)
+
+The tuning ran on an m7i.xlarge with three idle control planes for each version. The figures are the control plane pod and its etcd together, after about 15 hours.
+
+| Version | Change | Memory | CPU |
+|---|---|---|---|
+| V0 | None | 396 MiB | 57m |
+| V1 | `--disable-components=autopilot,helm,metrics-server,windows-node` and telemetry off | 381 MiB | 55m |
+| V2 | V1, and API server `watch-cache=false` and `profiling=false` | 370 MiB | 52m |
+| V3 | V2, and `GOGC=50` on the controller container, set with `spec.patches` | 335 MiB | 60m |
+| V4 | V3, and `control-api` disabled | `k0s api` (86 MiB) removed | Not measured idle |
+
+Use V4. The worker joins without the k0s join API, because the join token uses the Kubernetes API port.
+
+A V4 control plane with one joined server and Traefik used about 437 MiB. Traefik's CRDs grew the API server from about 245 MiB to 339 MiB. Every CRD in a customer cluster adds memory to the control plane, so install few CRDs in customer clusters.
+
+The customer server, with the k0s worker, Traefik as a DaemonSet on ports 80 and 443, and one app, used 224 MiB more than bare Ubuntu. metrics-server does not run there in V1 and later.
+
+## Management server requirements
+
+- Raise `fs.inotify.max_user_instances`. Each control plane uses about 20 inotify instances, and the Ubuntu default of 128 stopped the 13th control plane from installing its network plugin. The spike used `fs.inotify.max_user_instances=8192` and `fs.inotify.max_user_watches=1048576`.
+- Always set `spec.version` on each Cluster.
+
+## Cost of the Geass stack (2026-12-17)
+
+The test added the Geass stack to one V4 control plane in layers, with one t3.large customer server joined. A second idle control plane was the control. It grew from 289 MiB to 306 MiB over the test. Each layer was measured 5 minutes after it was installed.
+
+| Layer | CRDs | Control plane and etcd | Change | Customer server, more than bare Ubuntu |
+|---|---|---|---|---|
+| Server joined | 1 | 298 MiB | | 187 MiB |
+| Geass CRDs | 18 | 348 MiB | +50 MiB | 175 MiB |
+| Traefik and cert-manager | 49 | 481 MiB | +133 MiB | 327 MiB |
+| CloudNativePG, MOCO, and the MariaDB operator | 72 | 606 MiB | +125 MiB | 495 MiB |
+| Longhorn, KEDA, and the KEDA HTTP add-on | 105 | 725 MiB | +119 MiB | 1,159 MiB |
+| The Geass operator | 105 | 772 MiB | +47 MiB | 1,162 MiB |
+
+The Geass operator ran on the management server, connected to the control plane through its service IP. It used 69 MiB. With every layer, a customer costs about 840 MiB on Geass machines. Longhorn also doubled the control plane CPU to about 100 millicores.
+
+Most of the growth is in kube-apiserver, which grew from 239 MiB to 621 MiB. The cost follows the number and size of CRDs.
+
+Largest CRD schemas by group:
+
+| Group | CRDs | Schema size |
+|---|---|---|
+| postgresql.cnpg.io | 9 | 593 KiB |
+| k8s.mariadb.com | 12 | 476 KiB |
+| keda.sh | 4 | 374 KiB |
+| cert-manager.io | 4 | 338 KiB |
+| moco.cybozu.com | 2 | 313 KiB |
+| geass.geass.dev | 17 | 242 KiB |
+| traefik.io | 10 | 187 KiB |
+| longhorn.io | 25 | 151 KiB |
+| hub.traefik.io | 15 | 139 KiB |
+
+What follows from this:
+
+- Install an operator in a customer cluster only when the customer first uses it. For example, install CloudNativePG with the first PostgreSQL database, and KEDA with the first app that scales to zero.
+- Do not install the Traefik Hub CRDs (`hub.traefik.io`). Geass does not use them.
+- Think about replacing cert-manager with the ACME support in Traefik.
+- Run the Geass operator on the management server, against the control plane's service IP. A management server cannot reach its own public NodePorts unless the firewall allows it.
+- Geass installs add-ons with the K3s HelmChart resource. k0s does not have the K3s Helm controller, so this must change for hosted Geass.
+
+## K3s servers as pods (2026-12-17)
+
+This spike ran each customer's K3s server as a pod on the management server, with no k0smotron. Customer servers joined with the normal K3s agent.
+
+The K3s server pod:
+
+- Image `rancher/k3s:v1.36.5-k3s1`, in a StatefulSet with a 2 GiB volume.
+- Arguments: `server --disable-agent --tls-san=<public IP> --advertise-address=<public IP> --advertise-port=<NodePort> --egress-selector-mode=cluster --disable=metrics-server`.
+- The same tuning as k0smotron V4: `watch-cache=false`, `profiling=false`, and `GOGC=50`.
+- A NodePort service on port 6443. The join token comes from a Secret.
+- The datastore is SQLite in the pod, or a shared PostgreSQL through kine with `--datastore-endpoint`.
+
+What worked:
+
+- K3s's own HelmChart controller installed Traefik on the customer server.
+- local-path storage, ServiceLB, and CoreDNS worked.
+- An app answered through Traefik, and logs and `exec` worked.
+- With `--egress-selector-mode=cluster`, the cert-manager webhook on the customer server worked. The K3s server reaches pods through the agent's tunnel.
+- A customer server's credential failed against another customer's control plane: first at the CA check, and again with the CA check off.
+
+What to know:
+
+- A K3s server opens a tunnel to each address in the `kubernetes` endpoints, its own public address included. The management server's firewall must allow traffic from its own public IP to the control plane ports.
+- In the `rancher/k3s` image, run `kubectl`, not `k3s kubectl`.
+- The agent's kubeconfig points to its local load balancer, `127.0.0.1:6444`.
+
+Memory of the control plane pod, compared with k0smotron V4 (control plane and etcd):
+
+| Layer | K3s pod, SQLite | k0smotron V4 |
+|---|---|---|
+| Idle, no server | 249 MiB | 289–335 MiB |
+| Server joined | 398 MiB, Traefik included | 298 MiB, no Traefik |
+| Server joined and Traefik | 398 MiB | 437 MiB |
+| And the Geass CRDs | 432 MiB | Not measured in this order |
+| And cert-manager | 482 MiB | 481 MiB, with Traefik |
+| And CloudNativePG, MOCO, and the MariaDB operator | 589 MiB | 606 MiB |
+
+The K3s server on shared PostgreSQL used 384–400 MiB with a server joined. The shared PostgreSQL used about 60 MiB, which many customers share.
+
+The customer server with the K3s agent, Traefik, and one app used 184 MiB more than bare Ubuntu. The k0s worker used 224 MiB in the same test.
+
+A K3s server pod costs the same as or less than a k0smotron control plane. It keeps the HelmChart controller, the bundled Traefik, and local-path, which Geass already uses. It needs no k0smotron.
+
+## Control plane operator (2026-12-17)
+
+The operator runs with `--control-planes` on the management cluster. In this mode, it runs only the GeassControlPlane controller. It runs no migrations and no dashboard. The manifests are in `config/control-plane-host`.
+
+For each GeassControlPlane, the operator makes these objects:
+
+| Object | Contents |
+|---|---|
+| Secret `<name>-pki` | The server CA, the client CA, and the request-header CA. An init container copies them to the volume before K3s starts for the first time. |
+| Secret `<name>-token` | The server password, the agent password, the join token, the URL, and the server CA. |
+| Service `<name>` | A NodePort on `spec.port`. |
+| Secret `<name>-kubeconfig` | An admin kubeconfig for the service IP (`value`) and for the public address (`external`). The operator renews the certificate 30 days before it expires. |
+| StatefulSet `<name>` | One K3s server with `--disable-agent` and a volume. The volume is deleted with the control plane. |
+
+The join token is a K3s secure token: `K10<hash of the server CA>::node:<agent password>`. The agent rejects a server with a different CA. Customer servers get the agent password only. The server password stays on the management cluster.
+
+The operator refuses a downgrade and an upgrade that skips a minor version. If the CA Secret is lost after the server started, the operator does not make new CAs, because they do not agree with the CAs on the volume.
+
+### EC2 test
+
+The test used one m7i.large management server and two t3.small customer servers in eu-north-1. Customer A used SQLite. Customer B used a shared PostgreSQL.
+
+| Check | Result |
+|---|---|
+| Time from create to Ready | 35 s for each control plane |
+| Agent join with the operator's token | Both servers joined |
+| Admin kubeconfig, service IP and public address | Both work |
+| Traefik from the bundled HelmChart, and an app through an Ingress | Works |
+| Logs and exec, through the agent tunnel | Work |
+| Delete the server pod | Ready again. The node and the app stayed. |
+| Upgrade v1.36.5+k3s1 to v1.36.8+k3s1 | Ready, and the app continued to serve |
+| Downgrade to v1.36.5+k3s1 | Refused, with the reason `DowngradeRefused` |
+| Delete a control plane | The StatefulSet, the Service, the Secrets, and the volume are gone |
+| Memory, 2 minutes after the checks | 454 MiB (SQLite, after an upgrade), 365 MiB (PostgreSQL) |
+| Operator memory | 60 MiB |
+
+The test did not check these items:
+
+- The ClusterRole in `config/control-plane-host`. The operator ran with the admin kubeconfig of the management cluster.
+- Isolation between customers. The spikes checked it. Each control plane has its own CAs.
+- The rows in the shared PostgreSQL after a delete. The operator does not remove them.
+
+## Next steps
+
+- Remove a customer's database from the shared PostgreSQL when its control plane is deleted.
+- Route all control planes through one port with TLS SNI, instead of a NodePort for each customer.
+- Remove the Traefik Hub CRDs from the K3s Traefik install.
+- Replace metrics-server with the central metrics agent.

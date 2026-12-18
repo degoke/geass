@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: geass-control-planes
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: control-plane-host
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: control-plane-host
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: geass
+        app.kubernetes.io/component: control-plane-host
+    spec:
+      serviceAccountName: geass-control-planes
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: manager
+        image: controller
+        command: [/manager]
+        args:
+        - --control-planes
+        - --leader-elect
+        - --health-probe-bind-address=:8086
+        ports:
+        - containerPort: 8086
+          name: health
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8086
+          initialDelaySeconds: 15
+          periodSeconds: 20
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 8086
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        # 60 MiB measured with two control planes.
+        resources:
+          requests:
+            cpu: 10m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+      terminationGracePeriodSeconds: 10

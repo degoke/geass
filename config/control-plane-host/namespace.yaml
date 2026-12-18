@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: geass-control-planes
+  labels:
+    app.kubernetes.io/name: geass
+    pod-security.kubernetes.io/enforce: restricted

@@ -59,6 +59,9 @@ func grants(role rbacv1.ClusterRole, group, resource, verb string) bool {
 	return false
 }
 
+// managementOnlyKinds run only on a Geass management cluster, which has no dashboard.
+var managementOnlyKinds = map[string]bool{"geasscontrolplanes": true}
+
 func TestTheDashboardRoleCoversEveryKindOfTheAPI(t *testing.T) {
 	role := dashboardRole(t)
 	crds, err := filepath.Glob(filepath.Join("..", "config", "crd", "bases", "geass.geass.dev_*.yaml"))
@@ -75,6 +78,9 @@ func TestTheDashboardRoleCoversEveryKindOfTheAPI(t *testing.T) {
 			} `json:"spec"`
 		}
 		require.NoError(t, yaml.Unmarshal(raw, &crd))
+		if managementOnlyKinds[crd.Spec.Names.Plural] {
+			continue
+		}
 		for _, verb := range []string{"get", "list", "watch"} {
 			require.True(t, grants(role, "geass.geass.dev", crd.Spec.Names.Plural, verb),
 				"the dashboard role cannot %s %s: add the kind to config/dashboard-only/rbac.yaml", verb, crd.Spec.Names.Plural)

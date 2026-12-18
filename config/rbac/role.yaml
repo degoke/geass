@@ -145,6 +145,7 @@ rules:
   - geasscloudconnections
   - geassclusters
   - geassconsolesessions
+  - geasscontrolplanes
   - geassdatabases
   - geassdeployments
   - geassgithubconnections
@@ -169,6 +170,7 @@ rules:
   resources:
   - geassapps/finalizers
   - geassclusters/finalizers
+  - geasscontrolplanes/finalizers
   - geassdatabases/finalizers
   - geasslogicaldatabases/finalizers
   - geassnodepools/finalizers
@@ -187,6 +189,7 @@ rules:
   - geasscloudconnections/status
   - geassclusters/status
   - geassconsolesessions/status
+  - geasscontrolplanes/status
   - geassdatabases/status
   - geassdeployments/status
   - geassgithubconnections/status

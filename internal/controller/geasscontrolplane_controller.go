@@ -1,0 +1,480 @@
+/*
+Copyright 2026 Adegoke Adewoye.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"strconv"
+	"strings"
+	"time"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+
+	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
+	"github.com/degoke/geass/pkg/release"
+)
+
+const (
+	controlPlaneAPIPort     = 6443
+	controlPlaneDataDir     = "/var/lib/rancher/k3s"
+	controlPlanePKIMount    = "/pki"
+	controlPlaneDefaultSize = "2Gi"
+
+	controlPlaneReady = "Ready"
+
+	controlPlaneReasonRunning          = "Running"
+	controlPlaneReasonStarting         = "Starting"
+	controlPlaneReasonDowngradeRefused = "DowngradeRefused"
+	controlPlaneReasonUpgradeTooLarge  = "UpgradeTooLarge"
+	controlPlaneReasonPKILost          = "PKILost"
+	controlPlaneReasonFailed           = "ReconcileFailed"
+
+	controlPlaneServerPassword = "server-password"
+	controlPlaneAgentPassword  = "agent-password"
+)
+
+// GeassControlPlaneReconciler runs each customer's K3s server as a StatefulSet on the management cluster.
+type GeassControlPlaneReconciler struct {
+	client.Client
+	Scheme *runtime.Scheme
+	// Now is the clock for certificates. Nil means time.Now.
+	Now func() time.Time
+}
+
+// +kubebuilder:rbac:groups=geass.geass.dev,resources=geasscontrolplanes,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=geass.geass.dev,resources=geasscontrolplanes/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=geass.geass.dev,resources=geasscontrolplanes/finalizers,verbs=update
+// +kubebuilder:rbac:groups="",resources=secrets;services,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=apps,resources=statefulsets,verbs=get;list;watch;create;update;patch;delete
+
+func (r *GeassControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	cp := &geassv1alpha1.GeassControlPlane{}
+	if err := r.Get(ctx, req.NamespacedName, cp); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	if !cp.DeletionTimestamp.IsZero() {
+		return ctrl.Result{}, nil
+	}
+	result, reason, err := r.reconcile(ctx, cp)
+	if apierrors.IsConflict(err) {
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	}
+	if err != nil {
+		if reason == "" {
+			reason = controlPlaneReasonFailed
+		}
+		r.setReady(cp, metav1.ConditionFalse, reason, err.Error())
+		if statusErr := r.Status().Update(ctx, cp); statusErr != nil {
+			return ctrl.Result{}, errors.Join(err, statusErr)
+		}
+		if reason == controlPlaneReasonDowngradeRefused || reason == controlPlaneReasonUpgradeTooLarge ||
+			reason == controlPlaneReasonPKILost {
+			return ctrl.Result{}, nil
+		}
+		return ctrl.Result{}, err
+	}
+	if err := r.Status().Update(ctx, cp); apierrors.IsConflict(err) {
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	} else if err != nil {
+		return ctrl.Result{}, err
+	}
+	return result, nil
+}
+
+func (r *GeassControlPlaneReconciler) reconcile(ctx context.Context, cp *geassv1alpha1.GeassControlPlane) (ctrl.Result, string, error) {
+	log := logf.FromContext(ctx)
+
+	pki, err := r.ensurePKI(ctx, cp)
+	if err != nil {
+		if errors.Is(err, errControlPlanePKILost) {
+			return ctrl.Result{}, controlPlaneReasonPKILost, err
+		}
+		return ctrl.Result{}, "", err
+	}
+	endpoint := "https://" + net.JoinHostPort(cp.Spec.Address, strconv.Itoa(int(cp.Spec.Port)))
+	if err := r.ensureTokens(ctx, cp, pki, endpoint); err != nil {
+		return ctrl.Result{}, "", err
+	}
+	svc, err := r.ensureService(ctx, cp)
+	if err != nil {
+		return ctrl.Result{}, "", err
+	}
+	internal := "https://" + net.JoinHostPort(svc.Spec.ClusterIP, strconv.Itoa(controlPlaneAPIPort))
+	renewIn, err := r.ensureKubeconfig(ctx, cp, pki, internal, endpoint)
+	if err != nil {
+		return ctrl.Result{}, "", err
+	}
+
+	version, reason, err := controlPlaneVersion(cp)
+	if err != nil {
+		return ctrl.Result{}, reason, err
+	}
+	sts, err := r.ensureStatefulSet(ctx, cp, version, svc.Spec.ClusterIP)
+	if err != nil {
+		return ctrl.Result{}, "", err
+	}
+	if cp.Status.Version != version {
+		log.Info("Gave K3s server its release", "version", version, "previous", cp.Status.Version)
+	}
+
+	cp.Status.Version = version
+	cp.Status.Endpoint = endpoint
+	cp.Status.KubeconfigSecretName = controlPlaneKubeconfigName(cp)
+	cp.Status.JoinTokenSecretName = controlPlaneTokenName(cp)
+	if statefulSetRolledOut(sts) {
+		r.setReady(cp, metav1.ConditionTrue, controlPlaneReasonRunning, "The K3s server is ready")
+		return ctrl.Result{RequeueAfter: renewIn}, "", nil
+	}
+	r.setReady(cp, metav1.ConditionFalse, controlPlaneReasonStarting, "The K3s server is starting")
+	return ctrl.Result{RequeueAfter: min(renewIn, 30*time.Second)}, "", nil
+}
+
+var errControlPlanePKILost = errors.New("the certificate authorities Secret is gone: the server keeps its old ones on its volume, " +
+	"so new ones would not match. Restore the Secret, or delete the control plane and its volume")
+
+func (r *GeassControlPlaneReconciler) ensurePKI(ctx context.Context, cp *geassv1alpha1.GeassControlPlane) (map[string]certKey, error) {
+	secret := &corev1.Secret{}
+	err := r.Get(ctx, client.ObjectKey{Namespace: cp.Namespace, Name: controlPlanePKIName(cp)}, secret)
+	if err == nil {
+		out := map[string]certKey{}
+		for _, ca := range controlPlaneCAs {
+			c, k := secret.Data[ca+".crt"], secret.Data[ca+".key"]
+			if len(c) == 0 || len(k) == 0 {
+				return nil, fmt.Errorf("the certificate authorities Secret %s has no %s", secret.Name, ca)
+			}
+			out[ca] = certKey{cert: c, key: k}
+		}
+		return out, nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return nil, err
+	}
+	err = r.Get(ctx, client.ObjectKey{Namespace: cp.Namespace, Name: cp.Name}, &appsv1.StatefulSet{})
+	if err == nil {
+		return nil, errControlPlanePKILost
+	}
+	if !apierrors.IsNotFound(err) {
+		return nil, err
+	}
+	out := map[string]certKey{}
+	data := map[string][]byte{}
+	for _, ca := range controlPlaneCAs {
+		pair, err := newControlPlaneCA(cp.Namespace+"/"+cp.Name+" "+ca, r.now())
+		if err != nil {
+			return nil, err
+		}
+		out[ca] = pair
+		data[ca+".crt"], data[ca+".key"] = pair.cert, pair.key
+	}
+	secret = &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: controlPlanePKIName(cp), Namespace: cp.Namespace, Labels: controlPlaneLabels(cp)},
+		Data:       data,
+	}
+	if err := controllerutil.SetControllerReference(cp, secret, r.Scheme); err != nil {
+		return nil, err
+	}
+	return out, r.Create(ctx, secret)
+}
+
+func (r *GeassControlPlaneReconciler) ensureTokens(ctx context.Context, cp *geassv1alpha1.GeassControlPlane, pki map[string]certKey, endpoint string) error {
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: controlPlaneTokenName(cp), Namespace: cp.Namespace}}
+	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, secret, func() error {
+		if secret.Data == nil {
+			secret.Data = map[string][]byte{}
+		}
+		for _, key := range []string{controlPlaneServerPassword, controlPlaneAgentPassword} {
+			if len(secret.Data[key]) == 0 {
+				pw, err := randomPassword()
+				if err != nil {
+					return err
+				}
+				secret.Data[key] = []byte(pw)
+			}
+		}
+		ca := pki["server-ca"].cert
+		secret.Data["token"] = []byte(controlPlaneJoinToken(ca, string(secret.Data[controlPlaneAgentPassword])))
+		secret.Data["url"] = []byte(endpoint)
+		secret.Data["ca.crt"] = ca
+		secret.Labels = controlPlaneLabels(cp)
+		return controllerutil.SetControllerReference(cp, secret, r.Scheme)
+	})
+	return err
+}
+
+func (r *GeassControlPlaneReconciler) ensureService(ctx context.Context, cp *geassv1alpha1.GeassControlPlane) (*corev1.Service, error) {
+	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: cp.Name, Namespace: cp.Namespace}}
+	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, svc, func() error {
+		svc.Labels = controlPlaneLabels(cp)
+		svc.Spec.Type = corev1.ServiceTypeNodePort
+		svc.Spec.Selector = controlPlaneLabels(cp)
+		svc.Spec.Ports = []corev1.ServicePort{{
+			Name:       "https",
+			Protocol:   corev1.ProtocolTCP,
+			Port:       controlPlaneAPIPort,
+			TargetPort: intstr.FromInt32(controlPlaneAPIPort),
+			NodePort:   cp.Spec.Port,
+		}}
+		return controllerutil.SetControllerReference(cp, svc, r.Scheme)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("serve the control plane on node port %d: %w", cp.Spec.Port, err)
+	}
+	if svc.Spec.ClusterIP == "" {
+		return nil, errors.New("the control plane's Service has no cluster IP yet")
+	}
+	return svc, nil
+}
+
+// ensureKubeconfig keeps an admin kubeconfig for both addresses, and returns how long until its certificate is renewed.
+func (r *GeassControlPlaneReconciler) ensureKubeconfig(ctx context.Context, cp *geassv1alpha1.GeassControlPlane, pki map[string]certKey, internal, external string) (time.Duration, error) {
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: controlPlaneKubeconfigName(cp), Namespace: cp.Namespace}}
+	var notAfter time.Time
+	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, secret, func() error {
+		if secret.Data == nil {
+			secret.Data = map[string][]byte{}
+		}
+		client := certKey{cert: secret.Data["admin.crt"], key: secret.Data["admin.key"]}
+		if controlPlaneClientNeedsRenewal(client.cert, pki["client-ca"].cert, r.now()) {
+			var err error
+			client, err = newControlPlaneClient(pki["client-ca"], "system:admin", []string{"system:masters"}, r.now())
+			if err != nil {
+				return err
+			}
+		}
+		for key, server := range map[string]string{"value": internal, "external": external} {
+			kubeconfig, err := controlPlaneKubeconfig(server, pki["server-ca"].cert, client)
+			if err != nil {
+				return err
+			}
+			secret.Data[key] = kubeconfig
+		}
+		secret.Data["admin.crt"], secret.Data["admin.key"] = client.cert, client.key
+		cert, err := parseCert(client.cert)
+		if err != nil {
+			return err
+		}
+		notAfter = cert.NotAfter
+		secret.Labels = controlPlaneLabels(cp)
+		return controllerutil.SetControllerReference(cp, secret, r.Scheme)
+	})
+	if err != nil {
+		return 0, err
+	}
+	return max(time.Minute, notAfter.Add(-controlPlaneClientRenewBefore).Sub(r.now())), nil
+}
+
+// controlPlaneVersion is the release to run: the spec's, unless that is a downgrade or skips a minor version.
+func controlPlaneVersion(cp *geassv1alpha1.GeassControlPlane) (string, string, error) {
+	desired, current := cp.Spec.Version, cp.Status.Version
+	if current == "" || desired == current {
+		return desired, "", nil
+	}
+	order, err := release.CompareK3s(desired, current)
+	if err != nil {
+		return "", "", err
+	}
+	if order < 0 {
+		return "", controlPlaneReasonDowngradeRefused,
+			fmt.Errorf("version %s is older than the running %s: K3s cannot be downgraded", desired, current)
+	}
+	from, err := release.K3sMinor(current)
+	if err != nil {
+		return "", "", err
+	}
+	to, err := release.K3sMinor(desired)
+	if err != nil {
+		return "", "", err
+	}
+	if to > from+1 {
+		return "", controlPlaneReasonUpgradeTooLarge,
+			fmt.Errorf("version %s skips a minor version from the running %s: upgrade one minor version at a time", desired, current)
+	}
+	return desired, "", nil
+}
+
+func (r *GeassControlPlaneReconciler) ensureStatefulSet(ctx context.Context, cp *geassv1alpha1.GeassControlPlane, version, clusterIP string) (*appsv1.StatefulSet, error) {
+	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: cp.Name, Namespace: cp.Namespace}}
+	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, sts, func() error {
+		labels := controlPlaneLabels(cp)
+		sts.Labels = labels
+		if sts.CreationTimestamp.IsZero() {
+			size := resource.MustParse(controlPlaneDefaultSize)
+			if cp.Spec.Storage.Size != nil {
+				size = *cp.Spec.Storage.Size
+			}
+			sts.Spec.Selector = &metav1.LabelSelector{MatchLabels: labels}
+			sts.Spec.ServiceName = cp.Name
+			sts.Spec.VolumeClaimTemplates = []corev1.PersistentVolumeClaim{{
+				ObjectMeta: metav1.ObjectMeta{Name: "data", Labels: labels},
+				Spec: corev1.PersistentVolumeClaimSpec{
+					AccessModes:      []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+					StorageClassName: cp.Spec.Storage.StorageClassName,
+					Resources:        corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: size}},
+				},
+			}}
+			sts.Spec.PersistentVolumeClaimRetentionPolicy = &appsv1.StatefulSetPersistentVolumeClaimRetentionPolicy{
+				WhenDeleted: appsv1.DeletePersistentVolumeClaimRetentionPolicyType,
+				WhenScaled:  appsv1.RetainPersistentVolumeClaimRetentionPolicyType,
+			}
+		}
+		replicas := int32(1)
+		sts.Spec.Replicas = &replicas
+		sts.Spec.Template.Labels = labels
+		sts.Spec.Template.Spec = controlPlanePodSpec(cp, version, clusterIP)
+		return controllerutil.SetControllerReference(cp, sts, r.Scheme)
+	})
+	return sts, err
+}
+
+func controlPlanePodSpec(cp *geassv1alpha1.GeassControlPlane, version, clusterIP string) corev1.PodSpec {
+	image := "rancher/k3s:" + strings.Replace(version, "+", "-", 1)
+	sans := append([]string{cp.Spec.Address, clusterIP,
+		cp.Name + "." + cp.Namespace + ".svc", cp.Name + "." + cp.Namespace + ".svc.cluster.local"}, cp.Spec.Hostnames...)
+	args := make([]string, 0, 10+len(sans))
+	args = append(args, "server", "--disable-agent",
+		"--advertise-address="+cp.Spec.Address,
+		"--advertise-port="+strconv.Itoa(int(cp.Spec.Port)),
+		// The server reaches webhooks and pods on the customer's servers through the agents' tunnels.
+		"--egress-selector-mode=cluster",
+		"--disable=metrics-server",
+		"--kube-apiserver-arg=watch-cache=false",
+		"--kube-apiserver-arg=profiling=false",
+		"--kube-controller-manager-arg=profiling=false",
+		"--kube-scheduler-arg=profiling=false",
+	)
+	for _, san := range sans {
+		args = append(args, "--tls-san="+san)
+	}
+	tokenRef := func(key string) *corev1.EnvVarSource {
+		return &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+			LocalObjectReference: corev1.LocalObjectReference{Name: controlPlaneTokenName(cp)}, Key: key}}
+	}
+	env := []corev1.EnvVar{
+		{Name: "K3S_TOKEN", ValueFrom: tokenRef(controlPlaneServerPassword)},
+		{Name: "K3S_AGENT_TOKEN", ValueFrom: tokenRef(controlPlaneAgentPassword)},
+		{Name: "GOGC", Value: "50"},
+	}
+	if ds := cp.Spec.Datastore; ds != nil {
+		ref := ds.EndpointSecretRef
+		env = append(env, corev1.EnvVar{Name: "K3S_DATASTORE_ENDPOINT", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &ref}})
+	}
+	tls := controlPlaneDataDir + "/server/tls"
+	var copyCAs strings.Builder
+	copyCAs.WriteString("set -e; mkdir -p " + tls + "; ")
+	for _, ca := range controlPlaneCAs {
+		for _, ext := range []string{".crt", ".key"} {
+			fmt.Fprintf(&copyCAs, "[ -s %[1]s/%[2]s ] || cp %[3]s/%[2]s %[1]s/%[2]s; ", tls, ca+ext, controlPlanePKIMount)
+		}
+	}
+	data := corev1.VolumeMount{Name: "data", MountPath: controlPlaneDataDir}
+	return corev1.PodSpec{
+		// The pod talks to its own API server over loopback only.
+		AutomountServiceAccountToken: new(bool),
+		EnableServiceLinks:           new(bool),
+		InitContainers: []corev1.Container{{
+			Name:         "pki",
+			Image:        image,
+			Command:      []string{"sh", "-c", copyCAs.String()},
+			VolumeMounts: []corev1.VolumeMount{data, {Name: "pki", MountPath: controlPlanePKIMount, ReadOnly: true}},
+		}},
+		Containers: []corev1.Container{{
+			Name:         "k3s",
+			Image:        image,
+			Args:         args,
+			Env:          env,
+			Ports:        []corev1.ContainerPort{{Name: "https", ContainerPort: controlPlaneAPIPort, Protocol: corev1.ProtocolTCP}},
+			Resources:    cp.Spec.Resources,
+			VolumeMounts: []corev1.VolumeMount{data},
+			ReadinessProbe: &corev1.Probe{
+				ProbeHandler:     corev1.ProbeHandler{Exec: &corev1.ExecAction{Command: []string{"kubectl", "get", "--raw=/readyz"}}},
+				PeriodSeconds:    20,
+				TimeoutSeconds:   10,
+				FailureThreshold: 3,
+			},
+		}},
+		Volumes: []corev1.Volume{{
+			Name:         "pki",
+			VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: controlPlanePKIName(cp)}},
+		}},
+	}
+}
+
+func statefulSetRolledOut(sts *appsv1.StatefulSet) bool {
+	return sts.Status.ObservedGeneration >= sts.Generation &&
+		sts.Status.ReadyReplicas == 1 &&
+		sts.Status.UpdatedReplicas == 1 &&
+		sts.Status.CurrentRevision == sts.Status.UpdateRevision
+}
+
+func (r *GeassControlPlaneReconciler) setReady(cp *geassv1alpha1.GeassControlPlane, status metav1.ConditionStatus, reason, message string) {
+	cp.Status.ObservedGeneration = cp.Generation
+	meta.SetStatusCondition(&cp.Status.Conditions, metav1.Condition{
+		Type:               controlPlaneReady,
+		Status:             status,
+		Reason:             reason,
+		Message:            message,
+		ObservedGeneration: cp.Generation,
+	})
+}
+
+func (r *GeassControlPlaneReconciler) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
+}
+
+func controlPlaneLabels(cp *geassv1alpha1.GeassControlPlane) map[string]string {
+	return map[string]string{
+		"app.kubernetes.io/name":       "k3s-control-plane",
+		"app.kubernetes.io/instance":   cp.Name,
+		"app.kubernetes.io/managed-by": "geass",
+	}
+}
+
+func controlPlanePKIName(cp *geassv1alpha1.GeassControlPlane) string { return cp.Name + "-pki" }
+
+func controlPlaneTokenName(cp *geassv1alpha1.GeassControlPlane) string { return cp.Name + "-token" }
+
+func controlPlaneKubeconfigName(cp *geassv1alpha1.GeassControlPlane) string {
+	return cp.Name + "-kubeconfig"
+}
+
+// SetupWithManager sets up the controller with the Manager.
+func (r *GeassControlPlaneReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	return ctrl.NewControllerManagedBy(mgr).
+		For(&geassv1alpha1.GeassControlPlane{}).
+		Owns(&appsv1.StatefulSet{}).
+		Owns(&corev1.Service{}).
+		Owns(&corev1.Secret{}).
+		Named("geasscontrolplane").
+		Complete(r)
+}

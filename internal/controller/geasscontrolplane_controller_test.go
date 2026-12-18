@@ -1,0 +1,288 @@
+package controller
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/tools/clientcmd"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/envtest"
+
+	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
+)
+
+const testControlPlaneClusterIP = "10.43.0.10"
+
+func testControlPlane() *geassv1alpha1.GeassControlPlane {
+	return &geassv1alpha1.GeassControlPlane{
+		ObjectMeta: metav1.ObjectMeta{Name: "cp", Namespace: "customer-1", Generation: 1},
+		Spec: geassv1alpha1.GeassControlPlaneSpec{
+			Version: "v1.36.5+k3s1",
+			Address: "203.0.113.7",
+			Port:    30101,
+		},
+	}
+}
+
+func controlPlaneReconciler(t *testing.T, objs ...client.Object) *GeassControlPlaneReconciler {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	require.NoError(t, clientgoscheme.AddToScheme(scheme))
+	require.NoError(t, geassv1alpha1.AddToScheme(scheme))
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).
+		WithStatusSubresource(&geassv1alpha1.GeassControlPlane{}).
+		WithInterceptorFuncs(interceptor.Funcs{Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if svc, ok := obj.(*corev1.Service); ok && svc.Spec.ClusterIP == "" {
+				svc.Spec.ClusterIP = testControlPlaneClusterIP
+			}
+			return c.Create(ctx, obj, opts...)
+		}}).Build()
+	return &GeassControlPlaneReconciler{Client: c, Scheme: scheme}
+}
+
+func reconcileControlPlane(t *testing.T, r *GeassControlPlaneReconciler, cp *geassv1alpha1.GeassControlPlane) *geassv1alpha1.GeassControlPlane {
+	t.Helper()
+	_, err := r.Reconcile(context.Background(), reconcileRequest(cp))
+	require.NoError(t, err)
+	out := &geassv1alpha1.GeassControlPlane{}
+	require.NoError(t, r.Get(context.Background(), client.ObjectKeyFromObject(cp), out))
+	return out
+}
+
+func controlPlaneSecret(t *testing.T, r *GeassControlPlaneReconciler, name string) *corev1.Secret {
+	t.Helper()
+	s := &corev1.Secret{}
+	require.NoError(t, r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: name}, s))
+	return s
+}
+
+func controlPlaneStatefulSet(t *testing.T, r *GeassControlPlaneReconciler) *appsv1.StatefulSet {
+	t.Helper()
+	sts := &appsv1.StatefulSet{}
+	require.NoError(t, r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp"}, sts))
+	return sts
+}
+
+func TestAControlPlaneGetsItsCAsTokenServiceKubeconfigAndServer(t *testing.T) {
+	r := controlPlaneReconciler(t, testControlPlane())
+	cp := reconcileControlPlane(t, r, testControlPlane())
+
+	pki := controlPlaneSecret(t, r, "cp-pki")
+	for _, ca := range []string{"server-ca", "client-ca", "request-header-ca"} {
+		cert, err := parseCert(pki.Data[ca+".crt"])
+		require.NoError(t, err, ca)
+		require.True(t, cert.IsCA, ca)
+		require.NotEmpty(t, pki.Data[ca+".key"], ca)
+	}
+
+	token := controlPlaneSecret(t, r, "cp-token")
+	sum := sha256.Sum256(pki.Data["server-ca.crt"])
+	require.Equal(t, "K10"+hex.EncodeToString(sum[:])+"::node:"+string(token.Data["agent-password"]), string(token.Data["token"]))
+	require.Equal(t, "https://203.0.113.7:30101", string(token.Data["url"]))
+	require.NotEqual(t, token.Data["server-password"], token.Data["agent-password"])
+
+	svc := &corev1.Service{}
+	require.NoError(t, r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp"}, svc))
+	require.Equal(t, corev1.ServiceTypeNodePort, svc.Spec.Type)
+	require.Equal(t, int32(30101), svc.Spec.Ports[0].NodePort)
+	require.Equal(t, int32(6443), svc.Spec.Ports[0].Port)
+
+	kubeconfig := controlPlaneSecret(t, r, "cp-kubeconfig")
+	for key, server := range map[string]string{"value": "https://10.43.0.10:6443", "external": "https://203.0.113.7:30101"} {
+		cfg, err := clientcmd.Load(kubeconfig.Data[key])
+		require.NoError(t, err, key)
+		cluster := cfg.Clusters[cfg.Contexts[cfg.CurrentContext].Cluster]
+		require.Equal(t, server, cluster.Server, key)
+		require.Equal(t, pki.Data["server-ca.crt"], cluster.CertificateAuthorityData, key)
+	}
+	admin, err := parseCert(kubeconfig.Data["admin.crt"])
+	require.NoError(t, err)
+	clientCA, err := parseCert(pki.Data["client-ca.crt"])
+	require.NoError(t, err)
+	require.NoError(t, admin.CheckSignatureFrom(clientCA))
+	require.Equal(t, []string{"system:masters"}, admin.Subject.Organization)
+	require.Equal(t, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, admin.ExtKeyUsage)
+
+	sts := controlPlaneStatefulSet(t, r)
+	k3s := sts.Spec.Template.Spec.Containers[0]
+	require.Equal(t, "rancher/k3s:v1.36.5-k3s1", k3s.Image)
+	for _, arg := range []string{"server", "--disable-agent", "--advertise-address=203.0.113.7", "--advertise-port=30101",
+		"--egress-selector-mode=cluster", "--tls-san=203.0.113.7", "--tls-san=10.43.0.10", "--tls-san=cp.customer-1.svc"} {
+		require.Contains(t, k3s.Args, arg)
+	}
+	require.Equal(t, "agent-password", envVar(t, k3s, "K3S_AGENT_TOKEN").ValueFrom.SecretKeyRef.Key)
+	require.Equal(t, "server-password", envVar(t, k3s, "K3S_TOKEN").ValueFrom.SecretKeyRef.Key)
+	initScript := sts.Spec.Template.Spec.InitContainers[0].Command[2]
+	require.Contains(t, initScript, "[ -s /var/lib/rancher/k3s/server/tls/server-ca.crt ] || cp /pki/server-ca.crt")
+	require.Equal(t, appsv1.DeletePersistentVolumeClaimRetentionPolicyType, sts.Spec.PersistentVolumeClaimRetentionPolicy.WhenDeleted)
+	require.Equal(t, "2Gi", sts.Spec.VolumeClaimTemplates[0].Spec.Resources.Requests.Storage().String())
+	require.False(t, *sts.Spec.Template.Spec.AutomountServiceAccountToken)
+
+	require.Equal(t, "v1.36.5+k3s1", cp.Status.Version)
+	require.Equal(t, "https://203.0.113.7:30101", cp.Status.Endpoint)
+	require.Equal(t, "cp-kubeconfig", cp.Status.KubeconfigSecretName)
+	require.Equal(t, "cp-token", cp.Status.JoinTokenSecretName)
+	ready := meta.FindStatusCondition(cp.Status.Conditions, "Ready")
+	require.Equal(t, metav1.ConditionFalse, ready.Status)
+	require.Equal(t, "Starting", ready.Reason)
+}
+
+func envVar(t *testing.T, c corev1.Container, name string) corev1.EnvVar {
+	t.Helper()
+	for _, e := range c.Env {
+		if e.Name == name {
+			return e
+		}
+	}
+	t.Fatalf("no env var %s", name)
+	return corev1.EnvVar{}
+}
+
+func TestAControlPlaneKeepsItsCAsPasswordsAndAdminCertificateAcrossReconciles(t *testing.T) {
+	r := controlPlaneReconciler(t, testControlPlane())
+	reconcileControlPlane(t, r, testControlPlane())
+	pki := controlPlaneSecret(t, r, "cp-pki").Data
+	token := controlPlaneSecret(t, r, "cp-token").Data
+	admin := controlPlaneSecret(t, r, "cp-kubeconfig").Data["admin.crt"]
+
+	reconcileControlPlane(t, r, testControlPlane())
+
+	require.Equal(t, pki, controlPlaneSecret(t, r, "cp-pki").Data)
+	require.Equal(t, token, controlPlaneSecret(t, r, "cp-token").Data)
+	require.Equal(t, admin, controlPlaneSecret(t, r, "cp-kubeconfig").Data["admin.crt"])
+}
+
+func TestAControlPlaneIsReadyWhenItsServerHasRolledOut(t *testing.T) {
+	r := controlPlaneReconciler(t, testControlPlane())
+	reconcileControlPlane(t, r, testControlPlane())
+	sts := controlPlaneStatefulSet(t, r)
+	sts.Status = appsv1.StatefulSetStatus{ObservedGeneration: sts.Generation, Replicas: 1, ReadyReplicas: 1,
+		UpdatedReplicas: 1, CurrentRevision: "r1", UpdateRevision: "r1"}
+	require.NoError(t, r.Status().Update(context.Background(), sts))
+
+	cp := reconcileControlPlane(t, r, testControlPlane())
+
+	ready := meta.FindStatusCondition(cp.Status.Conditions, "Ready")
+	require.Equal(t, metav1.ConditionTrue, ready.Status)
+	require.Equal(t, "Running", ready.Reason)
+}
+
+func TestAControlPlaneUpgradesOneMinorVersionAndRefusesADowngradeOrASkip(t *testing.T) {
+	for _, tc := range []struct {
+		name, to, image, reason string
+	}{
+		{"one minor up", "v1.36.5+k3s1", "rancher/k3s:v1.36.5-k3s1", ""},
+		{"patch down", "v1.35.1+k3s1", "rancher/k3s:v1.35.9-k3s1", "DowngradeRefused"},
+		{"two minors up", "v1.37.1+k3s1", "rancher/k3s:v1.35.9-k3s1", "UpgradeTooLarge"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := testControlPlane()
+			old.Spec.Version = "v1.35.9+k3s1"
+			r := controlPlaneReconciler(t, old)
+			cp := reconcileControlPlane(t, r, old)
+
+			cp.Spec.Version = tc.to
+			require.NoError(t, r.Update(context.Background(), cp))
+			cp = reconcileControlPlane(t, r, cp)
+
+			require.Equal(t, tc.image, controlPlaneStatefulSet(t, r).Spec.Template.Spec.Containers[0].Image)
+			if tc.reason != "" {
+				ready := meta.FindStatusCondition(cp.Status.Conditions, "Ready")
+				require.Equal(t, tc.reason, ready.Reason)
+				require.Equal(t, "v1.35.9+k3s1", cp.Status.Version)
+				return
+			}
+			require.Equal(t, tc.to, cp.Status.Version)
+		})
+	}
+}
+
+func TestAControlPlaneDoesNotMakeNewCAsWhenItsServerAlreadyRan(t *testing.T) {
+	r := controlPlaneReconciler(t, testControlPlane())
+	reconcileControlPlane(t, r, testControlPlane())
+	require.NoError(t, r.Delete(context.Background(), controlPlaneSecret(t, r, "cp-pki")))
+
+	cp := reconcileControlPlane(t, r, testControlPlane())
+
+	err := r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp-pki"}, &corev1.Secret{})
+	require.True(t, apierrors.IsNotFound(err), "new CAs would not match the ones on the server's volume")
+	require.Equal(t, "PKILost", meta.FindStatusCondition(cp.Status.Conditions, "Ready").Reason)
+}
+
+func TestAControlPlaneReadsAnExternalDatastoreFromItsSecret(t *testing.T) {
+	cp := testControlPlane()
+	cp.Spec.Datastore = &geassv1alpha1.GeassControlPlaneDatastore{EndpointSecretRef: corev1.SecretKeySelector{
+		LocalObjectReference: corev1.LocalObjectReference{Name: "pg"}, Key: "endpoint"}}
+	r := controlPlaneReconciler(t, cp)
+	reconcileControlPlane(t, r, cp)
+
+	ref := envVar(t, controlPlaneStatefulSet(t, r).Spec.Template.Spec.Containers[0], "K3S_DATASTORE_ENDPOINT").ValueFrom.SecretKeyRef
+	require.Equal(t, "pg", ref.Name)
+	require.Equal(t, "endpoint", ref.Key)
+}
+
+func TestAControlPlaneRenewsItsAdminCertificateBeforeItExpires(t *testing.T) {
+	r := controlPlaneReconciler(t, testControlPlane())
+	reconcileControlPlane(t, r, testControlPlane())
+	before := controlPlaneSecret(t, r, "cp-kubeconfig").Data["admin.crt"]
+
+	r.Now = func() time.Time { return time.Now().Add(340 * 24 * time.Hour) }
+	reconcileControlPlane(t, r, testControlPlane())
+
+	after := controlPlaneSecret(t, r, "cp-kubeconfig").Data["admin.crt"]
+	require.NotEqual(t, before, after)
+	cert, err := parseCert(after)
+	require.NoError(t, err)
+	require.True(t, cert.NotAfter.After(time.Now().Add(700*24*time.Hour)))
+}
+
+// TestTheControlPlaneCRDRejectsABadAddressAndADatastoreChange needs the envtest binaries (make test sets
+// KUBEBUILDER_ASSETS); without them it is skipped, not passed.
+func TestTheControlPlaneCRDRejectsABadAddressAndADatastoreChange(t *testing.T) {
+	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+		t.Skip("needs the envtest binaries: run it with make test, or set KUBEBUILDER_ASSETS")
+	}
+	env := &envtest.Environment{CRDDirectoryPaths: []string{filepath.Join("..", "..", "config", "crd", "bases")}, ErrorIfCRDPathMissing: true}
+	cfg, err := env.Start()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = env.Stop() })
+	scheme := runtime.NewScheme()
+	require.NoError(t, clientgoscheme.AddToScheme(scheme))
+	require.NoError(t, geassv1alpha1.AddToScheme(scheme))
+	c, err := client.New(cfg, client.Options{Scheme: scheme})
+	require.NoError(t, err)
+	ctx := context.Background()
+	require.NoError(t, c.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "customer-1"}}))
+
+	bad := testControlPlane()
+	bad.Spec.Address = "cp.example.com"
+	err = c.Create(ctx, bad)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "address must be an IP address")
+
+	cp := testControlPlane()
+	cp.Generation = 0
+	require.NoError(t, c.Create(ctx, cp))
+	cp.Spec.Datastore = &geassv1alpha1.GeassControlPlaneDatastore{EndpointSecretRef: corev1.SecretKeySelector{
+		LocalObjectReference: corev1.LocalObjectReference{Name: "pg"}, Key: "endpoint"}}
+	err = c.Update(ctx, cp)
+	require.Error(t, err)
+	require.True(t, strings.Contains(err.Error(), "datastore cannot be changed"), err.Error())
+}

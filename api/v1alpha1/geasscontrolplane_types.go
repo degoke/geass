@@ -1,0 +1,153 @@
+/*
+Copyright 2026 Adegoke Adewoye.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v1alpha1
+
+import (
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+)
+
+// GeassControlPlaneSpec describes one customer's K3s server. It runs as a pod on a Geass management cluster, with no
+// agent of its own: the customer's servers join it as K3s agents.
+// +kubebuilder:validation:XValidation:rule="has(oldSelf.datastore) == has(self.datastore) && (!has(self.datastore) || self.datastore == oldSelf.datastore)",message="datastore cannot be changed: the cluster's state stays where it was created"
+type GeassControlPlaneSpec struct {
+	// version is the K3s release the server runs, such as v1.36.5+k3s1. A newer release upgrades the server. An older
+	// one is refused.
+	// +kubebuilder:validation:Pattern=`^v1\.[0-9]+\.[0-9]+\+k3s[0-9]+$`
+	// +required
+	Version string `json:"version"`
+
+	// address is the public IP address that the customer's servers reach this control plane at.
+	// +kubebuilder:validation:XValidation:rule="isIP(self)",message="address must be an IP address"
+	// +required
+	Address string `json:"address"`
+
+	// port is the node port of the management cluster that serves this control plane at address.
+	// +kubebuilder:validation:Minimum=30000
+	// +kubebuilder:validation:Maximum=32767
+	// +required
+	Port int32 `json:"port"`
+
+	// hostnames are more names that the server's certificate is valid for.
+	// +optional
+	// +listType=set
+	Hostnames []string `json:"hostnames,omitempty"`
+
+	// datastore holds the cluster's state outside the server's volume. Without it, the state is in SQLite on the
+	// volume. It cannot be changed after the control plane is created.
+	// +optional
+	Datastore *GeassControlPlaneDatastore `json:"datastore,omitempty"`
+
+	// storage is the server's volume.
+	// +optional
+	Storage GeassControlPlaneStorage `json:"storage,omitzero"`
+
+	// resources are the server's CPU and memory requests and limits.
+	// +optional
+	Resources corev1.ResourceRequirements `json:"resources,omitzero"`
+}
+
+// GeassControlPlaneDatastore is an external datastore that K3s reaches through kine.
+type GeassControlPlaneDatastore struct {
+	// endpointSecretRef is the key of a Secret in this namespace that holds the datastore endpoint, such as
+	// postgres://user:password@host:5432/database.
+	// +required
+	EndpointSecretRef corev1.SecretKeySelector `json:"endpointSecretRef"`
+}
+
+// GeassControlPlaneStorage is the server's volume.
+type GeassControlPlaneStorage struct {
+	// size is the volume's size. The default is 2Gi.
+	// +optional
+	Size *resource.Quantity `json:"size,omitempty"`
+
+	// storageClassName is the storage class of the volume. The default is the cluster's default class.
+	// +optional
+	StorageClassName *string `json:"storageClassName,omitempty"`
+}
+
+// GeassControlPlaneStatus is what the operator observed of the control plane.
+type GeassControlPlaneStatus struct {
+	// conditions hold the Ready condition.
+	// +listType=map
+	// +listMapKey=type
+	// +optional
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+
+	// version is the K3s release the server was last given.
+	// +optional
+	Version string `json:"version,omitempty"`
+
+	// endpoint is the URL that the customer's servers join.
+	// +optional
+	Endpoint string `json:"endpoint,omitempty"`
+
+	// kubeconfigSecretName names the Secret with an admin kubeconfig. Its key "value" uses the address inside the
+	// management cluster, and "external" uses the endpoint.
+	// +optional
+	KubeconfigSecretName string `json:"kubeconfigSecretName,omitempty"`
+
+	// joinTokenSecretName names the Secret whose key "token" joins a server as a K3s agent.
+	// +optional
+	JoinTokenSecretName string `json:"joinTokenSecretName,omitempty"`
+
+	// observedGeneration is the generation the conditions describe.
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+// +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="Version",type=string,JSONPath=".status.version"
+// +kubebuilder:printcolumn:name="Endpoint",type=string,JSONPath=".status.endpoint"
+// +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=".status.conditions[?(@.type=='Ready')].status"
+// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
+
+// GeassControlPlane is one customer's K3s control plane, run on a Geass management cluster.
+type GeassControlPlane struct {
+	metav1.TypeMeta `json:",inline"`
+
+	// metadata is a standard object metadata
+	// +optional
+	metav1.ObjectMeta `json:"metadata,omitzero"`
+
+	// spec defines the desired state of GeassControlPlane
+	// +required
+	Spec GeassControlPlaneSpec `json:"spec"`
+
+	// status defines the observed state of GeassControlPlane
+	// +optional
+	Status GeassControlPlaneStatus `json:"status,omitzero"`
+}
+
+// +kubebuilder:object:root=true
+
+// GeassControlPlaneList contains a list of GeassControlPlane
+type GeassControlPlaneList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitzero"`
+	Items           []GeassControlPlane `json:"items"`
+}
+
+func init() {
+	SchemeBuilder.Register(func(s *runtime.Scheme) error {
+		s.AddKnownTypes(SchemeGroupVersion, &GeassControlPlane{}, &GeassControlPlaneList{})
+		return nil
+	})
+}

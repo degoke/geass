@@ -110,7 +110,7 @@ func main() {
 	var enableHTTP2 bool
 	var dashboardAddr string
 	var lostNodeAfter time.Duration
-	var runControllers, runDashboard bool
+	var runControllers, runDashboard, runControlPlaneHost bool
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -134,6 +134,8 @@ func main() {
 			"Use --controllers=false to run only the dashboard, next to controllers of the same release that run elsewhere.")
 	flag.BoolVar(&runDashboard, "dashboard", true,
 		"Serve the dashboard and its API. Use --dashboard=false to run only the controllers.")
+	flag.BoolVar(&runControlPlaneHost, "control-planes", false,
+		"Run only the controller that hosts customers' K3s control planes, on a Geass management cluster.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -144,6 +146,15 @@ func main() {
 	flag.Parse()
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
+
+	if runControlPlaneHost {
+		err := runControlPlanes(ctrl.SetupSignalHandler(), ctrl.GetConfigOrDie(), probeAddr, enableLeaderElection)
+		if err != nil {
+			setupLog.Error(err, "Failed to run control plane host")
+			os.Exit(1)
+		}
+		return
+	}
 
 	m := mode{controllers: runControllers, dashboard: runDashboard, dashboardAddr: dashboardAddr}
 	if err := m.validate(); err != nil {
