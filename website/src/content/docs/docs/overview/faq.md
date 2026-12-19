@@ -9,9 +9,12 @@ These answers describe what Geass does today. When a question has a longer page,
 
 ### Is Geass a managed service?
 
-Partly. Geass runs the control plane of your cluster and your dashboard on its own machines. Geass keeps them up to
-date. Your apps and data run on servers that you own or rent, and you keep those servers up to date. See
-[What is Geass](/docs/overview/introduction/).
+Yes. Geass is a managed cloud that runs on your servers. Geass runs the control plane of your cluster and your
+dashboard on its own machines. From there, it deploys your work, keeps it running, takes the backups, and upgrades the
+platform.
+
+Your apps and data run on servers that you own or rent. You keep the operating system of those servers up to date. See
+[What you do and what Geass does](/docs/overview/introduction/#what-you-do-and-what-geass-does).
 
 ### Can I install Geass on my own server?
 

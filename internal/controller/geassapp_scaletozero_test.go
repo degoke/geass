@@ -400,6 +400,7 @@ func TestAVersionThatCannotStartFailsTheDeployInsteadOfWaitingForAVisitor(t *tes
 
 	// Kept up for as long as retries last, it ends as a failed deploy.
 	for range platform.ReconcileFailureThreshold {
+		ageFailureStreak(t, r.Client, app)
 		_, _, err = r.startGate(ctx, app, sleepyNS, deploy, plan, 1)
 		require.NoError(t, err)
 	}

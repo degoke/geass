@@ -323,6 +323,7 @@ func TestADeployThatFailsIsReportedAsAFailureOnTheDeploymentThatWasStarted(t *te
 	for range platform.ReconcileFailureThreshold + 1 {
 		_, err := r.setNotReady(context.Background(), &latest, "pods keep crashing")
 		require.NoError(t, err)
+		ageFailureStreak(t, w.client, &latest)
 		latest = storedApp(t, w.client, "web")
 	}
 	require.Equal(t, platform.ConditionReasonProvisionFailed, platform.ReadyConditionReason(latest.Status.Conditions), "the operator gave up")

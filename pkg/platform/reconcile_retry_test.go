@@ -54,13 +54,32 @@ func TestApplyNotReady_transientNetworkErrorsKeepRetrying(t *testing.T) {
 }
 
 func TestApplyNotReady_terminalAfterThreshold(t *testing.T) {
-	retry := ReconcileRetryState{Failures: ReconcileFailureThreshold - 1}
+	started := metav1.NewTime(time.Now().Add(-ReconcileFailureMinDuration))
+	retry := ReconcileRetryState{Failures: ReconcileFailureThreshold - 1, FailureStarted: &started}
 	out := ApplyNotReady(nil, retry, 3, "upstream request timed out")
 	if ReadyConditionReason(out.Conditions) != ConditionReasonProvisionFailed {
 		t.Fatalf("expected ProvisionFailed, got %q", ReadyConditionReason(out.Conditions))
 	}
 	if out.RequeueAfter != 0 {
 		t.Fatalf("expected no requeue when terminal")
+	}
+}
+
+func TestABurstOfFailuresInOneSecondDoesNotStopRetries(t *testing.T) {
+	var retry ReconcileRetryState
+	for range ReconcileFailureThreshold * 2 {
+		out := ApplyNotReady(nil, retry, 3, "upstream request timed out")
+		if out.Terminal {
+			t.Fatalf("stopped after %d failures in a burst", retry.Failures+1)
+		}
+		retry = out.Retry
+	}
+	if retry.Failures != ReconcileFailureThreshold {
+		t.Fatalf("count went past the limit to %d: each new count writes the status and starts another pass", retry.Failures)
+	}
+	out := ApplyNotReady(nil, retry, 3, "upstream request timed out")
+	if out.RequeueAfter > ReconcileFailureMinDuration+time.Second || out.RequeueAfter < ReconcileFailureMinDuration-5*time.Second {
+		t.Fatalf("waits %s, not until the streak is old enough", out.RequeueAfter)
 	}
 }
 

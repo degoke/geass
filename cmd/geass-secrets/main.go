@@ -19,12 +19,43 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case secretsnode.InstallExecCommand:
+			exitOn(secretsnode.InstallExec(argOr(2, secretsnode.ExecDir)))
+			return
+		case secretsnode.ExecCommand:
+			argv := os.Args[2:]
+			if len(argv) > 0 && argv[0] == "--" {
+				argv = argv[1:]
+			}
+			exitOn(secretsnode.Exec(argOr(-1, "/secrets"), argv))
+			return
+		}
+	}
 	opts := zap.Options{}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 	if err := run(ctrl.SetupSignalHandler(), ctrl.GetConfigOrDie()); err != nil {
 		ctrl.Log.Error(err, "Failed to run the secrets agent")
+		os.Exit(1)
+	}
+}
+
+func argOr(i int, fallback string) string {
+	if i < 0 || i >= len(os.Args) {
+		if dir := os.Getenv("GEASS_SECRETS_DIR"); i < 0 && dir != "" {
+			return dir
+		}
+		return fallback
+	}
+	return os.Args[i]
+}
+
+func exitOn(err error) {
+	if err != nil {
+		_, _ = os.Stderr.WriteString("geass-secrets: " + err.Error() + "\n")
 		os.Exit(1)
 	}
 }

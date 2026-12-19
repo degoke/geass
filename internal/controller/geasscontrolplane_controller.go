@@ -157,6 +157,9 @@ func (r *GeassControlPlaneReconciler) reconcile(ctx context.Context, cp *geassv1
 	if err != nil {
 		return ctrl.Result{}, reason, err
 	}
+	if err := r.ensureEncryptionConfig(ctx, cp); err != nil {
+		return ctrl.Result{}, "", err
+	}
 	backup, err := r.datastoreBackupFor(ctx, cp)
 	if err != nil {
 		return ctrl.Result{}, "", err
@@ -514,6 +517,7 @@ func controlPlanePodSpec(cp *geassv1alpha1.GeassControlPlane, version, clusterIP
 			},
 		})
 	}
+	withEncryptionConfig(&spec, cp)
 	return spec
 }
 

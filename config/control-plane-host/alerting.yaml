@@ -1,0 +1,214 @@
+# Fleet alerts: vmalert reads the metrics store, where every customer's operator and the control plane host send their
+# metrics, and Alertmanager tells the Geass team. The receiver is the Secret fleet-alerts, which the installer writes
+# from GEASS_ALERTS_SLACK_WEBHOOK_FILE. Without it, alerts stay in Alertmanager.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: geass-fleet-rules
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: fleet-alerts
+data:
+  fleet.yaml: |
+    groups:
+    - name: geass-fleet
+      interval: 1m
+      rules:
+      - alert: GeassFleetHostSilent
+        expr: absent_over_time(geass_fleet_reporter_up[10m])
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: The control plane host sent no state for 10 minutes.
+      - alert: GeassFleetControlPlaneDown
+        expr: max by (geass_tenant) (geass_control_plane_ready) == 0
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "The control plane of {{ $labels.geass_tenant }} has not been ready for 10 minutes."
+      - alert: GeassFleetOperatorSilent
+        expr: |
+          max by (geass_tenant) (max_over_time(process_resident_memory_bytes{job="geass-operator"}[6h]))
+            unless max by (geass_tenant) (max_over_time(process_resident_memory_bytes{job="geass-operator"}[5m]))
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "The Geass operator of {{ $labels.geass_tenant }} sent no metrics for 10 minutes."
+      - alert: GeassFleetOperatorStuck
+        expr: |
+          max by (geass_tenant) (process_resident_memory_bytes{job="geass-operator"})
+            unless max by (geass_tenant) (geass_problems_evaluated_timestamp_seconds)
+        for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "The Geass operator of {{ $labels.geass_tenant }} runs, but stopped checking its cluster."
+      - alert: GeassFleetDatastoreBackupStale
+        expr: max by (geass_tenant) (geass_control_plane_backup_age_seconds) > 1800
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "The datastore of {{ $labels.geass_tenant }} reached its bucket {{ $value | humanizeDuration }} ago."
+      - alert: GeassFleetDatastoreBackupsOff
+        expr: max by (geass_tenant) (geass_control_plane_backups_on) == 0
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: "The datastore of {{ $labels.geass_tenant }} is not backed up: the management cluster has no snapshot bucket."
+      - alert: GeassFleetSecretsNotEncrypted
+        expr: max by (geass_tenant) (geass_control_plane_secrets_encrypted) == 0
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "Some Secrets of {{ $labels.geass_tenant }} are not yet stored encrypted."
+      - alert: GeassFleetCustomerProblem
+        expr: |
+          max by (geass_tenant, geass_kind, severity, project_name, environment, resource, detail)
+            (geass_problem{geass_kind=~"deploy.failed|backup.failed|node.unhealthy|cluster.issue"})
+        for: 15m
+        annotations:
+          summary: "{{ $labels.geass_tenant }}: {{ $labels.geass_kind }} {{ $labels.resource }} {{ $labels.detail }}"
+      - alert: GeassFleetOperatorBacklog
+        expr: max by (geass_tenant) (workqueue_depth{job="geass-operator"}) > 100
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The Geass operator of {{ $labels.geass_tenant }} has {{ $value }} items waiting."
+      - alert: GeassFleetOperatorMemoryHigh
+        expr: max by (geass_tenant) (process_resident_memory_bytes{job="geass-operator"}) > 400 * 1024 * 1024
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The Geass operator of {{ $labels.geass_tenant }} uses {{ $value | humanize1024 }}B of its 512 MiB."
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: geass-fleet-alertmanager-default
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: fleet-alerts
+data:
+  alertmanager.yml: |
+    route:
+      receiver: none
+      group_by: [alertname, geass_tenant]
+    receivers:
+    - name: none
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: geass-fleet-alerts
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: fleet-alerts
+spec:
+  selector:
+    app.kubernetes.io/component: fleet-alerts
+  ports:
+  - name: alertmanager
+    port: 9093
+    targetPort: alertmanager
+  - name: vmalert
+    port: 8880
+    targetPort: vmalert
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: geass-fleet-alerts
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: fleet-alerts
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: fleet-alerts
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: geass
+        app.kubernetes.io/component: fleet-alerts
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: vmalert
+        image: victoriametrics/vmalert:v1.158.0
+        args:
+        - -rule=/rules/*.yaml
+        - -datasource.url=http://geass-metrics:8428
+        - -notifier.url=http://127.0.0.1:9093
+        - -evaluationInterval=1m
+        - -httpListenAddr=:8880
+        ports:
+        - name: vmalert
+          containerPort: 8880
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: vmalert
+        resources:
+          requests: {cpu: 20m, memory: 32Mi}
+          limits: {memory: 128Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        volumeMounts:
+        - name: rules
+          mountPath: /rules
+      - name: alertmanager
+        image: prom/alertmanager:v0.28.1
+        command:
+        - /bin/sh
+        - -c
+        - |
+          config=/etc/fleet-alerts/alertmanager.yml
+          [ -s "$config" ] || config=/etc/default-alertmanager/alertmanager.yml
+          exec /bin/alertmanager --config.file="$config" --storage.path=/alertmanager \
+            --web.listen-address=:9093 --cluster.listen-address=
+        ports:
+        - name: alertmanager
+          containerPort: 9093
+        readinessProbe:
+          httpGet:
+            path: /-/ready
+            port: alertmanager
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 128Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        volumeMounts:
+        - name: receiver
+          mountPath: /etc/fleet-alerts
+          readOnly: true
+        - name: default-config
+          mountPath: /etc/default-alertmanager
+          readOnly: true
+        - name: storage
+          mountPath: /alertmanager
+      volumes:
+      - name: rules
+        configMap:
+          name: geass-fleet-rules
+      - name: default-config
+        configMap:
+          name: geass-fleet-alertmanager-default
+      - name: receiver
+        secret:
+          secretName: fleet-alerts
+          optional: true
+      - name: storage
+        emptyDir: {}

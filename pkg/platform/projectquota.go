@@ -16,6 +16,9 @@ const (
 
 	// MessageQuotaUsedUp starts what a service says when its environment's quota will not let it start.
 	MessageQuotaUsedUp = "The environment's resource quota is used up, so this service cannot start"
+	// MessageImageStartUnknown starts what a service with sealed secrets says when Geass cannot read its image's start
+	// command. Setting Command under Settings avoids the read.
+	MessageImageStartUnknown = "Could not read the start command of image"
 )
 
 var (

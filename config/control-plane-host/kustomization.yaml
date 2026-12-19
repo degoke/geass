@@ -16,6 +16,7 @@ resources:
 - rbac.yaml
 - manager.yaml
 - metrics.yaml
+- alerting.yaml
 images:
 - name: controller
   newName: ghcr.io/degoke/geass

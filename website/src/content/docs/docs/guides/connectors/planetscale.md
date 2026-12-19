@@ -105,7 +105,13 @@ The dashboard has no control yet to list the sizes that your organization can us
 
 ## Rotate and remove
 
-To replace the token, run this command and paste the new token:
+To replace the token:
+
+1. Open **Connectors**, and click **Edit** on the PlanetScale connection.
+2. Enter the new token in **Service token**.
+3. Click **Save**.
+
+From the command line, run this command and paste the new token:
 
 ```bash
 geass connections update NAME --credential-file token=-

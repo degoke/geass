@@ -88,7 +88,9 @@ updates the Geass that is already here, keeping everything it holds. It never re
                          K3s server and Geass operator
   --dashboards-domain <d>  with --management: the domain of the customers' dashboard host names, such as
                          app.example.com. A wildcard certificate comes from Let's Encrypt over Cloudflare DNS: give a
-                         Cloudflare API token that can edit the domain's DNS in the file GEASS_CLOUDFLARE_TOKEN_FILE
+                         Cloudflare API token that can edit the domain's DNS in the file GEASS_CLOUDFLARE_TOKEN_FILE.
+                         With --management or --upgrade, GEASS_ALERTS_SLACK_WEBHOOK_FILE names a file with the Slack
+                         webhook that gets the fleet alerts
   --yes                  do not ask for confirmation of --reinstall
   --version              print the release this installer is
   --help                 print this
@@ -232,6 +234,7 @@ func ParseOptions(args []string, getenv func(string) string) (Options, error) {
 		opts.Management.DashboardsDomain = strings.TrimSpace(getenv("GEASS_DASHBOARDS_DOMAIN"))
 	}
 	opts.Management.CloudflareTokenFile = strings.TrimSpace(getenv("GEASS_CLOUDFLARE_TOKEN_FILE"))
+	opts.Management.AlertsSlackWebhookFile = strings.TrimSpace(getenv(alertsSlackWebhookEnv))
 	if err := opts.Management.validate(opts.Mode); err != nil {
 		return Options{}, err
 	}

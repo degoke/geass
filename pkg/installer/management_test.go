@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/yaml"
 )
 
 const testHostManifests = `apiVersion: v1
@@ -130,4 +131,23 @@ func TestAManagementServerRaisesTheInotifyLimits(t *testing.T) {
 	require.Contains(t, string(written), "fs.inotify.max_user_instances = 8192")
 	require.True(t, f.ran("sysctl -p "+sysctlDropIn))
 	require.True(t, (&ManagementSysctl{Skip: true}).Skipped())
+}
+
+func TestTheFleetAlertsReceiverKeepsTheWebhookOutOfTheConfig(t *testing.T) {
+	raw, err := fleetAlertsSecretManifest("https://hooks.slack.com/services/T/B/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var secret struct {
+		StringData map[string]string `json:"stringData"`
+	}
+	if err := yaml.Unmarshal(raw, &secret); err != nil {
+		t.Fatal(err)
+	}
+	if secret.StringData["slack-webhook"] != "https://hooks.slack.com/services/T/B/x" {
+		t.Fatalf("webhook not stored: %v", secret.StringData)
+	}
+	if strings.Contains(secret.StringData["alertmanager.yml"], "hooks.slack.com") {
+		t.Fatal("the webhook is in the configuration's text")
+	}
 }

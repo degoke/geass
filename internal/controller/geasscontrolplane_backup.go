@@ -37,6 +37,11 @@ const (
 	controlPlaneReasonBackupsOff     = "NoBucket"
 	controlPlaneReasonBackupsElsewhr = "ExternalDatastore"
 	controlPlaneStateDB              = controlPlaneDataDir + "/server/db/state.db"
+	// K3s's own SQLite settings, without kine's FULL checkpoint after each compaction: it waits for Litestream's read
+	// transaction, and blocks every write for the 30 s busy timeout.
+	controlPlaneStreamedDatastore = "sqlite://" + controlPlaneStateDB +
+		"?_journal_mode=WAL&_busy_timeout=30000&_synchronous=NORMAL&_txlock=immediate&_stmt_cache_size=20&cache=shared" +
+		"&_kine_disable_compact_wal_checkpoint=true"
 )
 
 // datastoreBackup is where one control plane's datastore streams to.
@@ -151,6 +156,7 @@ func withDatastoreBackup(spec *corev1.PodSpec, cp *geassv1alpha1.GeassControlPla
 	}
 	spec.InitContainers = append(spec.InitContainers,
 		container("restore", "restore", "-config", config, "-if-db-not-exists", "-if-replica-exists", controlPlaneStateDB))
+	spec.Containers[0].Args = append(spec.Containers[0].Args, "--datastore-endpoint="+controlPlaneStreamedDatastore)
 	spec.Containers = append(spec.Containers, container("backup", "replicate", "-config", config))
 	spec.Volumes = append(spec.Volumes, corev1.Volume{Name: "datastore-backup", VolumeSource: corev1.VolumeSource{
 		Secret: &corev1.SecretVolumeSource{SecretName: controlPlaneBackupName(cp), Items: []corev1.KeyToPath{{Key: datastoreBackupConfigKey, Path: datastoreBackupConfigKey}}},
@@ -169,24 +175,11 @@ func (r *GeassControlPlaneReconciler) deleteDatastoreBackup(ctx context.Context,
 	if err := r.Get(ctx, client.ObjectKey{Namespace: cp.Namespace, Name: controlPlaneBackupName(cp)}, secret); err != nil {
 		return client.IgnoreNotFound(err)
 	}
-	var settings struct {
-		DBs []struct {
-			Replica struct {
-				Bucket   string `json:"bucket"`
-				Path     string `json:"path"`
-				Region   string `json:"region"`
-				Endpoint string `json:"endpoint"`
-			} `json:"replica"`
-		} `json:"dbs"`
+	replicas, err := datastoreReplicas(secret)
+	if err != nil {
+		return err
 	}
-	if err := yaml.Unmarshal(secret.Data[datastoreBackupConfigKey], &settings); err != nil {
-		return fmt.Errorf("read the backup settings: %w", err)
-	}
-	for _, db := range settings.DBs {
-		rep := db.Replica
-		if rep.Bucket == "" || rep.Path == "" {
-			continue
-		}
+	for _, rep := range replicas {
 		s3 := r.newS3(rep.Region, rep.Endpoint, string(secret.Data[datastoreBackupAccessKey]), string(secret.Data[datastoreBackupSecretKey]))
 		objects, err := s3.ListObjects(rep.Bucket, strings.TrimSuffix(rep.Path, "/")+"/")
 		if err != nil {
@@ -202,6 +195,33 @@ func (r *GeassControlPlaneReconciler) deleteDatastoreBackup(ctx context.Context,
 		return client.IgnoreNotFound(r.Update(ctx, secret))
 	}
 	return nil
+}
+
+// datastoreReplica is one place a control plane's datastore streams to.
+type datastoreReplica struct {
+	Bucket   string `json:"bucket"`
+	Path     string `json:"path"`
+	Region   string `json:"region"`
+	Endpoint string `json:"endpoint"`
+}
+
+// datastoreReplicas reads the replicas from a control plane's backup Secret.
+func datastoreReplicas(secret *corev1.Secret) ([]datastoreReplica, error) {
+	var settings struct {
+		DBs []struct {
+			Replica datastoreReplica `json:"replica"`
+		} `json:"dbs"`
+	}
+	if err := yaml.Unmarshal(secret.Data[datastoreBackupConfigKey], &settings); err != nil {
+		return nil, fmt.Errorf("read the backup settings: %w", err)
+	}
+	var replicas []datastoreReplica
+	for _, db := range settings.DBs {
+		if db.Replica.Bucket != "" && db.Replica.Path != "" {
+			replicas = append(replicas, db.Replica)
+		}
+	}
+	return replicas, nil
 }
 
 func (r *GeassControlPlaneReconciler) newS3(region, endpoint, accessKey, secretKey string) S3ObjectDeleter {

@@ -25,9 +25,13 @@ new version.
 - **Metrics in one store.** The management server runs VictoriaMetrics. Each customer's operator sends its cluster's
   metrics there with the label `geass_tenant`, and the customer's dashboard reads only its own.
 - **Secrets that only customer servers can open.** On hosted Geass, the dashboard and the command line seal each secret
-  with the public key of the customer's servers. Apps get sealed secrets as files in `/secrets`, through the Secrets
-  Store CSI Driver. **Settings** > **Secrets key** downloads the recovery key one time, and restores the key to a new
+  with the public key of the customer's servers. Apps get sealed secrets as environment variables and as files in
+  `/secrets`, through the Secrets Store CSI Driver. **Settings** > **Secrets key** downloads the recovery key one time, and restores the key to a new
   server.
+- **Secrets are encrypted at rest.** Each hosted cluster encrypts its Secrets, such as database passwords, in its
+  datastore. The key is kept apart from the datastore and its backups.
+- **Fleet alerts.** The management server watches every customer's control plane, operator, and datastore backups,
+  and alerts the Geass team in Slack. Set the webhook with `GEASS_ALERTS_SLACK_WEBHOOK_FILE`.
 - **A small image for the secrets agent.** Customer servers pull `ghcr.io/degoke/geass-secrets`, a public image of the
   agent alone, and not the operator image. `--secrets-agent-image` sets another image on the management server.
 - **Events and runs.** The **Events** tab of a service, a database, or a bucket shows what the cluster reported about
@@ -41,8 +45,8 @@ new version.
 - **Private images.** **Registry login** under **Source** pulls an image from a private registry. Your servers read
   the login to pull the image, so it is not sealed. Use a read-only token.
 - **`geass apps update`** and the MCP tool `update_app` change the routes, the start command, and the pinned commit.
-- **Replace a PlanetScale token.** `geass connections update NAME --credential-file token=-` replaces the token of a
-  PlanetScale connection.
+- **Replace a PlanetScale token.** Click **Edit** on a PlanetScale connection under **Connectors**, or run
+  `geass connections update NAME --credential-file token=-`.
 
 ### Changed
 
@@ -72,6 +76,11 @@ new version.
 
 - **A failed service starts again after you change it.** Before, a service with **Failed** stayed failed after a
   change to its settings. This also applied to databases, buckets, and projects.
+- **Hosted control planes with backups do not stop writes.** After each compaction, the datastore waited 30 seconds
+  for the backup stream, and blocked every write. The Geass operator then lost its lease and restarted. Now the
+  datastore does not wait for the stream.
+- **A burst of errors does not fail a service at once.** Five errors in one second marked a service **Failed**. Now
+  the errors must also go on for 30 seconds.
 - **A save right after another change is not lost.** A save could fail with "could not complete the request" when
   Geass had just updated the status of the service. For example, this happened to `geass apps update` just after
   `geass apps create`.

@@ -295,13 +295,20 @@ Geass keeps everything secret in the control plane of your cluster:
 - The credentials of the clouds that create machines.
 - The key and host keys of those machines.
 
-- **At rest.** The control plane keeps the secrets in its datastore, on Geass machines. Your servers get the secrets
-  of the workloads that run on them.
+- **Sealed app secrets.** The dashboard and the command line seal each app secret and shared secret with the public
+  key of your servers, before they send it. The control plane stores only the sealed value. Only your servers can open
+  it.
+- **At rest.** The control plane encrypts every secret in its datastore with a key for your cluster. The key is not in
+  the datastore and not in its backups, so a copy of the datastore does not show a secret.
+- **While Geass runs.** Geass manages your databases, connections, and domains. Thus, the control plane and the
+  operator read the secrets that this work needs, such as database passwords, on Geass machines. They cannot open a
+  sealed app secret.
 - **In the API.** Geass never returns secret values. The dashboard sends the names of secret keys, never their values,
   and viewers do not even get the names. Plain configuration is not a secret: admins, observers, and project tokens read
   its values.
-- **In your apps.** Geass copies app secrets to the environment on your servers, and injects them as environment
-  variables. Anything that runs in your app can read them, as with any environment variable.
+- **In your apps.** Your servers open the sealed secrets when a container starts. The container gets them as
+  environment variables, and as files in `/secrets`. Anything that runs in your app can read them, as with any
+  environment variable.
 - **Function schedules.** A function that is a handler, or that has schedules, gets a random token in the environment
   variable `GEASS_TRIGGER_TOKEN`. Each scheduled run sends the token in the `x-geass-trigger-token` header. The function
   compares the token in constant time to tell a scheduled call from a visitor. Anyone who can read that token can forge a

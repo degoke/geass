@@ -760,6 +760,11 @@ func runControlPlanes(ctx context.Context, restConfig *rest.Config, o controlPla
 	if err := mgr.Add(dashboards); err != nil {
 		return err
 	}
+	if o.metricsStore != "" {
+		if err := mgr.Add(&controller.FleetReporter{Client: mgr.GetClient(), Store: o.metricsStore}); err != nil {
+			return err
+		}
+	}
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		return err
 	}

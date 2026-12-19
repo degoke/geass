@@ -654,6 +654,8 @@ func TestAControlPlaneStreamsItsDatastoreToTheManagementBucketAndDeletesItLater(
 	require.Equal(t, "backup", spec.Containers[1].Name)
 	backup := controlPlaneSecret(t, r, "cp-datastore-backup")
 	require.Contains(t, string(backup.Data[datastoreBackupConfigKey]), "path: "+path)
+	require.Contains(t, spec.Containers[0].Args, "--datastore-endpoint="+controlPlaneStreamedDatastore,
+		"kine does not checkpoint after compacting, which would wait on Litestream and stop every write")
 	require.Equal(t, "AKIA", string(backup.Data[datastoreBackupAccessKey]))
 
 	require.NoError(t, r.Delete(ctx, cp))

@@ -56,8 +56,7 @@ Secrets are write-only in the dashboard. A user can replace a value but cannot r
 
 ## Open problems
 
-- Database operators, such as CloudNativePG, make Kubernetes Secrets for the passwords they generate. These Secrets are stored in the hosted control plane. Each operator needs its own fix.
-- An app that reads secrets from environment variables needs a way to load them from files.
+- Database operators, such as CloudNativePG, make Kubernetes Secrets for the passwords they generate. Geass needs these passwords at runtime: the SQL console, the logical database runs, backups, and HA all use them. So they are not sealed. Each control plane encrypts its Secrets at rest with secretbox, with a key in the Secret `<name>-encryption` on the management cluster. The key is not on the datastore volume and not in its Litestream copies. The management cluster's own etcd snapshots are encrypted by K3s secrets encryption. On the first start with the key, the host operator writes every Secret of the customer's cluster again, and sets the condition `SecretsEncrypted`. A control plane made before the key keeps old clear copies for some time after that rewrite. Kine deletes the old revisions when it compacts, after about 1000 more revisions. SQLite keeps the bytes of deleted rows in free pages until it uses those pages again, and the Litestream copies keep them for 168 hours. A control plane made with the key never writes a Secret in clear text.
 - A customer server that is offline cannot give the private key to a new server. The recovery key covers this case.
 
 ## Spike results (2026-12-16)
@@ -420,8 +419,27 @@ The dashboard and the command line seal each secret before they send it. A hoste
 
 Limits:
 
-- Sealed secrets are files only. An app that reads secrets from environment variables must read the files.
+- Sealed secrets are also environment variables. An init container copies `geass-secrets` from the agent's image into an emptyDir. The app starts as `geass-secrets exec -- <command>`, which sets each file in `/secrets` as a variable and runs the command. The operator reads the image's ENTRYPOINT and CMD from its registry with the service's pull secret, unless the service sets **Command**. A sealed secret replaces any other variable of the same name.
 - Customer servers pull the secrets agent from `ghcr.io/degoke/geass-secrets`, a public image of the agent alone. The host takes its tag from the operator image. `--secrets-agent-image` sets another image, such as a mirror.
+
+### Fleet alerts
+
+The management server runs `geass-fleet-alerts`: vmalert, which reads `geass-metrics`, and Alertmanager. The host operator sends the state of each control plane to `geass-metrics` every 30 seconds: `geass_control_plane_ready`, `geass_control_plane_backups_on`, `geass_control_plane_secrets_encrypted`, and `geass_control_plane_backup_age_seconds`. It finds the age by listing the datastore copies in the bucket every 5 minutes.
+
+| Alert | When |
+| --- | --- |
+| `GeassFleetHostSilent` | The host operator sent nothing for 10 minutes |
+| `GeassFleetControlPlaneDown` | A control plane is not ready for 10 minutes |
+| `GeassFleetOperatorSilent` | A customer's operator sent no metrics for 10 minutes |
+| `GeassFleetOperatorStuck` | A customer's operator runs, but does not check its cluster for 15 minutes |
+| `GeassFleetDatastoreBackupStale` | The newest datastore copy is older than 30 minutes |
+| `GeassFleetDatastoreBackupsOff` | A datastore has no backups for 30 minutes |
+| `GeassFleetSecretsNotEncrypted` | A customer's Secrets are not rewritten with the key after 1 hour |
+| `GeassFleetCustomerProblem` | A customer's deploy, backup, server, or cluster problem lasts 15 minutes |
+| `GeassFleetOperatorBacklog` | A customer's operator has more than 100 items waiting for 15 minutes |
+| `GeassFleetOperatorMemoryHigh` | A customer's operator uses more than 400 MiB for 15 minutes |
+
+To send the alerts to Slack, put the webhook in a file, and run the installer with `GEASS_ALERTS_SLACK_WEBHOOK_FILE=<file>`, at install or with `--upgrade`. Without a webhook, the alerts stay in Alertmanager (port 9093 of the Service `geass-fleet-alerts`).
 
 ### Add-ons on first use
 

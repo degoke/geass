@@ -20,6 +20,8 @@ type ManagementOptions struct {
 	DashboardsDomain string
 	// CloudflareTokenFile holds a Cloudflare API token that can edit the DNS of that domain.
 	CloudflareTokenFile string
+	// AlertsSlackWebhookFile holds the Slack webhook that gets the fleet alerts.
+	AlertsSlackWebhookFile string
 }
 
 const (
@@ -30,6 +32,10 @@ const (
 	dashboardsDomainKey     = "domain"
 	dashboardsCloudflareKey = "cloudflare-api-token"
 	dashboardsACMEEmailKey  = "acme-email"
+	// The fleet alerts' receiver (config/control-plane-host/alerting.yaml).
+	alertsSlackWebhookEnv = "GEASS_ALERTS_SLACK_WEBHOOK_FILE"
+	fleetAlertsSecret     = "fleet-alerts"
+	fleetAlertsDeployment = "geass-fleet-alerts"
 )
 
 var dnsName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
@@ -96,6 +102,9 @@ func (s *ControlPlaneHostDeploy) Run() error {
 	if err := applyControlPlaneHost(s.Name(), release.Version); err != nil {
 		return err
 	}
+	if err := applyFleetAlertsReceiver(s.Name(), s.Options.AlertsSlackWebhookFile); err != nil {
+		return err
+	}
 	if s.Options.DashboardsDomain == "" {
 		return nil
 	}
@@ -136,7 +145,61 @@ func (s *UpgradeControlPlaneHost) Run() error {
 		Logf(s.Name(), "This server has no control plane host")
 		return nil
 	}
-	return applyControlPlaneHost(s.Name(), s.Plan.Target)
+	if err := applyControlPlaneHost(s.Name(), s.Plan.Target); err != nil {
+		return err
+	}
+	return applyFleetAlertsReceiver(s.Name(), strings.TrimSpace(os.Getenv(alertsSlackWebhookEnv)))
+}
+
+// applyFleetAlertsReceiver sends the fleet alerts to a Slack webhook, and restarts Alertmanager to read it. Without a
+// file, the receiver that is there is kept.
+func applyFleetAlertsReceiver(step, webhookFile string) error {
+	if webhookFile == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(webhookFile)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", alertsSlackWebhookEnv, err)
+	}
+	webhook := strings.TrimSpace(string(raw))
+	if !strings.HasPrefix(webhook, "https://") && !strings.HasPrefix(webhook, "http://") {
+		return fmt.Errorf("%s does not hold a webhook address", webhookFile)
+	}
+	manifest, err := fleetAlertsSecretManifest(webhook)
+	if err != nil {
+		return err
+	}
+	if _, err := kubectl(step, strings.NewReader(string(manifest)), "apply", "-f", "-"); err != nil {
+		return err
+	}
+	_, err = kubectl(step, nil, "-n", controlPlaneHostNamespace, "rollout", "restart", "deployment", fleetAlertsDeployment)
+	return err
+}
+
+// fleetAlertsSecretManifest is Alertmanager's configuration for a Slack webhook. The webhook is a file of its own, so it
+// is never in the configuration's text.
+func fleetAlertsSecretManifest(webhook string) ([]byte, error) {
+	config := `route:
+  receiver: slack
+  group_by: [alertname, geass_tenant]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+receivers:
+- name: slack
+  slack_configs:
+  - api_url_file: /etc/fleet-alerts/slack-webhook
+    send_resolved: true
+    title: '{{ .Status | toUpper }}: {{ .CommonLabels.alertname }}'
+    text: '{{ range .Alerts }}{{ .Labels.severity }}: {{ .Annotations.summary }}{{ "\n" }}{{ end }}'
+`
+	return yaml.Marshal(map[string]any{
+		"apiVersion": "v1",
+		"kind":       "Secret",
+		"metadata":   map[string]any{"name": fleetAlertsSecret, "namespace": controlPlaneHostNamespace},
+		"type":       "Opaque",
+		"stringData": map[string]string{"alertmanager.yml": config, "slack-webhook": webhook},
+	})
 }
 
 func applyControlPlaneHost(step, releaseName string) error {

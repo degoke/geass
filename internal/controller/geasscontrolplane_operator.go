@@ -93,6 +93,9 @@ func (r *GeassControlPlaneReconciler) bootstrapCustomerCluster(ctx context.Conte
 	if err := r.applyCustomerSignIn(ctx, c, cp); err != nil {
 		return err
 	}
+	if err := encryptExistingSecrets(ctx, c, cp); err != nil {
+		return err
+	}
 	if cp.Status.OperatorImage == r.OperatorImage {
 		return nil
 	}

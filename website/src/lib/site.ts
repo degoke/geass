@@ -21,7 +21,7 @@ export const socialCard = {
 
 /** What Geass is, in one sentence. The landing page, its structured data and llms.txt all use this. */
 export const siteDescription =
-  "A cloud for your own servers, from VPS to bare metal. Deploy apps and databases, scale across machines and connect other clouds, with no lock-in.";
+  "A managed cloud on your own servers, from VPS to bare metal. Deploy apps and databases. Geass runs, watches, repairs, backs up, and upgrades the platform.";
 
 /**
  * The link-preview image and the Twitter fields, as `<meta>` attributes. The landing layout and every docs page

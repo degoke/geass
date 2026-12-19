@@ -33,7 +33,7 @@ export const onRequest = defineRouteMiddleware((context) => {
   // The link preview has to say the same, so the `og:title` Starlight wrote and the Twitter title follow it.
   let socialTitle = title;
   if (isDocsHome) {
-    socialTitle = "Geass docs: run your own cloud on your own servers";
+    socialTitle = "Geass docs: a managed cloud on your own servers";
     const titleTag = head.find((tag) => tag.tag === "title");
     if (titleTag) titleTag.content = socialTitle;
     const ogTitle = head.find((tag) => tag.tag === "meta" && tag.attrs?.property === "og:title");

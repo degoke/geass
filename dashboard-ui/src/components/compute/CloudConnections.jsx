@@ -23,6 +23,19 @@ const EXTRA_PURPOSES = ["Storage", "Database"];
 /** What a connection is for, as people say it. The API's words are Compute, Storage and Database. */
 const PURPOSE_LABEL = { Compute: "Servers", Storage: "Buckets", Database: "Databases" };
 
+/** PlanetScale is not a server cloud, so the providers list does not have it. Its only credential is the token. */
+const PLANETSCALE = {
+  id: "PlanetScale",
+  label: "PlanetScale",
+  noRegion: true,
+  fields: [{ key: "token", label: "Service token", secret: true }],
+};
+
+/** The provider whose form edits a connection. */
+function editableProvider(providers, id) {
+  return providerOf(providers, id) || (id === PLANETSCALE.id ? PLANETSCALE : undefined);
+}
+
 /** The cloud's name. Amazon's machine driver is called Amazon EC2, which a connection for buckets and databases is not. */
 function cloudLabel(providers, connection) {
   if (connection.provider === "AWS" && !(connection.purposes || []).includes("Compute")) return "AWS";
@@ -46,7 +59,7 @@ function ConnectionForm({ providers, connection, existingNames, onDone, onCancel
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const refresh = useRefreshCompute();
-  const provider = providerOf(providers, providerId);
+  const provider = editableProvider(providers, providerId);
   // The form has one place for the connection's default region, whatever the cloud. A cloud that also keeps its region among its
   // credentials (Amazon does) would show a second box for it with the same name; the region the connection names is the one used.
   const credentialFields = (provider?.fields || []).filter((field) => field.key !== "region");
@@ -154,15 +167,17 @@ function ConnectionForm({ providers, connection, existingNames, onDone, onCancel
       ) : null}
       {provider ? (
         <>
-          <Field label={<>Default region<Optional /></>} description={provider.regionHelp || "Used when a pool or server does not name a region."}>
-            <Input
-              value={region}
-              onChange={(event) => setRegion(event.currentTarget.value)}
-              autoComplete="off"
-              spellCheck={false}
-              aria-label="Default region"
-            />
-          </Field>
+          {provider.noRegion ? null : (
+            <Field label={<>Default region<Optional /></>} description={provider.regionHelp || "Used when a pool or server does not name a region."}>
+              <Input
+                value={region}
+                onChange={(event) => setRegion(event.currentTarget.value)}
+                autoComplete="off"
+                spellCheck={false}
+                aria-label="Default region"
+              />
+            </Field>
+          )}
           {credentialFields.map((field) => (
             <Field
               key={field.key}
@@ -320,7 +335,7 @@ export function ConnectionList({ rows, mutable, scopeOf, empty }) {
               providers={providers}
               scope={scopeOf ? scopeOf(row) : undefined}
               mutable={mutable}
-              canEdit={Boolean(providerOf(providers, row.provider))}
+              canEdit={Boolean(editableProvider(providers, row.provider))}
               verifying={verifying === row.name}
               onVerify={() => verify(row)}
               onEdit={() => setEditing(row)}

@@ -1,18 +1,21 @@
 ---
 title: "What is Geass"
-description: "Geass gives your own servers the workflow of a managed cloud: projects, deploys, databases, buckets, backups, and logs. Geass runs the control plane."
+description: "Geass is a managed cloud that runs on your own servers. You bring the servers. Geass runs, watches, repairs, backs up, and upgrades the platform."
 ---
 
-Geass gives a VPS, a bare-metal machine, or a group of servers the workflow of a managed cloud. You sign up for Geass,
-and you connect your servers. Then you work in a web dashboard:
+Geass is a managed cloud that runs on your own servers. It works on a VPS, a bare-metal machine, or a group of
+servers. You sign up for Geass, and you connect your servers. Then you work in a web dashboard:
 
 1. Create a project.
 2. Add services, databases, and buckets to it.
 3. Review what changed, and click **Deploy changes**.
 
 Geass runs what you deployed on your servers. It connects your services to their databases, gives them domains and
-HTTPS, backs up their data, and shows you their logs and metrics. Geass runs the control plane of your cluster on its
-own machines. You keep the servers, the data, and the bill for the servers.
+HTTPS, backs up their data, and shows you their logs and metrics.
+
+Geass also operates the platform for you. The control plane of your cluster runs on Geass machines. From there, Geass
+watches what runs, repairs what fails, takes the backups, and upgrades the platform. You keep the servers, the data,
+and the bill for the servers.
 
 You can do the same work from a terminal with the `geass` command line, or an AI agent can do it through the MCP
 server.
@@ -61,7 +64,11 @@ server.
 
 | You | Geass |
 | --- | --- |
-| Rent or own the servers, and keep their operating system up to date | Runs the control plane of your cluster, and installs on your servers what your services need |
+| Rent or own the servers, and keep their operating system up to date | Runs the control plane, the operator, and the dashboard of your cluster, and keeps them up to date |
+| Say what to run, and click **Deploy changes** | Keeps what you deployed running. Geass compares what runs with what you deployed, all the time, and repairs the difference |
+| Nothing | Watches your services, databases, backups, and servers. It shows each problem in the dashboard, and sends an [alert](/docs/guides/alerts/) when you set one up |
+| Select a bucket for backups | Takes the backups on schedule, and restores a backup to a new database when you ask |
+| Nothing | Installs and upgrades the platform on your servers: K3s and the add-ons that your services need |
 | Open ports 80 and 443, and set up DNS | Gets HTTPS certificates and routes traffic to your services |
 | Decide when to add a server, or set a limit for a [node pool](/docs/guides/node-pools/) | Places your services on the servers that have room, and adds or removes pool servers within your limit |
 | Give Geass access to your accounts at AWS, Cloudflare, GitHub, and other clouds | Uses those accounts only for the features that you set up |
@@ -73,6 +80,9 @@ server.
 - App traffic goes straight to your servers. It does not pass through Geass machines.
 - The control plane of your cluster and your dashboard run on Geass machines. Each customer has a control plane of
   their own.
+- The usage metrics of your cluster are stored on Geass machines, apart from the metrics of other customers. These
+  metrics are the CPU, memory, network, and disk use of your services and servers. They do not include the data of
+  your apps.
 
 ## When Geass fits, and when it does not
 
@@ -81,8 +91,8 @@ and it grows when you add more.
 
 Know these limits before you commit:
 
-- **Geass does not run your servers.** You keep their operating system up to date, and you replace a server that
-  fails.
+- **Geass does not manage the machines.** Geass manages the platform on your servers, not the machines. You keep
+  their operating system up to date, and you replace a server that fails.
 - **One server is one point of failure.** To keep a database running when a server is lost, use three servers. See
   [High availability](/docs/operations/high-availability/).
 - **HTTPS needs an email address.** Let's Encrypt needs a contact address before Geass can get certificates. See
@@ -98,8 +108,8 @@ Know these limits before you commit:
 The workflow is the same. You describe what you want, review it, and deploy it. Then you read its status, metrics, and
 logs in one place. The difference is where it runs:
 
-- A managed cloud runs the machines for you, and it bills you for them.
-- With Geass, your work runs on machines that you pay for directly. You keep the control and the data.
+- Another managed cloud runs the platform on its own machines, and it bills you for them.
+- Geass runs the platform on machines that you pay for directly. You keep the control and the data.
 
 ## Where to start
 

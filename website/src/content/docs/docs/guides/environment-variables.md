@@ -159,9 +159,15 @@ Variables and secrets are environment variables of the container. Geass also wri
 
 If a name is set in more than one place, the container gets the value with the highest priority:
 
-1. A **reference**. This includes a shared variable that you attached.
-2. A service **secret**, then a service **variable**.
-3. A shared variable that you did not attach.
+1. A service **secret**.
+2. A **reference**. This includes a shared variable that you attached.
+3. A service **variable**.
+4. A shared variable that you did not attach.
+
+Your servers decrypt the secrets when the container starts. Geass starts the container through a small program that sets
+the secrets as variables, and then runs the start command of the image. Geass reads that command from the registry of
+the image. If Geass cannot read it, the service says "Could not read the start command of image". To fix this, set
+**Command** in the settings of the service.
 
 Geass sets two variables of its own on [functions](/docs/guides/functions/) only: `PORT`, and `GEASS_TRIGGER_TOKEN`
 for a function in handler mode or with schedules. A variable with one of these names on the **Variables** tab does not

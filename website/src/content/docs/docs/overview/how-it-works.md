@@ -135,7 +135,8 @@ Deletes go the other way. When you delete a resource, the operator removes what 
 | In-cluster bucket contents | The object storage server (SeaweedFS or Garage), on one volume on your servers |
 | AWS S3 buckets | Your AWS account |
 | Database backups | A bucket in your AWS account that you select in **Project settings** |
-| Metrics | Prometheus on your servers, when you turn on the monitoring add-on |
+| Usage metrics: the CPU, memory, network, and disk use of your services and servers | A metrics store on Geass machines, with a label for each customer. Your dashboard reads only your metrics |
+| Other metrics | Prometheus on your servers, when you turn on the monitoring add-on |
 | Log history | VictoriaLogs on your servers: 7 days by default |
 | Container images you build | The registry that you configure |
 

@@ -15,7 +15,7 @@ You do not need a domain or any outside account to connect a server and deploy y
 | --- | --- |
 | CPU architecture | `amd64` (x86_64) or `arm64` (aarch64) |
 | Operating system | Linux. Any common distribution that [K3s](https://k3s.io/) supports works. |
-| Memory | 2 GB. Use 4 GB or more for databases. |
+| Memory | 2 GB. Use 4 GB or more for more than two small databases. |
 | Disk | 10 GiB free on `/` |
 | Access | SSH, as `root` or as a user that can run `sudo` without a password |
 | Network | Outbound HTTPS to the internet, and inbound ports 80 and 443 |
@@ -23,8 +23,11 @@ You do not need a domain or any outside account to connect a server and deploy y
 ## Memory and disk
 
 Geass adds some parts to each server: the agent that connects the server to your cluster, the web entry point, and log
-collection. These parts use memory before you deploy anything. When you turn on metrics, Geass also runs them on your
-servers.
+collection. These parts use about 600 MB of memory before you deploy anything. When you turn on metrics, Geass also
+runs them on your servers.
+
+On a server with 2 GB of memory, these parts and two small Postgres servers use about 800 MB. The server is then full
+for new services, because each database reserves 512 MB. To run more databases, use a server with 4 GB or more.
 
 By default, a new service reserves 0.1 CPU and 128 MB of memory. A new database reserves 0.25 CPU and 512 MB. If a new
 service does not fit on your servers, Geass does not start it. The service shows a message that tells you to add

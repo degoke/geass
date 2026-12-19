@@ -73,6 +73,9 @@ type GeassAppReconciler struct {
 	// Recorder records the events of a service, such as a wait for the sandboxed runtime or one the registry policy holds
 	// back. Nil records none.
 	Recorder events.EventRecorder
+	// ImageStart reads an image's start command, for a service whose sealed secrets are set as variables. Nil reads the
+	// image's registry.
+	ImageStart ImageStartReader
 
 	retries reportRetries
 	reports reportDispatcher
@@ -791,6 +794,11 @@ func (r *GeassAppReconciler) reconcileDeployment(ctx context.Context, app *geass
 		}
 		if pullSecret != nil {
 			deploy.Spec.Template.Spec.ImagePullSecrets = []corev1.LocalObjectReference{*pullSecret}
+		}
+		if hasSealedSecrets(app) {
+			if err := r.loadSealedSecretsIntoEnv(ctx, app, wsNS, &deploy.Spec.Template.Spec); err != nil {
+				return err
+			}
 		}
 		placement.ApplyToPodSpec(&deploy.Spec.Template.Spec)
 		if appRunsManyCopies(app) {
