@@ -16,7 +16,9 @@ new version.
 ### Added
 
 - **Management servers for hosted Geass.** `geass install --management` installs the control plane host. The host runs
-  each customer's K3s server as a pod, and each customer's Geass operator beside it.
+  each customer's K3s server as a pod, and each customer's Geass operator beside it. With `--dashboards-domain` and
+  `GEASS_CLOUDFLARE_TOKEN_FILE`, the host keeps a wildcard certificate for the customers' dashboards. This
+  certificate is not yet tested on a real Cloudflare zone.
 - **One port for all control planes.** A GeassControlPlane with `spec.apiHost` is served on port 443 by name, with TLS
   SNI. Customer servers join with `--disable-apiserver-lb`, and a relay on each server carries pod traffic to the API
   server.
