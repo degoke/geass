@@ -204,7 +204,7 @@ that a write accepts.
 
 | Method and path | Who | Body | Returns |
 | --- | --- | --- | --- |
-| `POST /auth/device` | Public | `clientName` (up to 60 characters) | A device code and a user code. See [Sign in from a program](#sign-in-from-a-program) |
+| `POST /auth/device` | Public | None | Where to sign in with OAuth device authorization. See [Sign in from a program](#sign-in-from-a-program) |
 | `POST /auth/token` | Public | `deviceCode`* | The token after a person approves the code, or a `400`/`429` with a device-flow `code` |
 | `GET /auth/device/{code}` | Admin session | none (`{code}` is the user code, and case and the dash do not matter) | `{"userCode", "clientName", "status", "expiresIn"}`, what the approval page shows |
 | `POST /auth/device/approve` | Admin session | `userCode`* (case and the dash do not matter), `role` (`admin`, `observer`, or `viewer`, default `observer`), `expiresInDays` (0 to 3650, default 30), `deny` (`true` refuses) | `{"ok": true, "item": {...}}` with the new token's record but not the token, or `{"ok": true, "denied": true}` |
@@ -582,73 +582,50 @@ History also has `available` and `retentionDays`. History returns `{"available":
 
 ### Sign in from a program
 
-A program that has no browser, for example the command line, signs in with a device code. The program asks Geass for a
-code and shows the code to a person. Then the program polls until an admin approves the code in the dashboard. The
-program never gets the credentials of the person, and neither endpoint that the program calls needs credentials.
+A program that has no browser, for example the command line, signs in with OAuth device authorization (RFC 8628) at your
+Geass account. The program shows a code, and a person approves the code in their Geass account. The program never gets
+the person's password.
 
-1. Start the sign-in:
+1. Ask the dashboard where to sign in:
 
-   ```bash title="Start a sign-in"
-   login=$(curl -fsS -X POST $GEASS/api/v1/auth/device \
-     -H "Content-Type: application/json" \
-     -d '{"clientName": "deploy script on build-1"}')
-   echo "$login"
-   DEVICE_CODE=$(echo "$login" | jq -r .deviceCode)
+   ```bash title="Find the sign-in"
+   provider=$(curl -fsS -X POST $GEASS/api/v1/auth/device -H "Content-Type: application/json" -d '{}' | jq .provider)
    ```
 
    ```json title="Response"
    {
-     "deviceCode": "0233078f58dc2fb5928b728122131649c44b7c73af43c2e0bd37340458eab8ae",
-     "userCode": "BCDF-GHJK",
-     "verificationUri": "https://geass.example.com/device",
-     "verificationUriComplete": "https://geass.example.com/device?code=BCDF-GHJK",
-     "expiresIn": 600,
-     "interval": 5
+     "provider": {
+       "issuer": "https://console.app.example.com/auth/api",
+       "clientId": "aBcD1234",
+       "resource": "https://c-1a2b3c4d5e6f7a8b9c0d.app.example.com",
+       "deviceAuthorizationEndpoint": "https://console.app.example.com/auth/api/device/code",
+       "tokenEndpoint": "https://console.app.example.com/auth/api/oauth2/token"
+     }
    }
    ```
 
-   `deviceCode` is 64 hexadecimal characters that only your program holds. `userCode` is eight letters from an
-   alphabet with no vowels, shown as two groups of four. The approver sees `clientName`, and it becomes the name of
-   the token (`CLI: deploy script on build-1`). The program can send any `clientName`, so the approver must check the
-   code, not the name.
-
-2. Show the person `verificationUri` and `userCode`. The person does these steps:
-
-   1. Open the page. The page is **Sign in the command line**. See
-      [People and API tokens](/docs/guides/users-and-tokens/#sign-in-the-command-line).
-   2. If not signed in as an admin, sign in as an admin.
-   3. Check that the code on the page is the one that your program shows.
-   4. Select the access and the lifetime.
-   5. Approve the code.
-
-3. Poll for the answer. Wait at least `interval` seconds between polls:
-
-   ```bash title="Poll for the token"
-   curl -sS -X POST $GEASS/api/v1/auth/token \
-     -H "Content-Type: application/json" \
-     -d "{\"deviceCode\": \"$DEVICE_CODE\"}"
-   ```
+2. Start the sign-in. Send `client_id`, `resource`, and the scope `openid email profile offline_access` as a form to
+   `deviceAuthorizationEndpoint`. The answer has `device_code`, `user_code`, `verification_uri`, `expires_in` (1800
+   seconds), and `interval` (5 seconds).
+3. Show the person `verification_uri` and `user_code`. The person signs in to their Geass account, checks that the code
+   is the one that your program shows, and clicks **Approve**.
+4. Poll `tokenEndpoint` with a form: `grant_type` `urn:ietf:params:oauth:grant-type:device_code`, `device_code`, and
+   `client_id`. Wait at least `interval` seconds between polls.
 
    | Answer | Status | Body | Do |
    | --- | --- | --- | --- |
-   | Waiting | `400` | `"code": "authorization_pending"` | Poll again after `interval` seconds |
-   | Too fast | `429` | `"code": "slow_down"`, and the message says how long to wait | Wait longer. Each `slow_down` adds 5 seconds, up to 30 |
-   | Approved | `200` | `{"token": "gsw_...", "tokenType": "Bearer", "role": "observer", "approvedBy": "admin", "expiresAt": "..."}` | Store the token. Geass gives it one time only, with `Cache-Control: no-store` |
-   | Refused | `400` | `"code": "access_denied"` | Stop |
-   | Expired or unknown | `400` | `"code": "expired_token"` | Start again |
+   | Waiting | `400` | `"error": "authorization_pending"` | Poll again after `interval` seconds |
+   | Too fast | `400` | `"error": "slow_down"` | Wait 5 seconds longer between polls |
+   | Approved | `200` | `access_token`, `refresh_token`, and `expires_in` | Keep both tokens |
+   | Refused | `400` | `"error": "access_denied"` | Stop |
+   | Expired | `400` | `"error": "expired_token"` | Start again |
 
-These limits apply:
+5. Call the API with `Authorization: Bearer <access_token>`. The token acts as the person, with their role in the
+   organization. Before it expires, renew it: send `grant_type` `refresh_token`, `refresh_token`, `client_id`, and
+   `resource` to `tokenEndpoint`.
 
-- A request lives 10 minutes, and Geass keeps it in memory. So an operator restart forgets pending sign-ins.
-- At most 100 requests are pending at the same time.
-- One address can start 10 requests a minute.
-
-Above those limits, `POST /auth/device` answers `429` `too many sign-in requests, try again in a minute`. The limit
-counts the remote address of the connection and does not read `X-Forwarded-For`. So behind an ingress, all callers
-share one count.
-
-The approval itself is `POST /api/v1/auth/device/approve`. It needs the cookie of a signed-in admin and an `Origin`
-header. Approve the code on the dashboard page.
+The access token works only for that organization's dashboard. When the person leaves the organization, or someone
+removes them, renewing it fails.
 
 ### Examples
 

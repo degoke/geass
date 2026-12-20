@@ -683,8 +683,75 @@ The second test used the same machines as the first, the installers `v0.94.1` an
 
 The test found one problem: `v0.94.1` selected `geass-auth` by a label its pods do not have, so the console could not reach it. `v0.94.2` selects `geass.dev/kind` and `geass.dev/name`, and `--upgrade` now applies the policy again. A test pins the labels that a service's pods carry.
 
+## API keys and command line sign-in on Better Auth (2026-12-20)
+
+Anything about authentication uses a Better Auth plugin. A customer's dashboard used to make its own credentials: API tokens (`gsw_` for a workspace, `gsp_` for one project environment, and `gsh_` deploy hooks, in `pkg/apitokens`), and the device code that signs in the command line (`internal/dashboard/api_v1_device.go`). On a hosted cluster both are now `geass-auth`'s. The management server's own dashboard, and any cluster without the console's settings, keep Geass's tokens.
+
+Built as planned below, with these differences:
+
+- The dashboard names the person who makes a key by their email, which `geass-auth` keeps unique. The session holds only a hash of the issuer and subject, not the Better Auth user ID.
+- `/internal/api-keys/` has `verify`, `list`, `create`, and `delete`. The credential is an HMAC of the internal token and the organization ID (`KeyCredential` in `internal/console`, `keyCredential` in `auth/src/server.js`), so `geass-auth` keeps no list of credentials.
+- A sign-out does not revoke a hosted cluster's keys. `geass-auth` deletes a person's keys when they leave or are removed, through the plugin's `afterRemoveMember` hook and a hook on the leave route, which the plugin does not count as a removal.
+- The device page is `/auth/device`. The person looks the code up first, which claims it for them, and then approves it. `enforcePerClientResources` ties each organization's command-line client to its own dashboard, so it cannot ask for a token for another cluster.
+- The dashboard's device start (`POST /api/v1/auth/device`) answers with `provider` on a hosted cluster. `geass login` then runs the device flow at `geass-auth`, keeps the refresh token in the login, and renews the access token a minute before it expires.
+
+### What each credential becomes
+
+| Credential today | On Better Auth | Checked by the dashboard |
+|---|---|---|
+| Workspace token `gsw_`, role admin, viewer, or observer | An API key of `@better-auth/api-key`, config `workspace`, prefix `gsw_`. The role is the key's permission | Through `geass-auth` (below) |
+| Project token `gsp_` | Config `project`, prefix `gsp_`. The project and environment are in the key's metadata | Through `geass-auth` |
+| Deploy hook `gsh_` | Config `deploy-hook`, prefix `gsh_`. The service is in the metadata. It works only on the hook URL, as today | Through `geass-auth` |
+| `geass login` and the MCP server | OAuth device authorization of the OAuth provider plugin (`oauthDeviceAuthorization`), with one public client `geass-cli`. The command line keeps an access token and a refresh token | Offline. The dashboard already verifies a provider's signed access token against the JWKS, with an audience (`spec.auth.oidc.accessTokens`) |
+
+### How it works
+
+1. `geass-auth` adds `@better-auth/api-key` 1.7.31 with `references: "organization"`. A key belongs to the organization. The organization plugin's roles decide who makes and deletes keys: owners, and admins with an `apiKey` permission. Keys are stored hashed, with an expiry (most 3650 days) and the plugin's rate limit for each key.
+2. Better Auth verifies a key only on the server (`auth.api.verifyApiKey`). So `geass-auth` adds an internal route, `/internal/api-keys/verify`. It answers with the key's config, permissions, and metadata, and only for a key of the caller's organization.
+3. Each control plane gets its own credential for that route, which the host copies into the customer's operator. `geass-auth` maps the credential to one organization, so one customer's operator cannot check another organization's keys.
+4. The NetworkPolicy `geass-auth-from-console` also lets in the customers' operator pods, selected by their own labels, on port 3000. Customers' K3s server pods stay out.
+5. The dashboard keeps a good answer for 30 seconds, so a revoked key stops working within 30 seconds, and `geass-auth` is not asked on every request.
+6. For the command line, `geass login` runs the device flow against `geass-auth`. The person approves the code on a `geass-auth` page. The control plane's dashboard settings turn on `accessTokens`, with the audience of that control plane. The dashboard reads the role from the token's `org_role`, as it does for a sign-in.
+
+### What changes in Geass
+
+- `geass-auth`: the API key plugin and its configs, the verify route, the device flow, and an **API keys** section on the organization page.
+- `internal/console` and the host: a credential for each control plane, `accessTokens` and its audience in the control plane's settings, and the wider NetworkPolicy.
+- The dashboard: a hosted dashboard checks `gsw_`, `gsp_`, and `gsh_` through `geass-auth` instead of `geass-api-tokens`, and **Settings** > **Tokens** and the deploy hook page call `geass-auth`. The device code routes are not used on a hosted dashboard.
+- The command line: `geass login` uses the device flow, and refreshes its access token.
+- The management server's own dashboard keeps Geass's tokens and password sign-in, so an outage of `geass-auth` does not lock us out.
+
+### Decisions
+
+1. Decided 2026-12-20: when a person leaves the organization or is removed, the keys they made are revoked, as today. `geass-auth` records who made each key in its metadata, and deletes their keys when they leave or are removed.
+2. Decided 2026-12-20: people make and revoke keys in the dashboard, in **Settings** > **Tokens** and on each service's deploy hook, as today. The dashboard calls `geass-auth` with the control plane's credential and the signed-in person, and `geass-auth` checks that person's role before it makes or deletes a key.
+3. Decided 2026-12-20: the management server's own dashboard keeps Geass's tokens and password sign-in, so that an outage of `geass-auth` does not lock the operators out.
+
+### Tests
+
+- `geass-auth`: making, listing, and deleting keys by role. Verify for the right organization, and a refusal for another. Expiry and the rate limit. The device flow to an access token.
+- The dashboard: each kind of key with its permissions. A revoked key refused within 30 seconds. An access token from the device flow.
+- EC2: `geass login`, a CI deploy with a `gsp_` key, a deploy hook, revoking a key, and removing the person who made one.
+
+### EC2 test
+
+The test used one t3.large management server, one t3.small customer server, the installers `v0.96.0` and `v0.96.1`, and a command line built from the same commit. All AWS resources were deleted after the test.
+
+| Check | Result |
+|---|---|
+| Key made in the dashboard | `gsw_`, stored in `geass-auth`. Nothing in the cluster's Secrets |
+| The key calls `/api/v1/me` | 200. A made-up key got 401 |
+| Revoked in the dashboard | 401 at once |
+| Bob, an admin, made a key, then was removed | His key worked, then got 401 within 20 s of the removal |
+| `geass login` | The code was approved on `/auth/device`. Signed in as the owner, `admin` |
+| The access token marked as expired | The next command renewed it and saved the new one |
+
+The test found two problems:
+
+- `v0.96.0`: the dashboard could not reach `geass-auth`. A customer's operator sends the `*.svc` names of Go's default HTTP transport through the customer's API server. `v0.96.1` dials `geass-auth` with its own transport.
+- The first `geass login` failed with a plain HTTP 429 from Better Auth's rate limiter while it polled. The second one passed, and the cause was not found. The command line now takes a 429 as `slow_down`, and polls less often.
+
 ## Next steps
 
-1. Add invitations and role changes to `geass-auth`.
-2. Check sign-up mail through ZeptoMail with a real SMTP token.
-3. Check the wildcard certificate with a Cloudflare token for a real zone. The second test used a certificate for one dashboard host.
+1. Check sign-up mail through ZeptoMail with a real SMTP token.
+2. Check the wildcard certificate with a Cloudflare token for a real zone. The second test used a certificate for one dashboard host.

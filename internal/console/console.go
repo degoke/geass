@@ -5,6 +5,7 @@ package console
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -26,6 +27,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
+	"github.com/degoke/geass/internal/controller"
 	"github.com/degoke/geass/pkg/release"
 )
 
@@ -283,6 +285,8 @@ func (c *Console) ensureControlPlane(ctx context.Context, organizationID string)
 					RequireClaim:  map[string]string{claimOrganization: organizationID},
 					// A role that changed, or a person who left or was removed, ends their sessions within minutes.
 					RefreshMinutes: dashboardRefreshMinutes,
+					// The command line signs in with geass-auth's access tokens for this dashboard.
+					AccessTokens: &geassv1alpha1.GeassPlatformOIDCAccessTokensSpec{Enabled: true, Audience: "https://" + dashboardHost(name, c.Config.Domain)},
 				},
 			},
 		},
@@ -320,7 +324,10 @@ func (c *Console) ensureClient(ctx context.Context, r *http.Request, organizatio
 	secret = &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: credentials, Namespace: c.Config.Namespace}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, c.Client, secret, func() error {
 		secret.Labels = map[string]string{LabelOrganization: organizationID}
-		secret.Data = map[string][]byte{"clientID": []byte(made.ClientID), clientSecretKey: []byte(made.ClientSecret)}
+		secret.Data = map[string][]byte{
+			"clientID": []byte(made.ClientID), clientSecretKey: []byte(made.ClientSecret),
+			keyCLIClientID: []byte(made.CLIClientID), keyResource: []byte(made.Resource),
+		}
 		return nil
 	}); err != nil {
 		return "", err
@@ -329,3 +336,51 @@ func (c *Console) ensureClient(ctx context.Context, r *http.Request, organizatio
 }
 
 var errNoSession = errors.New("not signed in")
+
+// The settings a customer's operator reads from controller.CustomerAuthSecretName, to check and make the organization's
+// API keys in geass-auth.
+const (
+	EnvAuthURL          = "GEASS_AUTH_URL"
+	EnvAuthOrganization = "GEASS_AUTH_ORGANIZATION"
+	EnvAuthCredential   = "GEASS_AUTH_KEY_CREDENTIAL"
+	// EnvAuthIssuer, EnvAuthCLIClientID, and EnvAuthResource are what the command line signs in to the dashboard with.
+	EnvAuthIssuer      = "GEASS_AUTH_ISSUER"
+	EnvAuthCLIClientID = "GEASS_AUTH_CLI_CLIENT_ID"
+	EnvAuthResource    = "GEASS_AUTH_RESOURCE"
+
+	keyCLIClientID = "cliClientID"
+	keyResource    = "resource"
+)
+
+// KeyCredential is what one organization's control plane presents to geass-auth's key routes. geass-auth makes the
+// same from its internal token (keyCredential in auth/src/server.js), so it needs no list of credentials.
+func KeyCredential(internalToken, organizationID string) string {
+	mac := hmac.New(sha256.New, []byte(internalToken))
+	mac.Write([]byte("api-keys:" + organizationID))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// ensureAuthSecret gives the organization's operator its geass-auth settings.
+func (c *Console) ensureAuthSecret(ctx context.Context, organizationID string) error {
+	credentials := &corev1.Secret{}
+	name := ControlPlaneName(organizationID)
+	if err := c.Client.Get(ctx, client.ObjectKey{Namespace: c.Config.Namespace, Name: credentialsName(name)}, credentials); err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name: controller.CustomerAuthSecretName(ControlPlaneName(organizationID)), Namespace: c.Config.Namespace,
+	}}
+	_, err := controllerutil.CreateOrUpdate(ctx, c.Client, secret, func() error {
+		secret.Labels = map[string]string{LabelOrganization: organizationID}
+		secret.Data = map[string][]byte{
+			EnvAuthURL:          []byte(c.Config.AuthURL),
+			EnvAuthOrganization: []byte(organizationID),
+			EnvAuthCredential:   []byte(KeyCredential(c.Config.AuthToken, organizationID)),
+			EnvAuthIssuer:       []byte(c.issuer()),
+			EnvAuthCLIClientID:  credentials.Data[keyCLIClientID],
+			EnvAuthResource:     credentials.Data[keyResource],
+		}
+		return nil
+	})
+	return err
+}

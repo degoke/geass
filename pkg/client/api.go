@@ -575,6 +575,17 @@ type DeviceLogin struct {
 	VerificationURIComplete string `json:"verificationUriComplete"`
 	ExpiresIn               int    `json:"expiresIn"`
 	Interval                int    `json:"interval"`
+	// Provider is set by a hosted cluster, whose command line signs in at geass-auth instead, and there is no code.
+	Provider *DeviceProvider `json:"provider,omitempty"`
+}
+
+// DeviceProvider is the OAuth device authorization (RFC 8628) a hosted cluster's command line signs in with.
+type DeviceProvider struct {
+	Issuer              string `json:"issuer"`
+	ClientID            string `json:"clientId"`
+	Resource            string `json:"resource"`
+	DeviceAuthorization string `json:"deviceAuthorizationEndpoint"`
+	Token               string `json:"tokenEndpoint"`
 }
 
 // StartDeviceLogin asks for a code for a person to approve in the dashboard.

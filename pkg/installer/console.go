@@ -301,8 +301,8 @@ func authManifests(host string, backups *EtcdSnapshotsDestination) (string, erro
 	return secretManifests(objects...)
 }
 
-// consolePolicy lets the control plane host's pods, where the console runs, reach geass-auth, and nothing else. The
-// project's own isolation policy keeps out the rest of the cluster, customers' K3s servers included.
+// consolePolicy lets the control plane host's pods, where the console runs, and customers' operators reach geass-auth.
+// The project's own isolation policy keeps out the rest of the cluster, customers' K3s servers included.
 func consolePolicy() map[string]any {
 	return map[string]any{
 		fieldAPIVersion: "networking.k8s.io/v1", fieldKind: "NetworkPolicy",
@@ -311,10 +311,17 @@ func consolePolicy() map[string]any {
 			"podSelector": map[string]any{"matchLabels": map[string]any{platform.LabelKind: "GeassApp", platform.LabelName: authApp}},
 			"policyTypes": []any{"Ingress"},
 			"ingress": []any{map[string]any{
-				"from": []any{map[string]any{
-					"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": controlPlaneHostNamespace}},
-					"podSelector":       map[string]any{"matchLabels": map[string]any{"app.kubernetes.io/component": "control-plane-host"}},
-				}},
+				"from": []any{
+					map[string]any{
+						"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": controlPlaneHostNamespace}},
+						"podSelector":       map[string]any{"matchLabels": map[string]any{"app.kubernetes.io/component": "control-plane-host"}},
+					},
+					// Customers' operators check and make their organization's API keys. Their K3s servers stay out.
+					map[string]any{
+						"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": "geass-customers"}},
+						"podSelector":       map[string]any{"matchLabels": map[string]any{"app.kubernetes.io/name": "geass-operator"}},
+					},
+				},
 				"ports": []any{map[string]any{"port": authPort, "protocol": "TCP"}},
 			}},
 		},

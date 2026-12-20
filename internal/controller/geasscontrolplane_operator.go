@@ -229,6 +229,10 @@ func customerOperatorPodSpec(cp *geassv1alpha1.GeassControlPlane, image, secrets
 				{Name: "KUBECONFIG", Value: customerOperatorKubeconfigDir + "/kubeconfig"},
 				{Name: "GOMEMLIMIT", Value: "400MiB"},
 			},
+			// Where the dashboard checks and makes the organization's API keys, when the console set it up.
+			EnvFrom: []corev1.EnvFromSource{{SecretRef: &corev1.SecretEnvSource{
+				LocalObjectReference: corev1.LocalObjectReference{Name: CustomerAuthSecretName(cp.Name)}, Optional: &yes,
+			}}},
 			Ports: []corev1.ContainerPort{
 				{Name: "health", ContainerPort: 8086, Protocol: corev1.ProtocolTCP},
 				{Name: "dashboard", ContainerPort: 8085, Protocol: corev1.ProtocolTCP},
@@ -274,3 +278,7 @@ func deploymentAvailable(deploy *appsv1.Deployment) bool {
 func controlPlaneTenant(cp *geassv1alpha1.GeassControlPlane) string {
 	return cp.Namespace + "/" + cp.Name
 }
+
+// CustomerAuthSecretName is the Secret beside a control plane that tells its customer's operator where geass-auth keeps
+// the organization's API keys. The console writes it.
+func CustomerAuthSecretName(controlPlane string) string { return controlPlane + "-geass-auth" }

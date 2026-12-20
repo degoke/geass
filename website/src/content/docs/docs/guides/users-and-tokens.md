@@ -186,25 +186,21 @@ Geass does not rotate a token in place. To rotate a token, do these steps:
 3. Click **Revoke token**. Every client that uses the token stops working immediately. You cannot undo this action.
 
 When you delete a project, Geass revokes its project tokens. When you remove an environment, Geass revokes the tokens
-of that environment.
+of that environment. When a person leaves the organization or someone removes them, Geass revokes the tokens and deploy
+hooks that the person made.
 
 ## Sign in the command line
 
 `geass login` signs in without a password, and you do not paste a token. The command shows a short code, and waits
-while an admin approves the code in the dashboard. Other programs can use the same flow. See
-[Sign in from a program](/docs/reference/rest-api/#sign-in-from-a-program).
+while you approve the code in your Geass account. See [Command line](/docs/guides/command-line/#sign-in).
 
-1. Run `geass login --url https://geass.example.com`. The command prints an address and a code, for example
-   `BCDF-GHJK`. It also opens the page in your browser. It waits up to 10 minutes.
-2. If the dashboard asks, sign in as an admin. The page **Sign in the command line** opens, with the **Code** filled in.
-3. Make sure that the code on the page is the code in your terminal. The page names the program that asks.
-4. Select the **Access**: **Read only, including logs (recommended)**, **Read only, without logs**, or
-   **Full access**.
-5. Select when it **Expires**: **7 days**, **30 days** (the default), or **90 days**.
-6. Click **Approve**. To refuse the request, click **Refuse**.
+1. Run `geass login --url https://geass.example.com`. The command prints an address and a code. It also opens the page
+   in your browser.
+2. Sign in to your Geass account if it asks. The page **Sign in the command line** opens, with the code filled in.
+3. Make sure that the code on the page is the code in your terminal, and click **Approve**.
 
-The token is a usual workspace token. It shows in **Settings** → **Tokens** as `CLI: geass CLI on <host name>`. A
-viewer who opens the page sees "Only an admin can approve this".
+The command line acts as you, with your role in the organization. It is not an API token, and it does not show in
+**Settings** → **Tokens**. It stops working when you leave the organization or someone removes you.
 
 For a machine where nobody can approve a code, create a token under **Settings** → **Tokens**. Give it to
 `geass login --token-stdin`, or set `GEASS_URL` and `GEASS_TOKEN`. See [Command line](/docs/guides/command-line/).

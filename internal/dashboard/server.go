@@ -96,6 +96,9 @@ type Server struct {
 	auth      *dashboardAuth
 	loginMu   sync.Mutex
 	tokenUsed sync.Map // API token id -> time its last use was stored
+	// remoteTokens is geass-auth, where a hosted cluster keeps its API keys. Nil keeps them in the cluster.
+	remoteTokens *remoteTokens
+	remoteOnce   sync.Once
 	// loginFailures is the per-username record and only ever holds configured users; loginSources counts failed
 	// sign-ins per client address and is bounded by loginSourceMaxEntries. Both are guarded by loginMu.
 	loginFailures map[string]loginAttempt

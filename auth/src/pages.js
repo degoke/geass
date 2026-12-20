@@ -61,6 +61,13 @@ ${field("password", "Password", "password", 'autocomplete="new-password" minleng
 <p class="error" role="alert" hidden></p>
 <p class="links"><a href="/">Back to the console</a> · <button type="button" id="leave" class="small quiet">Leave the organization</button></p>`,
   },
+  device: {
+    title: "Sign in the command line",
+    app: `<form id="device"><label for="code">Code shown by the command line</label><input id="code" name="code" required autocomplete="off">
+<button type="submit">Continue</button></form><p id="device-check" hidden></p><div id="device-choices" hidden>
+<button type="button" id="device-approve">Approve</button><button type="button" id="device-deny" class="quiet">Deny</button></div>
+<p class="error" role="alert" hidden></p>`,
+  },
   "accept-invitation": {
     title: "Invitation",
     app: `<p id="invitation">Loading…</p><div id="choices" hidden><button type="button" id="accept">Accept</button>

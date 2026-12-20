@@ -74,7 +74,8 @@ func (f *fakeAuth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.clients++
 		_ = json.NewDecoder(r.Body).Decode(&f.lastBody)
-		_ = json.NewEncoder(w).Encode(map[string]string{"clientId": "client-1", "clientSecret": "s3cret"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"clientId": "client-1", "clientSecret": "s3cret",
+			"cliClientId": "cli-1", "resource": f.lastBody["origin"]})
 	default:
 		f.proxied = r.URL.Path
 		f.proxiedHeaders = r.Header.Clone()
@@ -189,6 +190,8 @@ func TestTheFirstJoinMakesTheControlPlaneAndWaitsForIt(t *testing.T) {
 	require.Equal(t, "client-1", oidc.ClientID)
 	require.Equal(t, map[string]string{"organization_id": testOrg}, oidc.RequireClaim)
 	require.Equal(t, int32(5), oidc.RefreshMinutes, "role changes and removals reach the dashboard within minutes")
+	require.True(t, oidc.AccessTokens.Enabled, "the command line's access tokens")
+	require.Equal(t, "https://"+cp.Name+".app.example.com", oidc.AccessTokens.Audience)
 	require.Equal(t, "https://"+cp.Name+".app.example.com", f.auth.lastBody["origin"])
 	creds := &corev1.Secret{}
 	require.NoError(t, f.console.Client.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: oidc.CredentialRef.Name}, creds))
@@ -340,4 +343,24 @@ func TestAPersonRemovedFromTheirActiveOrganizationIsSentToChooseAnother(t *testi
 	rec := f.do(http.MethodGet, "/", "removed", false)
 	require.Equal(t, http.StatusSeeOther, rec.Code, "not a server error")
 	require.Equal(t, "/auth/organization", rec.Header().Get("Location"))
+}
+
+func TestTheOrganizationsOperatorGetsItsKeyCredential(t *testing.T) {
+	f := newFixture(t)
+	f.do(http.MethodGet, "/join/"+f.joinToken(), "", false)
+	secret := &corev1.Secret{}
+	require.NoError(t, f.console.Client.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: ControlPlaneName(testOrg) + "-geass-auth"}, secret))
+	require.Equal(t, testOrg, string(secret.Data[EnvAuthOrganization]))
+	require.Equal(t, f.console.Config.AuthURL, string(secret.Data[EnvAuthURL]))
+	require.Equal(t, KeyCredential("internal-token", testOrg), string(secret.Data[EnvAuthCredential]))
+	require.Equal(t, "https://"+testHost+"/auth/api", string(secret.Data[EnvAuthIssuer]))
+	require.Equal(t, "cli-1", string(secret.Data[EnvAuthCLIClientID]))
+	require.Equal(t, "https://"+ControlPlaneName(testOrg)+".app.example.com", string(secret.Data[EnvAuthResource]))
+	require.NotEqual(t, KeyCredential("internal-token", testOrg), KeyCredential("internal-token", "OtherOrg"))
+}
+
+// The credential must match auth/src/server.js keyCredential: HMAC-SHA256 of "api-keys:<organization>" with the internal
+// token, in hex.
+func TestTheKeyCredentialMatchesGeassAuth(t *testing.T) {
+	require.Equal(t, "b77e3b464081966b7bfef3ad82b076905d862de00e619941df46531fda441dd5", KeyCredential("internal", "org1"))
 }

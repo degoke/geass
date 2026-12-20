@@ -1,9 +1,10 @@
 import { createServer } from "node:http";
-import { timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import pg from "pg";
 import { toNodeHandler } from "better-auth/node";
 import { getMigrations } from "better-auth/db/migration";
-import { makeAuth, BASE_PATH } from "./auth.js";
+import { DEVICE_CODE_GRANT_TYPE } from "@better-auth/oauth-provider";
+import { makeAuth, BASE_PATH, KEY_CONFIGS } from "./auth.js";
 import { makeMailer } from "./mail.js";
 import { appJS, page, pageCSP, pageNames } from "./pages.js";
 
@@ -34,10 +35,13 @@ export async function makeServer(env = process.env) {
       if (url.pathname.startsWith(BASE_PATH + "/")) return await handleAuth(req, res);
       // A path with encoded dots or backslashes is refused, so that no public path normalizes into the internal API.
       if (/%2e|%5c|\\/i.test(req.url)) return send(res, 400, "text/plain", "Bad request");
-      if (req.url === "/internal/clients" && req.method === "POST") {
+      if (req.url.startsWith("/internal/") && req.method === "POST") {
         // The console's proxy removes this header from every request it forwards from the internet.
         if (req.headers["x-geass-internal"] !== "1") return send(res, 404, "text/plain", "Not found");
-        return await makeClient(req, res, auth, pool, internalToken);
+        if (req.url === "/internal/clients") return await makeClient(req, res, auth, pool, internalToken);
+        const keys = keyRoutes[req.url];
+        if (keys) return await keys(req, res, auth, pool, internalToken);
+        return send(res, 404, "text/plain", "Not found");
       }
       if (url.pathname === "/auth/assets/app.js") return send(res, 200, "text/javascript; charset=utf-8", appJS);
       const name = url.pathname.slice("/auth/".length);
@@ -104,8 +108,123 @@ async function makeClient(req, res, auth, pool, token) {
       metadata: { organizationId },
     },
   });
-  send(res, 200, "application/json", JSON.stringify({ clientId: client.client_id, clientSecret: client.client_secret }));
+  // The command line signs in to this dashboard with its own public client, and gets access tokens for the dashboard as
+  // a resource.
+  await auth.api.adminCreateOAuthResource({ headers, body: { identifier: origin, name: "Geass dashboard", metadata: { organizationId } } });
+  const cli = await auth.api.adminCreateOAuthClient({
+    headers,
+    body: {
+      client_name: "Geass command line",
+      token_endpoint_auth_method: "none",
+      grant_types: [DEVICE_CODE_GRANT_TYPE, "refresh_token"],
+      scope: "openid email profile offline_access",
+      skip_consent: true,
+      resources: [origin],
+      metadata: { organizationId },
+    },
+  });
+  send(res, 200, "application/json", JSON.stringify({
+    clientId: client.client_id, clientSecret: client.client_secret, cliClientId: cli.client_id, resource: origin,
+  }));
 }
+
+// keyCredential is what one control plane presents to the key routes. It is made from the internal token and the
+// organization, so each customer's operator can act only for its own organization.
+export function keyCredential(internalToken, organizationId) {
+  return createHmac("sha256", internalToken).update("api-keys:" + organizationId).digest("hex");
+}
+
+// keyCaller is the organization a key route acts for, or null when the request does not prove it.
+function keyCaller(req, internalToken) {
+  const organizationId = req.headers["x-geass-organization"];
+  if (typeof organizationId !== "string" || !organizationId) return null;
+  return authorized(req, keyCredential(internalToken, organizationId)) ? organizationId : null;
+}
+
+// userIdByEmail is the account with this email, or null. Better Auth keeps emails unique and lower case.
+async function userIdByEmail(pool, email) {
+  if (typeof email !== "string" || !email) return null;
+  const { rows } = await pool.query('select id from "user" where email = $1', [email.trim().toLowerCase()]);
+  return rows[0]?.id ?? null;
+}
+
+// keyView is what the dashboard learns of a key. The key itself is never in it.
+function keyView(row) {
+  let metadata = row.metadata ?? {};
+  if (typeof metadata === "string") {
+    try { metadata = JSON.parse(metadata); } catch { metadata = {}; }
+  }
+  return {
+    id: row.id, name: row.name, configId: row.configId, start: row.start ?? null, metadata,
+    expiresAt: row.expiresAt ?? null, createdAt: row.createdAt ?? null, lastRequest: row.lastRequest ?? null,
+  };
+}
+
+const keyRoutes = {
+  // verify answers whether a key works, and what it is, for a key of the caller's organization only.
+  async "/internal/api-keys/verify"(req, res, auth, pool, token) {
+    const organizationId = keyCaller(req, token);
+    if (!organizationId) return send(res, 401, "text/plain", "Unauthorized");
+    const { key } = await readJSON(req);
+    const configId = typeof key === "string" ? KEY_CONFIGS[key.slice(0, 4)] : undefined;
+    if (!configId) return send(res, 200, "application/json", JSON.stringify({ valid: false }));
+    const result = await auth.api.verifyApiKey({ body: { key, configId } });
+    if (!result.valid || result.key?.referenceId !== organizationId) return send(res, 200, "application/json", JSON.stringify({ valid: false }));
+    send(res, 200, "application/json", JSON.stringify({ valid: true, key: keyView({ ...result.key, configId }) }));
+  },
+  async "/internal/api-keys/list"(req, res, auth, pool, token) {
+    const organizationId = keyCaller(req, token);
+    if (!organizationId) return send(res, 401, "text/plain", "Unauthorized");
+    const { rows } = await pool.query(
+      `select id, name, "configId", start, metadata, "expiresAt", "createdAt", "lastRequest" from "apikey" where "referenceId" = $1 order by "createdAt"`,
+      [organizationId],
+    );
+    send(res, 200, "application/json", JSON.stringify({ keys: rows.map(keyView) }));
+  },
+  // create makes a key as the person in actorUserId, or with the email actorEmail, which is what a dashboard knows of
+  // them. Better Auth checks that they may: an owner or admin of the organization.
+  async "/internal/api-keys/create"(req, res, auth, pool, token) {
+    const organizationId = keyCaller(req, token);
+    if (!organizationId) return send(res, 401, "text/plain", "Unauthorized");
+    const { configId, name, expiresInDays, metadata = {}, actorUserId: givenId, actorEmail } = await readJSON(req);
+    const actorUserId = typeof givenId === "string" && givenId ? givenId : await userIdByEmail(pool, actorEmail);
+    if (!Object.values(KEY_CONFIGS).includes(configId) || !actorUserId) {
+      return send(res, 400, "text/plain", "configId and an actor who has an account are required");
+    }
+    try {
+      const made = await auth.api.createApiKey({
+        body: {
+          configId, name, organizationId, userId: actorUserId,
+          expiresIn: expiresInDays ? Math.round(expiresInDays * 86400) : null,
+          metadata: { ...metadata, createdById: actorUserId },
+        },
+      });
+      send(res, 200, "application/json", JSON.stringify({ key: made.key, record: keyView({ ...made, configId }) }));
+    } catch (error) {
+      send(res, error?.statusCode === 403 ? 403 : 400, "application/json", JSON.stringify({ message: error?.body?.message || error?.message || "Could not make the key" }));
+    }
+  },
+  // delete deletes the caller's organization's keys: by id, by what they belong to, or by the person who made them.
+  async "/internal/api-keys/delete"(req, res, auth, pool, token) {
+    const organizationId = keyCaller(req, token);
+    if (!organizationId) return send(res, 401, "text/plain", "Unauthorized");
+    const { ids, project, environment, createdById } = await readJSON(req);
+    let result;
+    if (Array.isArray(ids) && ids.length) {
+      result = await pool.query(`delete from "apikey" where "referenceId" = $1 and id = any($2::text[])`, [organizationId, ids.map(String)]);
+    } else if (typeof project === "string" && project) {
+      result = await pool.query(
+        `delete from "apikey" where "referenceId" = $1 and metadata::jsonb ->> 'project' = $2 and ($3::text is null or metadata::jsonb ->> 'environment' = $3)`,
+        [organizationId, project, typeof environment === "string" && environment ? environment : null],
+      );
+    } else if (typeof createdById === "string" && createdById) {
+      result = await pool.query(`delete from "apikey" where "referenceId" = $1 and metadata::jsonb ->> 'createdById' = $2`, [organizationId, createdById]);
+    } else {
+      return send(res, 400, "text/plain", "ids, project, or createdById is required");
+    }
+    send(res, 200, "application/json", JSON.stringify({ deleted: result.rowCount }));
+  },
+};
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const { server } = await makeServer();

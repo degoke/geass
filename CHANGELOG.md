@@ -34,6 +34,10 @@ new version.
   datastore. The key is kept apart from the datastore and its backups.
 - **Fleet alerts.** The management server watches every customer's control plane, operator, and datastore backups,
   and alerts the Geass team in Slack. Set the webhook with `GEASS_ALERTS_SLACK_WEBHOOK_FILE`.
+- **API keys and `geass login` on Better Auth.** On Geass, API keys and deploy hooks are Better Auth API keys of the
+  organization, made and revoked in **Settings** → **Tokens** as before. A person's keys are revoked when they leave or
+  are removed. `geass login` signs in with OAuth device authorization at the Geass account, acts with the person's role,
+  and renews itself.
 - **Invitations and roles.** Owners and admins invite people by email, change roles, and remove people on the
   **Organization** page of the Geass account. A customer's dashboard notices a change within about 6 minutes and ends that
   person's sessions.

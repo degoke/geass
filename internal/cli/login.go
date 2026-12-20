@@ -66,8 +66,9 @@ func (a *App) loginCmd() *cobra.Command {
 					return usageError("--token-stdin was given and nothing was on standard input")
 				}
 			}
+			var oauth *oauthLogin
 			if token == "" {
-				token, err = a.deviceLogin(cmd.Context(), resolved.URL, noBrowser)
+				token, oauth, err = a.deviceLogin(cmd.Context(), resolved.URL, noBrowser)
 				if err != nil {
 					return err
 				}
@@ -86,6 +87,11 @@ func (a *App) loginCmd() *cobra.Command {
 			}
 			saved.URL, saved.Token, saved.User, saved.Role = resolved.URL, token, me.Username, me.Role
 			saved.ExpiresAt = me.ExpiresAt
+			saved.RefreshToken, saved.TokenEndpoint, saved.ClientID, saved.Resource, saved.TokenExpiresAt = "", "", "", "", nil
+			if oauth != nil {
+				saved.RefreshToken, saved.TokenEndpoint, saved.ClientID, saved.Resource = oauth.Refresh, oauth.TokenEndpoint, oauth.ClientID, oauth.Resource
+				saved.TokenExpiresAt, saved.ExpiresAt = oauth.Expires, nil
+			}
 			if config.Contexts == nil {
 				config.Contexts = map[string]Context{}
 			}
@@ -111,13 +117,21 @@ func (a *App) loginCmd() *cobra.Command {
 	return cmd
 }
 
-// deviceLogin signs in by having a person approve a code in the dashboard.
-func (a *App) deviceLogin(ctx context.Context, address string, noBrowser bool) (string, error) {
+// deviceLogin signs in by having a person approve a code in the dashboard, or, for a hosted cluster, at geass-auth,
+// which also gives what renews the login.
+func (a *App) deviceLogin(ctx context.Context, address string, noBrowser bool) (string, *oauthLogin, error) {
 	api := a.NewClient(address, "")
 	host, _ := os.Hostname()
 	login, err := api.StartDeviceLogin(ctx, "geass CLI on "+firstSet(host, "this machine"))
 	if err != nil {
-		return "", fmt.Errorf("could not start the sign-in: %w", err)
+		return "", nil, fmt.Errorf("could not start the sign-in: %w", err)
+	}
+	if login.Provider != nil {
+		oauth, err := a.providerDeviceLogin(ctx, *login.Provider, noBrowser)
+		if err != nil {
+			return "", nil, err
+		}
+		return oauth.Access, &oauth, nil
 	}
 	a.note("To sign in, open:\n\n    %s\n\nand check that the code is  %s", login.VerificationURI, login.UserCode)
 	if !noBrowser && a.OpenBrowser != nil && a.Interactive() {
@@ -137,23 +151,23 @@ func (a *App) deviceLogin(ctx context.Context, address string, noBrowser bool) (
 		case "":
 			if err != nil {
 				if errors.Is(err, context.DeadlineExceeded) {
-					return "", &exitError{ExitTimeout, errors.New("the sign-in was not approved in time; run `geass login` again")}
+					return "", nil, &exitError{ExitTimeout, errors.New("the sign-in was not approved in time; run `geass login` again")}
 				}
-				return "", err
+				return "", nil, err
 			}
-			return token.Token, nil
+			return token.Token, nil, nil
 		case "authorization_pending":
 		case "slow_down":
 			interval += 5 * time.Second
 		case "access_denied":
-			return "", &exitError{ExitDenied, errors.New("the sign-in was refused in the dashboard")}
+			return "", nil, &exitError{ExitDenied, errors.New("the sign-in was refused in the dashboard")}
 		case "expired_token":
-			return "", &exitError{ExitTimeout, errors.New("the sign-in expired; run `geass login` again")}
+			return "", nil, &exitError{ExitTimeout, errors.New("the sign-in expired; run `geass login` again")}
 		default:
-			return "", err
+			return "", nil, err
 		}
 		if ctx.Err() != nil {
-			return "", &exitError{ExitTimeout, errors.New("the sign-in was not approved in time; run `geass login` again")}
+			return "", nil, &exitError{ExitTimeout, errors.New("the sign-in was not approved in time; run `geass login` again")}
 		}
 	}
 }
@@ -414,6 +428,9 @@ func redacted(config Config) Config {
 	for name, saved := range config.Contexts {
 		if saved.Token != "" {
 			saved.Token = "(saved)"
+		}
+		if saved.RefreshToken != "" {
+			saved.RefreshToken = "(saved)"
 		}
 		out.Contexts[name] = saved
 	}

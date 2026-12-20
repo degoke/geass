@@ -29,6 +29,13 @@ type Context struct {
 	User        string     `json:"user,omitempty"`
 	Role        string     `json:"role,omitempty"`
 	ExpiresAt   *time.Time `json:"expiresAt,omitempty"`
+	// A login at a hosted cluster's geass-auth keeps its refresh token, and Token is an access token that is renewed
+	// with it shortly before TokenExpiresAt.
+	RefreshToken   string     `json:"refreshToken,omitempty"`
+	TokenEndpoint  string     `json:"tokenEndpoint,omitempty"`
+	ClientID       string     `json:"clientId,omitempty"`
+	Resource       string     `json:"resource,omitempty"`
+	TokenExpiresAt *time.Time `json:"tokenExpiresAt,omitempty"`
 }
 
 // ConfigPath is where the configuration is kept: GEASS_CONFIG, or config.json in the user's config directory.

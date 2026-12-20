@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"net"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -129,6 +130,12 @@ func clientAddress(r *http.Request) string {
 // handleDeviceStart serves POST /api/v1/auth/device. It needs no credentials: it only creates a request that
 // a signed-in admin has to approve.
 func (s *Server) handleDeviceStart(w http.ResponseWriter, r *http.Request) {
+	// A hosted cluster's command line signs in at geass-auth, with Better Auth's device authorization, and calls this
+	// dashboard with the access token it gets there.
+	if provider := hostedDeviceProvider(); provider != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"provider": provider})
+		return
+	}
 	if err := r.ParseForm(); err != nil {
 		writeV1Error(w, http.StatusBadRequest, "could not read the request")
 		return
@@ -293,22 +300,11 @@ func (s *Server) handleDeviceApprove(w http.ResponseWriter, r *http.Request) {
 	clientName := flow.clientName
 	s.devices.mu.Unlock()
 
-	token, record, err := apitokens.New(apitokens.Request{
+	token, record, err := s.createAPIToken(r.Context(), apitokens.Request{
 		Name: "CLI: " + clientName, Scope: apitokens.ScopeWorkspace, Role: role, CreatedBy: session.Username, CreatedByID: session.Identity,
 		// The token acts for the organization and workspace of the person who approves it.
 		Org: session.Org, Workspace: session.Workspace, ExpiresInDays: days,
-	}, time.Now())
-	if err != nil {
-		writeV1Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	err = s.mutateAPITokens(r.Context(), func(records map[string]apitokens.Record) (bool, error) {
-		if tooManyTokens(records, record.Org) {
-			return false, errTooManyTokens
-		}
-		records[record.ID] = record
-		return true, nil
-	})
+	}, session.Username)
 	if err != nil {
 		writeV1Error(w, http.StatusBadRequest, err.Error())
 		return
@@ -322,4 +318,25 @@ func (s *Server) handleDeviceApprove(w http.ResponseWriter, r *http.Request) {
 	s.devices.mu.Unlock()
 	ctrllog.FromContext(r.Context()).Info("Approved a command-line sign-in", "id", record.ID, "role", record.Role, "client", clientName, "approvedBy", session.Username)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "item": viewOfToken(record, time.Now())})
+}
+
+// deviceProvider is where a hosted cluster's command line signs in: OAuth device authorization at geass-auth, for this
+// dashboard as the resource.
+type deviceProvider struct {
+	Issuer              string `json:"issuer"`
+	ClientID            string `json:"clientId"`
+	Resource            string `json:"resource"`
+	DeviceAuthorization string `json:"deviceAuthorizationEndpoint"`
+	Token               string `json:"tokenEndpoint"`
+}
+
+// hostedDeviceProvider is geass-auth's device sign-in, when the console set it up for this cluster, or nil.
+func hostedDeviceProvider() *deviceProvider {
+	issuer, client, resource := os.Getenv(envAuthIssuer), os.Getenv(envAuthCLIClientID), os.Getenv(envAuthResource)
+	if issuer == "" || client == "" || resource == "" {
+		return nil
+	}
+	issuer = strings.TrimSuffix(issuer, "/")
+	return &deviceProvider{Issuer: issuer, ClientID: client, Resource: resource,
+		DeviceAuthorization: issuer + "/device/code", Token: issuer + "/oauth2/token"}
 }

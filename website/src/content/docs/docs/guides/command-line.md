@@ -110,35 +110,24 @@ into the terminal.
    Waiting for approval...
    ```
 
-2. In the browser, if the dashboard asks, sign in with your Geass account. The page **Sign in the command line** opens.
-3. If you opened the address yourself, enter the code in **Code**.
-4. Check the code on the page. The page names the machine that asks, for example `geass CLI on laptop`, and shows the
-   code that it found. Make sure that this code is the code in your terminal. Approve only a code that you started.
-5. Select the **Access** that the command line gets:
-
-   | Choice | Role | What the command line can do |
-   | --- | --- | --- |
-   | **Read only, including logs (recommended)** | `observer` | Read everything, including logs and the names of variables. Change nothing. |
-   | **Read only, without logs** | `viewer` | Read resources. No logs, no variables. Change nothing. |
-   | **Full access** | `admin` | Everything that the dashboard can do. |
-
-6. Select when the access **Expires**: **7 days**, **30 days** (the default), or **90 days**.
-7. Click **Approve**. The page says `Approved. You can close this page: the command line is signed in.` and the
-   terminal finishes:
+2. In the browser, sign in to your Geass account if it asks. The page **Sign in the command line** opens, with the
+   code filled in. If you opened the address yourself, enter the code, and click **Continue**.
+3. Make sure that the code is the code in your terminal. Approve only a code that you started.
+4. Click **Approve**. The page says `Approved. Go back to the command line.` and the terminal finishes:
 
    ```text
-   Signed in to https://geass.example.com as token:CLI: geass CLI on laptop (read-only, with logs)
+   Signed in to https://geass.example.com as ada@example.com (admin)
    ```
 
-To refuse the request, click **Refuse**. The terminal then stops with `the sign-in was refused in the dashboard`.
+To refuse the request, click **Deny**. The terminal then stops with `the sign-in was refused`.
 
-When you approve, Geass creates an API token for the command line. The token shows in **Settings** → **Tokens** as
-`CLI: geass CLI on <your machine's name>`. You can revoke it there. The code is valid for 10 minutes. If nobody
+The command line acts as you, with your role in the organization. It stays signed in: it renews its access by itself.
+It stops working when you leave the organization or someone removes you. The code is valid for 30 minutes. If nobody
 approves it in that time, the command ends with exit code `6`. Run `geass login` again.
 
 :::note
-Only a person signed in to the dashboard can approve a sign-in. A token cannot approve one, not even a
-**Full access** token. So a leaked token cannot make another token that lives longer than it.
+Only a person signed in to their Geass account can approve a sign-in. A token cannot approve one. So a leaked token
+cannot make another token that lives longer than it.
 :::
 
 ### Check who you are

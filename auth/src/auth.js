@@ -1,11 +1,35 @@
 import { betterAuth } from "better-auth";
+import { createAuthMiddleware } from "better-auth/api";
 import { jwt, organization } from "better-auth/plugins";
-import { oauthProvider } from "@better-auth/oauth-provider";
+import { createAccessControl } from "better-auth/plugins/access";
+import { adminAc, defaultStatements, memberAc, ownerAc } from "better-auth/plugins/organization/access";
+import { oauthDeviceAuthorization, oauthProvider } from "@better-auth/oauth-provider";
+import { apiKey } from "@better-auth/api-key";
 
 // The claims a customer's dashboard checks: the organization the dashboard belongs to, and the person's role there.
 export const CLAIM_ORGANIZATION = "organization_id";
 export const CLAIM_ROLE = "org_role";
 export const BASE_PATH = "/auth/api";
+
+// The kinds of API key a customer's dashboard accepts, with Geass's prefixes: a whole workspace with a role, one project
+// environment, and a deploy hook for one service. The dashboard makes and revokes them through server.js.
+export const KEY_CONFIGS = { gsw_: "workspace", gsp_: "project", gsh_: "deploy-hook" };
+
+// Owners and admins make and revoke the organization's API keys. Members do not.
+const ac = createAccessControl({ ...defaultStatements, apiKey: ["create", "read", "update", "delete"] });
+const roles = {
+  owner: ac.newRole({ ...ownerAc.statements, apiKey: ["create", "read", "update", "delete"] }),
+  admin: ac.newRole({ ...adminAc.statements, apiKey: ["create", "read", "update", "delete"] }),
+  member: ac.newRole({ ...memberAc.statements }),
+};
+
+// deleteKeysOf deletes the API keys a person made for an organization: a person who leaves takes their keys with them.
+export async function deleteKeysOf(pool, organizationId, userId) {
+  await pool.query(
+    `delete from "apikey" where "referenceId" = $1 and coalesce(metadata, '{}')::jsonb ->> 'createdById' = $2`,
+    [organizationId, userId],
+  );
+}
 
 /**
  * makeAuth builds Better Auth for hosted Geass.
@@ -61,6 +85,15 @@ export function makeAuth({ baseURL, secret, pool, mailer }) {
           mailer.send(user.email, "Confirm your Geass email", `Confirm your email address:\n\n${url}\n\nIf you did not sign up, ignore this email.`),
       },
     }),
+    hooks: {
+      // Leaving is not a removal to the organization plugin, so its hook does not run.
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/organization/leave") return;
+        // The route answers with the membership it deleted.
+        const left = ctx.context.returned;
+        if (left && typeof left === "object" && left.userId && left.organizationId) await deleteKeysOf(pool, left.organizationId, left.userId);
+      }),
+    },
     databaseHooks: {
       session: {
         create: {
@@ -77,6 +110,11 @@ export function makeAuth({ baseURL, secret, pool, mailer }) {
       // Each person owns at most one organization, and so one cluster. They can be invited to others. With email on,
       // only a confirmed address makes one, and accepting an invitation needs a confirmed address too.
       organization({
+        ac,
+        roles,
+        organizationHooks: {
+          afterRemoveMember: async ({ user, organization: org }) => deleteKeysOf(pool, org.id, user.id),
+        },
         organizationLimit: async (user) => {
           const { rows } = await pool.query('select count(*)::int as n from "member" where "userId" = $1 and role = $2', [user.id, "owner"]);
           return rows[0].n >= 1;
@@ -93,13 +131,31 @@ export function makeAuth({ baseURL, secret, pool, mailer }) {
         }),
       }),
       jwt(),
+      apiKey(
+        Object.entries(KEY_CONFIGS).map(([prefix, configId]) => ({
+          configId,
+          defaultPrefix: prefix,
+          references: "organization",
+          enableMetadata: true,
+          requireName: true,
+          maximumNameLength: 60,
+          keyExpiration: { defaultExpiresIn: null, minExpiresIn: 1, maxExpiresIn: 3650 },
+          rateLimit: { enabled: true, timeWindow: 60_000, maxRequests: 600 },
+        })),
+      ),
       oauthProvider({
         loginPage: "/auth/sign-in",
         consentPage: "/auth/sign-in",
         allowDynamicClientRegistration: false,
+        // A client may ask for a token only for the resources it is tied to: the command line of an organization, for
+        // its own cluster's dashboard.
+        enforcePerClientResources: true,
         customIdTokenClaims: organizationClaims,
         customUserInfoClaims: organizationClaims,
+        customAccessTokenClaims: organizationClaims,
       }),
+      // The command line signs in with a code that the person approves on /auth/device.
+      oauthDeviceAuthorization({ verificationUri: "/auth/device" }),
     ],
   });
 }

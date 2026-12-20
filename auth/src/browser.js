@@ -203,6 +203,32 @@ async function invitation() {
 }
 
 if (page === "accept-invitation") invitation().catch(() => show("Something went wrong. Try again."));
+
+// The device page: the person checks the code the command line shows, and approves or denies it.
+async function device() {
+  const session = await get("/get-session");
+  if (!session) return go("/auth/sign-in?next=" + encodeURIComponent(location.pathname + location.search));
+  const form = document.getElementById("device");
+  const given = new URLSearchParams(location.search).get("user_code");
+  if (given) form.elements.code.value = given;
+  runForm(form, async () => {
+    const code = form.elements.code.value.trim().toUpperCase();
+    const found = await get("/device?user_code=" + encodeURIComponent(code));
+    if (!found) return show("That code is not valid, or has expired. Run geass login again.");
+    form.hidden = true;
+    const check = document.getElementById("device-check");
+    check.textContent = "Sign in the command line on your computer as " + session.user.email + "? Approve only if you ran geass login.";
+    check.hidden = false;
+    document.getElementById("device-choices").hidden = false;
+    const done = (text) => async () => { document.getElementById("device-choices").hidden = true; check.textContent = text; };
+    document.getElementById("device-approve").onclick = () =>
+      act(() => post("/device/approve", { userCode: code }), "Could not approve the code.", done("Approved. Go back to the command line."));
+    document.getElementById("device-deny").onclick = () =>
+      act(() => post("/device/deny", { userCode: code }), "Could not deny the code.", done("Denied."));
+  });
+}
+
+if (page === "device") device().catch(() => show("Something went wrong. Try again."));
 if (page === "sign-out") post("/sign-out", {}).finally(() => go("/auth/sign-in"));
 const form = document.querySelector("body > form");
 if (form && forms[page]) runForm(form, forms[page]);

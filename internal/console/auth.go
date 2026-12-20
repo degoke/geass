@@ -93,6 +93,9 @@ func (c *Console) authGet(ctx context.Context, r *http.Request, path string, out
 type madeClient struct {
 	ClientID     string `json:"clientId"`
 	ClientSecret string `json:"clientSecret"`
+	// CLIClientID is the command line's public client, and Resource the dashboard it gets access tokens for.
+	CLIClientID string `json:"cliClientId"`
+	Resource    string `json:"resource"`
 }
 
 // authClient asks geass-auth for a new sign-in client for a customer's dashboard at origin, as the person whose session

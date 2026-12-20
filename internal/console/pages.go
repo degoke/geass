@@ -175,6 +175,10 @@ func (c *Console) join(w http.ResponseWriter, r *http.Request) {
 		failScript(w, "this join command has expired or was used. Make a new one in the console")
 		return
 	}
+	if err := c.ensureAuthSecret(ctx, string(secret.Data["organization"])); err != nil {
+		c.fail(w, r, err)
+		return
+	}
 	cp, err := c.ensureControlPlane(ctx, string(secret.Data["organization"]))
 	if errors.Is(err, errNoClient) {
 		failScript(w, "this join command is not ready. Make a new one in the console")

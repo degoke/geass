@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"mime"
 	"net/http"
 	"slices"
@@ -125,6 +126,9 @@ func loadAPITokens(secret *corev1.Secret) map[string]apitokens.Record {
 }
 
 func (s *Server) listAPITokens(ctx context.Context) (map[string]apitokens.Record, error) {
+	if remote := s.remote(); remote != nil {
+		return remote.list(ctx)
+	}
 	secret := &corev1.Secret{}
 	err := s.Client.Get(asSystem(ctx), client.ObjectKey{Name: apiTokensSecretName, Namespace: systemNamespace}, secret)
 	if apierrors.IsNotFound(err) {
@@ -139,6 +143,9 @@ func (s *Server) listAPITokens(ctx context.Context) (map[string]apitokens.Record
 // mutateAPITokens applies mutate to the latest records and saves them when it reports a change. It
 // retries when a concurrent request changed the Secret first, so parallel creates keep every token.
 func (s *Server) mutateAPITokens(ctx context.Context, mutate func(records map[string]apitokens.Record) (bool, error)) error {
+	if remote := s.remote(); remote != nil {
+		return s.mutateRemoteTokens(ctx, remote, mutate)
+	}
 	key := client.ObjectKey{Name: apiTokensSecretName, Namespace: systemNamespace}
 	return retry.RetryOnConflict(writeRetry, func() error {
 		secret := &corev1.Secret{}
@@ -175,10 +182,88 @@ func (s *Server) mutateAPITokens(ctx context.Context, mutate func(records map[st
 	})
 }
 
+// mutateRemoteTokens applies mutate to geass-auth's keys. A hosted cluster's keys are only deleted this way: geass-auth
+// makes them (createAPIToken), and keeps when each was last used.
+func (s *Server) mutateRemoteTokens(ctx context.Context, remote *remoteTokens, mutate func(records map[string]apitokens.Record) (bool, error)) error {
+	before, err := remote.list(ctx)
+	if err != nil {
+		return err
+	}
+	after := make(map[string]apitokens.Record, len(before))
+	maps.Copy(after, before)
+	changed, err := mutate(after)
+	if err != nil || !changed {
+		return err
+	}
+	var gone []string
+	for id := range before {
+		if _, kept := after[id]; !kept {
+			gone = append(gone, id)
+		}
+	}
+	for id := range after {
+		if _, had := before[id]; !had {
+			return errRemoteCreate
+		}
+	}
+	return remote.delete(ctx, gone)
+}
+
+// createAPIToken stores a new token and returns it, once. A hosted cluster's keys are made by geass-auth, as the person
+// with actorEmail. Elsewhere the token is made here, and the limits and the one deploy hook for each service checked.
+func (s *Server) createAPIToken(ctx context.Context, request apitokens.Request, actorEmail string) (string, apitokens.Record, error) {
+	if remote := s.remote(); remote != nil {
+		// The same rules as a token made here decide its name, role, and scope.
+		_, normalized, err := apitokens.New(request, time.Now())
+		if err != nil {
+			return "", apitokens.Record{}, err
+		}
+		request.Name, request.Role = normalized.Name, normalized.Role
+		records, err := remote.list(ctx)
+		if err != nil {
+			return "", apitokens.Record{}, err
+		}
+		if err := tokenLimits(records, request.Org, request.Scope, request.App); err != nil {
+			return "", apitokens.Record{}, err
+		}
+		return remote.create(ctx, request, actorEmail)
+	}
+	token, record, err := apitokens.New(request, time.Now())
+	if err != nil {
+		return "", apitokens.Record{}, err
+	}
+	err = s.mutateAPITokens(ctx, func(records map[string]apitokens.Record) (bool, error) {
+		if err := tokenLimits(records, record.Org, record.Scope, record.App); err != nil {
+			return false, err
+		}
+		records[record.ID] = record
+		return true, nil
+	})
+	return token, record, err
+}
+
+// tokenLimits says why one more token cannot be made: too many, or a second deploy hook for one service.
+func tokenLimits(records map[string]apitokens.Record, org, scope, app string) error {
+	if tooManyTokens(records, org) {
+		return errTooManyTokens
+	}
+	if scope == apitokens.ScopeService {
+		for _, existing := range records {
+			if existing.Scope == apitokens.ScopeService && existing.App == app {
+				return errHookExists
+			}
+		}
+	}
+	return nil
+}
+
 // ---- authentication ----
 
 // authenticateAPIToken resolves a presented token to its stored record.
 func (s *Server) authenticateAPIToken(ctx context.Context, presented string) (*apitokens.Record, error) {
+	if remote := s.remote(); remote != nil {
+		return remoteTokenOfScope(ctx, remote, presented, apitokens.ScopeWorkspace, apitokens.ScopeProject)
+	}
 	id, secret, scope, ok := apitokens.Parse(presented)
 	// A deploy hook's secret is in a URL, where logs and proxies see it, so it is good for that URL and nothing
 	// else: it is no credential for the API.
@@ -196,6 +281,22 @@ func (s *Server) authenticateAPIToken(ctx context.Context, presented string) (*a
 	}
 	s.recordTokenUse(ctx, record, now)
 	return &record, nil
+}
+
+// remoteTokenOfScope checks a key with geass-auth, and takes it only for one of scopes, which its prefix must say too.
+func remoteTokenOfScope(ctx context.Context, remote *remoteTokens, presented string, scopes ...string) (*apitokens.Record, error) {
+	scope := scopeOfKey(presented)
+	if !slices.Contains(scopes, scope) {
+		return nil, errInvalidToken
+	}
+	record, err := remote.verify(ctx, presented)
+	if err != nil {
+		return nil, err
+	}
+	if record.Scope != scope {
+		return nil, errInvalidToken
+	}
+	return record, nil
 }
 
 // recordTokenUse stores when a token was last used, at most once per interval. A failure to record
@@ -534,7 +635,8 @@ func (s *Server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{dashboardLiteralError: scopeErr.Error()})
 		return
 	}
-	token, record, err := apitokens.New(request, time.Now())
+	// The request is checked as it would be stored, before anything is made.
+	_, record, err := apitokens.New(request, time.Now())
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{dashboardLiteralError: err.Error()})
 		return
@@ -558,23 +660,13 @@ func (s *Server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	err = s.mutateAPITokens(r.Context(), func(records map[string]apitokens.Record) (bool, error) {
-		if tooManyTokens(records, record.Org) {
-			return false, errTooManyTokens
-		}
-		if record.Scope == apitokens.ScopeService {
-			for _, existing := range records {
-				if existing.Scope == apitokens.ScopeService && existing.App == record.App {
-					return false, errHookExists
-				}
-			}
-		}
-		records[record.ID] = record
-		return true, nil
-	})
+	token, record, err := s.createAPIToken(r.Context(), request, s.currentSession(r).Username)
 	switch {
 	case errors.Is(err, errTooManyTokens), errors.Is(err, errHookExists):
 		writeJSON(w, http.StatusBadRequest, map[string]string{dashboardLiteralError: err.Error()})
+		return
+	case errors.Is(err, errTokensViewOnly):
+		writeJSON(w, http.StatusForbidden, map[string]string{dashboardLiteralError: err.Error()})
 		return
 	case err != nil:
 		redirectFormInternalError(w, r, "/")
