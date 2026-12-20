@@ -38,20 +38,40 @@ Your role in the organization decides your role in the dashboard:
 
 API tokens have one more role, **Read only, with logs**. See [People and API tokens](/docs/guides/users-and-tokens/).
 
-A change of role applies at the next sign-in. A sign-in lasts a limited time. Then the dashboard sends you through your
-Geass account again, and gets your current role.
+A change of role applies within about 6 minutes. The dashboard ends your sessions, and your next sign-in gets your new role.
 
 ## Add and remove people
 
-You manage people in your Geass account, not in the dashboard.
+You manage people in your Geass account, not in the dashboard. Owners and admins can invite people, change roles, and
+remove people. Members can only see who is in the organization.
 
-- To add a person, invite the person to your organization in your Geass account. The person appears in the dashboard
-  after their first sign-in.
-- To change a role, change it in your Geass account.
-- To remove a person, remove the person from the organization in your Geass account. The person cannot sign in again.
+To open the list of people, click **Organization** at the top of your Geass account.
+
+### Invite a person
+
+1. Under **Invite a person**, enter the person's email address.
+2. Select a role.
+3. Click **Send the invitation**.
+
+Geass emails the person a link. The link works for 48 hours. The person signs in, or creates an account with that
+address, and clicks **Accept**. The invitation stays under **Invitations** until then. To withdraw it, click **Cancel**.
+
+### Change a role or remove a person
+
+- To change a role, select the new role next to the person.
+- To remove a person, click **Remove** next to the person.
+
+Only an owner can change an owner's role or make someone an owner. An organization always keeps at least one owner. The
+dashboard notices a change of role or a removal within about 6 minutes, and ends that person's sessions. A removed person
+cannot sign in to the dashboard again.
 
 When a person leaves, revoke the API tokens that the person made. Open **Settings** → **Tokens** in the dashboard. The
 list shows who made each token.
+
+### More than one organization
+
+You own at most one organization, and you can be a member of others. To work in another organization, open
+**Organization**, select it, and click **Switch**. To leave an organization, click **Leave the organization**.
 
 ## Sign out
 

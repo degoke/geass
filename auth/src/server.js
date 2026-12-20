@@ -44,7 +44,7 @@ export async function makeServer(env = process.env) {
       if (url.pathname.startsWith("/auth/") && pageNames.includes(name)) {
         res.setHeader("Content-Security-Policy", pageCSP);
         res.setHeader("Cache-Control", "no-store");
-        return send(res, 200, "text/html; charset=utf-8", page(name));
+        return send(res, 200, "text/html; charset=utf-8", page(name, { mail: Boolean(mailer) }));
       }
       send(res, 404, "text/plain", "Not found");
     } catch (error) {

@@ -101,6 +101,11 @@ test("the pages are served with a strict policy and the internal API is not unde
   assert.match(res.headers.get("content-security-policy"), /script-src 'self'/);
   assert.match(await res.text(), /Create your account/);
   assert.equal((await fetch(U + "/auth/assets/app.js")).status, 200);
+  for (const name of ["organization", "accept-invitation"]) {
+    const res = await fetch(`${U}/auth/${name}`);
+    assert.equal(res.status, 200, name);
+    assert.match(res.headers.get("content-security-policy"), /script-src 'self'/);
+  }
   assert.equal((await fetch(U + "/auth/internal/clients", { method: "POST" })).status, 404);
   for (const path of ["/auth/%2e%2e/internal/clients", "/auth/.%2E/internal/clients", "/auth/..%5cinternal/clients"]) {
     const res = await fetch(U + path, { method: "POST", headers: { "x-geass-internal": "1", authorization: "Bearer internal" } });

@@ -17,7 +17,7 @@ This document records the decisions for hosted Geass, made on 2026-12-16 and 202
 | Distribution | No self-hosted Geass, and the code is not open source. Users sign up and use Geass from the cloud. |
 | Management server | A VPS that Geass installs with its own installer. It runs K3s, the control plane host, Traefik, cert-manager, and a Geass operator for its own cluster. |
 | Sign-in to the management dashboard | Password admins only, so that an outage of Better Auth does not lock Geass out. |
-| Sign-up and sign-in | A small Better Auth service that runs beside Geass and connects to it. It is not built yet. rungeass is not used. |
+| Sign-up and sign-in | `geass-auth`: Better Auth with its organization, OAuth provider, and JWT plugins, on the management server. Anything about authentication uses a Better Auth plugin. rungeass is not used. |
 | Server connections | SSH first, then AWS accounts. |
 | Kubernetes control plane | One K3s server for each customer, run as a pod on Geass machines with `--disable-agent`. The GeassControlPlane operator creates and upgrades these pods. k0smotron was tested and not chosen. |
 | Free tier | No shared cluster. Every customer gets a dedicated control plane. The free tier limits the number of servers. |
@@ -524,7 +524,7 @@ The rehearsal made our own cloud from empty machines, as production does. It use
      geass install --management --etcd-snapshots
    ```
 
-4. Set up sign-up and sign-in with the Better Auth service. This step is not written yet, because the service is not built.
+4. For sign-up email, add `GEASS_SMTP_PASSWORD_FILE` and `GEASS_MAIL_FROM` to the install in step 3. See "Sign-up and the console" below.
 5. Point the customers' host names at the server.
 6. To update Geass, copy the new installer to the server and run `geass --upgrade`.
 
@@ -581,6 +581,33 @@ The flow:
 6. The console then shows **Open dashboard**. The dashboard signs in through `geass-auth`. Its ID token has `email`, `organization_id`, and `org_role`, from the client's organization. A person outside that organization gets no organization claim, and the dashboard refuses them.
 
 One cluster belongs to one organization.
+
+### People and roles
+
+People are managed with Better Auth's organization plugin, on the page `/auth/organization`. Geass adds only the pages and the settings below. The plugin does the rest, and checks who may do what.
+
+- Owners and admins invite people, change roles, and remove people. Only an owner changes an owner's role or makes someone an owner, and an organization always keeps one owner.
+- An invitation is emailed with a link to `/auth/accept-invitation`, and expires after 48 hours. With email on, accepting it needs a confirmed address. Without email, owners and admins copy the link from the page.
+- A person owns at most one organization, and can be a member of others. The page switches between them.
+- Each customer's dashboard has `refreshMinutes: 5`. It asks `geass-auth` again with the person's refresh token, so a changed role or a removal ends that person's sessions within about 6 minutes.
+
+Do not change `BETTER_AUTH_SECRET` after the install. It encrypts the key that signs ID tokens, and a new secret cannot read that key, so every sign-in fails.
+
+Not built yet: deleting an organization and its cluster, and more than one cluster for each organization.
+
+#### EC2 test
+
+The test used one t3.large management server, one t3.small customer server, the installers `v0.95.0` and `v0.95.1`, and Mailpit as the SMTP server. All AWS resources were deleted after the test.
+
+| Check | Result |
+|---|---|
+| Invitation | Emailed with a link to `/auth/accept-invitation`. Bob signed up, confirmed his address, and accepted |
+| Bob in the dashboard as a member | `viewer` |
+| Bob made an admin | His dashboard session ended after 328 to 361 s. His next sign-in was `admin` |
+| Bob removed | His session ended after 295 to 328 s. A new sign-in was refused with `required_claim` |
+| The owner after both changes | Still `admin` |
+
+The test found one problem: after the removal, Bob's console answered 500, because his session still named the organization he had left. `v0.95.1` sends a person with no organization they belong to to `/auth/organization`, which opens another of their organizations, or asks them to make one.
 
 ### Email
 

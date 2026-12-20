@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -43,7 +44,14 @@ func (c *Console) signedIn(ctx context.Context, r *http.Request) (person, error)
 	var member struct {
 		Role string `json:"role"`
 	}
-	if err := c.authGet(ctx, r, "/auth/api/organization/get-active-member", &member); err != nil {
+	err := c.authGet(ctx, r, "/auth/api/organization/get-active-member", &member)
+	var refused *refusedError
+	if errors.As(err, &refused) {
+		// The session still names an organization the person was removed from or left.
+		p.OrganizationID = ""
+		return p, nil
+	}
+	if err != nil {
 		return person{}, err
 	}
 	p.Role = member.Role
@@ -68,6 +76,9 @@ func (c *Console) authGet(ctx context.Context, r *http.Request, path string, out
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
 		return errNoSession
+	}
+	if resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests {
+		return &refusedError{status: resp.Status, path: path}
 	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("geass-auth answered %s for %s", resp.Status, path)
@@ -117,3 +128,8 @@ func (c *Console) authClient(ctx context.Context, r *http.Request, organizationI
 	}
 	return made, nil
 }
+
+// refusedError is geass-auth refusing a request, as opposed to failing.
+type refusedError struct{ status, path string }
+
+func (e *refusedError) Error() string { return "geass-auth refused " + e.path + ": " + e.status }

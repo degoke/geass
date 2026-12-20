@@ -34,6 +34,9 @@ new version.
   datastore. The key is kept apart from the datastore and its backups.
 - **Fleet alerts.** The management server watches every customer's control plane, operator, and datastore backups,
   and alerts the Geass team in Slack. Set the webhook with `GEASS_ALERTS_SLACK_WEBHOOK_FILE`.
+- **Invitations and roles.** Owners and admins invite people by email, change roles, and remove people on the
+  **Organization** page of the Geass account. A customer's dashboard notices a change within about 6 minutes and ends that
+  person's sessions.
 - **Sign-up and the console.** `geass install --management` sets up `geass-auth`, a Better Auth service with its own
   PostgreSQL, and a console at `console.<domain>`. Customers sign up, name an organization, and get the command that
   connects their first server. That server's first join makes the organization's control plane. Its dashboard signs in

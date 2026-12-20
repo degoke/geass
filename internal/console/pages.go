@@ -29,7 +29,7 @@ h1{font-size:1.4rem}pre{padding:1rem;overflow-x:auto;background:#f1f4f2;border-r
 a.button,button{display:inline-block;padding:.6rem 1rem;border:0;border-radius:6px;background:#2f9e63;color:#fff;font-size:1rem;text-decoration:none;cursor:pointer}
 .muted{opacity:.7}
 </style></head><body>
-<p class="muted">{{.Email}} · <a href="/auth/sign-out">Sign out</a></p>
+<p class="muted">{{.Email}} · <a href="/auth/organization">Organization</a> · <a href="/auth/sign-out">Sign out</a></p>
 {{if .Ready}}<h1>Your cluster</h1>
 <p><a class="button" href="{{.DashboardURL}}">Open dashboard</a></p>
 <h2>Connect another server</h2>{{else}}<h1>Connect your first server</h1>{{end}}
@@ -65,7 +65,8 @@ func (c *Console) render(w http.ResponseWriter, r *http.Request, command string)
 		return
 	}
 	if p.OrganizationID == "" {
-		http.Redirect(w, r, "/auth/new-organization", http.StatusSeeOther)
+		// The organization page picks one the person belongs to, or sends them to make one.
+		http.Redirect(w, r, "/auth/organization", http.StatusSeeOther)
 		return
 	}
 	cp, err := c.controlPlane(ctx, p.OrganizationID)

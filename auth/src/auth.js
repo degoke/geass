@@ -74,10 +74,23 @@ export function makeAuth({ baseURL, secret, pool, mailer }) {
       },
     },
     plugins: [
-      // Each person makes one organization, and so one cluster. With email on, only a confirmed address makes one.
+      // Each person owns at most one organization, and so one cluster. They can be invited to others. With email on,
+      // only a confirmed address makes one, and accepting an invitation needs a confirmed address too.
       organization({
-        organizationLimit: 1,
+        organizationLimit: async (user) => {
+          const { rows } = await pool.query('select count(*)::int as n from "member" where "userId" = $1 and role = $2', [user.id, "owner"]);
+          return rows[0].n >= 1;
+        },
         allowUserToCreateOrganization: async (user) => !mailer || user.emailVerified === true,
+        requireEmailVerificationOnInvitation: Boolean(mailer),
+        cancelPendingInvitationsOnReInvite: true,
+        invitationLimit: 50,
+        ...(mailer && {
+          sendInvitationEmail: async ({ id, email, inviter, organization: org }) =>
+            mailer.send(email, `Join ${org.name} on Geass`,
+              `${inviter.user.name || inviter.user.email} invited you to the organization ${org.name} on Geass.\n\n` +
+              `Accept the invitation:\n\n${baseURL}/auth/accept-invitation?id=${encodeURIComponent(id)}\n\nIf you do not know them, ignore this email.`),
+        }),
       }),
       jwt(),
       oauthProvider({

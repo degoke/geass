@@ -61,6 +61,10 @@ func (f *fakeAuth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"user": map[string]string{"email": "ada@acme.dev"},
 			"session": map[string]any{"activeOrganizationId": org}})
 	case "/auth/api/organization/get-active-member":
+		if role == "removed" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"role": role})
 	case "/internal/clients":
 		if r.Header.Get("Authorization") != "Bearer internal-token" || r.Header.Get("X-Session-Cookie") != "session=owner" ||
@@ -154,7 +158,7 @@ func TestAPersonWithNoOrganizationIsSentToMakeOne(t *testing.T) {
 	f := newFixture(t)
 	rec := f.do(http.MethodGet, "/", "none", false)
 	require.Equal(t, http.StatusSeeOther, rec.Code)
-	require.Equal(t, "/auth/new-organization", rec.Header().Get("Location"))
+	require.Equal(t, "/auth/organization", rec.Header().Get("Location"))
 }
 
 func TestOnlyOwnersAndAdminsGetAJoinCommand(t *testing.T) {
@@ -184,6 +188,7 @@ func TestTheFirstJoinMakesTheControlPlaneAndWaitsForIt(t *testing.T) {
 	require.Equal(t, "https://"+testHost+"/auth/api", oidc.Issuer)
 	require.Equal(t, "client-1", oidc.ClientID)
 	require.Equal(t, map[string]string{"organization_id": testOrg}, oidc.RequireClaim)
+	require.Equal(t, int32(5), oidc.RefreshMinutes, "role changes and removals reach the dashboard within minutes")
 	require.Equal(t, "https://"+cp.Name+".app.example.com", f.auth.lastBody["origin"])
 	creds := &corev1.Secret{}
 	require.NoError(t, f.console.Client.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: oidc.CredentialRef.Name}, creds))
@@ -328,4 +333,11 @@ func TestAnOrganizationHasAtMostTenUnusedJoinCommands(t *testing.T) {
 		f.joinToken()
 	}
 	require.Equal(t, http.StatusTooManyRequests, f.do(http.MethodPost, "/join-tokens", "owner", true).Code)
+}
+
+func TestAPersonRemovedFromTheirActiveOrganizationIsSentToChooseAnother(t *testing.T) {
+	f := newFixture(t)
+	rec := f.do(http.MethodGet, "/", "removed", false)
+	require.Equal(t, http.StatusSeeOther, rec.Code, "not a server error")
+	require.Equal(t, "/auth/organization", rec.Header().Get("Location"))
 }

@@ -50,6 +50,8 @@ const (
 	// session cookie header, from every request it forwards.
 	internalHeader      = "X-Geass-Internal"
 	sessionCookieHeader = "X-Session-Cookie"
+	// dashboardRefreshMinutes is how often a customer's dashboard asks geass-auth again about each person signed in.
+	dashboardRefreshMinutes = 5
 	// maxOpenTokens is how many unused join tokens one organization may have.
 	maxOpenTokens = 10
 )
@@ -279,6 +281,8 @@ func (c *Console) ensureControlPlane(ctx context.Context, organizationID string)
 					RoleClaim:     claimRole,
 					RoleMap:       map[string]string{"owner": "admin", "admin": "admin", "member": "viewer"},
 					RequireClaim:  map[string]string{claimOrganization: organizationID},
+					// A role that changed, or a person who left or was removed, ends their sessions within minutes.
+					RefreshMinutes: dashboardRefreshMinutes,
 				},
 			},
 		},
