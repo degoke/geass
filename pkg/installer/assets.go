@@ -10,3 +10,6 @@ var embeddedOperatorManifests []byte
 
 //go:embed assets/control-plane-host.yaml
 var embeddedControlPlaneHostManifests []byte
+
+//go:embed assets/geass-auth.tar
+var embeddedAuthImageTar []byte

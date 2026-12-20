@@ -190,7 +190,7 @@ func (r *GeassControlPlaneReconciler) ensureCustomerOperator(ctx context.Context
 		// One operator at a time: two would both migrate data when the release changes.
 		deploy.Spec.Strategy = appsv1.DeploymentStrategy{Type: appsv1.RecreateDeploymentStrategyType}
 		deploy.Spec.Template.Labels = labels
-		deploy.Spec.Template.Spec = customerOperatorPodSpec(cp, r.OperatorImage)
+		deploy.Spec.Template.Spec = customerOperatorPodSpec(cp, r.OperatorImage, r.secretsAgentImage())
 		if r.MetricsStore != "" {
 			manager := &deploy.Spec.Template.Spec.Containers[0]
 			manager.Args = append(manager.Args, "--metrics-store="+r.MetricsStore, "--metrics-tenant="+controlPlaneTenant(cp))
@@ -200,7 +200,7 @@ func (r *GeassControlPlaneReconciler) ensureCustomerOperator(ctx context.Context
 	return deploy, err
 }
 
-func customerOperatorPodSpec(cp *geassv1alpha1.GeassControlPlane, image string) corev1.PodSpec {
+func customerOperatorPodSpec(cp *geassv1alpha1.GeassControlPlane, image, secretsAgentImage string) corev1.PodSpec {
 	no, yes := false, true
 	health := func(endpoint string) corev1.ProbeHandler {
 		return corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: endpoint, Port: intstr.FromString("health")}}
@@ -220,6 +220,7 @@ func customerOperatorPodSpec(cp *geassv1alpha1.GeassControlPlane, image string) 
 			Args: []string{
 				"--outside-cluster",
 				"--operator-image=" + image,
+				"--secrets-agent-image=" + secretsAgentImage,
 				"--leader-elect",
 				"--health-probe-bind-address=:8086",
 				"--dashboard-bind-address=:8085",

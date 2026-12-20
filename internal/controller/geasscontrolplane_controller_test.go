@@ -145,6 +145,7 @@ func TestAControlPlaneGetsItsCAsTokenServiceKubeconfigAndServer(t *testing.T) {
 	require.Equal(t, "server-password", envVar(t, k3s, "K3S_TOKEN").ValueFrom.SecretKeyRef.Key)
 	initScript := sts.Spec.Template.Spec.InitContainers[0].Command[2]
 	require.Contains(t, initScript, "[ -s /var/lib/rancher/k3s/server/tls/server-ca.crt ] || cp /pki/server-ca.crt")
+	require.Contains(t, initScript, "mkdir -p /var/lib/rancher/k3s/server/tls /var/lib/rancher/k3s/server/db;")
 	require.Equal(t, appsv1.DeletePersistentVolumeClaimRetentionPolicyType, sts.Spec.PersistentVolumeClaimRetentionPolicy.WhenDeleted)
 	require.Equal(t, "2Gi", sts.Spec.VolumeClaimTemplates[0].Spec.Resources.Requests.Storage().String())
 	require.False(t, *sts.Spec.Template.Spec.AutomountServiceAccountToken)
@@ -416,6 +417,7 @@ func TestAReadyControlPlaneGetsGeassInstalledAndItsOwnOperator(t *testing.T) {
 	require.Equal(t, testOperatorImage, manager.Image)
 	require.Contains(t, manager.Args, "--outside-cluster")
 	require.Contains(t, manager.Args, "--operator-image="+testOperatorImage)
+	require.Contains(t, manager.Args, "--secrets-agent-image="+SecretsAgentImageFor(testOperatorImage), "its nodes have this image for the network policy check")
 	require.Equal(t, "cp-kubeconfig", pod.Volumes[0].Secret.SecretName)
 	require.Equal(t, "value", pod.Volumes[0].Secret.Items[0].Key)
 	require.Equal(t, appsv1.RecreateDeploymentStrategyType, deploy.Spec.Strategy.Type)
@@ -555,6 +557,8 @@ func TestACustomersDashboardIsPublishedWithSignInThroughTheProvider(t *testing.T
 	require.Equal(t, "acme.app.example.com", ing.Spec.Rules[0].Host)
 	require.Equal(t, "cp-dashboard", ing.Spec.Rules[0].HTTP.Paths[0].Backend.Service.Name)
 	require.Equal(t, []string{"acme.app.example.com"}, ing.Spec.TLS[0].Hosts)
+	require.Equal(t, "cp-dashboard-tls", ing.Spec.TLS[0].SecretName, "no wildcard certificate, so one for this host")
+	require.Equal(t, platform.ClusterIssuerName, ing.Annotations[certManagerIssuerAnnotation])
 	require.Equal(t, "https://acme.app.example.com", out.Status.DashboardURL)
 
 	out.Spec.Dashboard = nil
@@ -742,4 +746,56 @@ func TestTheSecretsAgentImageIsTheOperatorsReleaseUnderItsOwnName(t *testing.T) 
 	}
 	r := &GeassControlPlaneReconciler{OperatorImage: "geass-operator:v1", SecretsAgentImage: "mirror.example/agent:v1"}
 	require.Equal(t, "mirror.example/agent:v1", r.secretsAgentImage(), "a set image wins")
+}
+
+func TestAServerPodStuckOnAnOldTemplateIsReplaced(t *testing.T) {
+	for _, tc := range []struct {
+		name                     string
+		ready, onCurrent, onNext int32
+		current, updated         string
+		deleted                  bool
+	}{
+		{name: "not ready on an old template", onCurrent: 1, current: "old", updated: "new", deleted: true},
+		{name: "ready on an old template", ready: 1, onCurrent: 1, current: "old", updated: "new"},
+		{name: "the replacement is starting", onNext: 1, current: "old", updated: "new"},
+		{name: "the old pod is gone", current: "old", updated: "new"},
+		{name: "not ready on the current template", onCurrent: 1, current: "new", updated: "new"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cp := testControlPlane()
+			r := controlPlaneReconciler(t, cp)
+			cp = reconcileControlPlane(t, r, cp)
+			sts := controlPlaneStatefulSet(t, r)
+			sts.Status = appsv1.StatefulSetStatus{ObservedGeneration: sts.Generation, Replicas: 1, ReadyReplicas: tc.ready,
+				CurrentReplicas: tc.onCurrent, UpdatedReplicas: tc.onNext, CurrentRevision: tc.current, UpdateRevision: tc.updated}
+			require.NoError(t, r.Status().Update(context.Background(), sts))
+			pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "cp-0", Namespace: "customer-1"}}
+			require.NoError(t, r.Create(context.Background(), pod))
+
+			reconcileControlPlane(t, r, cp)
+
+			err := r.Get(context.Background(), client.ObjectKeyFromObject(pod), &corev1.Pod{})
+			require.Equal(t, tc.deleted, apierrors.IsNotFound(err), "pod get: %v", err)
+		})
+	}
+}
+
+func TestADashboardUnderTheWildcardDomainUsesTheWildcardCertificate(t *testing.T) {
+	for host, wildcard := range map[string]bool{"acme.app.example.com": true, "acme.eu.app.example.com": false, "acme.example.org": false} {
+		t.Run(host, func(t *testing.T) {
+			cp := testControlPlane()
+			cp.Spec.Dashboard = &geassv1alpha1.GeassControlPlaneDashboard{Host: host}
+			dashboards := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: DashboardsSecretName, Namespace: "geass-control-planes"},
+				Data: map[string][]byte{DashboardsDomainKey: []byte("app.example.com")}}
+			r := controlPlaneReconciler(t, cp, dashboards)
+			r.HostNamespace = "geass-control-planes"
+			require.NoError(t, r.ensureDashboardRoute(context.Background(), cp))
+
+			ing := &networkingv1.Ingress{}
+			require.NoError(t, r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp-dashboard"}, ing))
+			require.Equal(t, wildcard, ing.Spec.TLS[0].SecretName == "")
+			_, annotated := ing.Annotations[certManagerIssuerAnnotation]
+			require.Equal(t, !wildcard, annotated)
+		})
+	}
 }

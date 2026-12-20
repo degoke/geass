@@ -34,6 +34,11 @@ new version.
   datastore. The key is kept apart from the datastore and its backups.
 - **Fleet alerts.** The management server watches every customer's control plane, operator, and datastore backups,
   and alerts the Geass team in Slack. Set the webhook with `GEASS_ALERTS_SLACK_WEBHOOK_FILE`.
+- **Sign-up and the console.** `geass install --management` sets up `geass-auth`, a Better Auth service with its own
+  PostgreSQL, and a console at `console.<domain>`. Customers sign up, name an organization, and get the command that
+  connects their first server. That server's first join makes the organization's control plane. Its dashboard signs in
+  through `geass-auth`. For email checks and password resets, give a ZeptoMail SMTP token in `GEASS_SMTP_PASSWORD_FILE`
+  and the sender in `GEASS_MAIL_FROM`.
 - **A small image for the secrets agent.** Customer servers pull `ghcr.io/degoke/geass-secrets`, a public image of the
   agent alone, and not the operator image. `--secrets-agent-image` sets another image on the management server.
 - **Events and runs.** The **Events** tab of a service, a database, or a bucket shows what the cluster reported about
@@ -52,6 +57,8 @@ new version.
 
 ### Changed
 
+- **HTTPS needs no certificate email.** Geass creates its Let's Encrypt issuer without a contact email when none is set.
+  **Certificate email** under **Settings** → **Domain** is now optional.
 - **Start arguments with spaces.** **Command** and **Arguments** are split as a shell splits words. To keep a space
   in one argument, put the argument in quotes.
 - **Proprietary license.** Geass is no longer open source. Versions published earlier under the Apache License 2.0 stay
@@ -76,6 +83,12 @@ new version.
 
 ### Fixed
 
+- **New hosted control planes with backups start.** K3s did not find the folder of its database on a new volume.
+- **A hosted control plane that does not start gets the next update.** Before, its pod kept the old template until
+  someone deleted it.
+- **The network policy check works on hosted clusters.** It runs the secrets agent image, which customer servers have.
+- **Customer dashboards get a certificate without a dashboards domain.** The host asks Let's Encrypt for a certificate
+  for the dashboard's host name.
 - **A failed service starts again after you change it.** Before, a service with **Failed** stayed failed after a
   change to its settings. This also applied to databases, buckets, and projects.
 - **Hosted control planes with backups do not stop writes.** After each compaction, the datastore waited 30 seconds

@@ -255,10 +255,8 @@ These paths work without a sign-in:
 
 All other paths under `/api/` need a session or a token.
 
-HTTPS for your services needs a Let's Encrypt contact email. For every service with **HTTPS** on, cert-manager asks
-Let's Encrypt for a certificate. Geass gets certificates only when the cluster has a contact email. See
-[Set the certificate email](/docs/getting-started/connect-domain/#1-set-the-certificate-email). Let's Encrypt must reach
-your server on 80/tcp to validate a hostname.
+For every service with **HTTPS** on, cert-manager asks Let's Encrypt for a certificate. A contact email is optional.
+See [Check the certificate issuer](/docs/getting-started/connect-domain/#1-check-the-certificate-issuer). Let's Encrypt must reach your server on 80/tcp to validate a hostname.
 
 ### Ports on your servers
 

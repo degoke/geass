@@ -62,6 +62,8 @@ type NetworkPolicyChecker struct {
 	Reader client.Reader
 	// Image is the image the check's pods run. Empty means the operator Deployment's.
 	Image string
+	// Binary is the program in Image that runs the check. Empty means the operator's, /manager.
+	Binary string
 	// Every, Poll and Settle override how often a cluster is checked, how often the checker looks for one that
 	// is due, and how long it waits after starting. Zero means the defaults.
 	Every, Poll, Settle time.Duration
@@ -236,7 +238,7 @@ func (c *NetworkPolicyChecker) probe(ctx context.Context) (netcheck.Result, erro
 	}
 	servers := map[string]string{}
 	for _, role := range []string{"open", "closed"} {
-		pod := netcheckPod("server-"+role, image, role, onControlPlane, "netcheck", "serve", "--listen", fmt.Sprintf(":%d", netcheck.Port))
+		pod := netcheckPod("server-"+role, image, c.binary(), role, onControlPlane, "netcheck", "serve", "--listen", fmt.Sprintf(":%d", netcheck.Port))
 		if err := c.createWithRetry(ctx, pod); err != nil {
 			return netcheck.Result{}, fmt.Errorf("start the %s server: %w", role, err)
 		}
@@ -250,12 +252,19 @@ func (c *NetworkPolicyChecker) probe(ctx context.Context) (netcheck.Result, erro
 		}
 		addresses[role] = fmt.Sprintf("%s:%d", ip, netcheck.Port)
 	}
-	probe := netcheckPod("probe", image, "probe", onControlPlane, "netcheck", "probe", "--open", addresses["open"], "--closed", addresses["closed"])
+	probe := netcheckPod("probe", image, c.binary(), "probe", onControlPlane, "netcheck", "probe", "--open", addresses["open"], "--closed", addresses["closed"])
 	probe.Spec.RestartPolicy = corev1.RestartPolicyNever
 	if err := c.createWithRetry(ctx, probe); err != nil {
 		return netcheck.Result{}, fmt.Errorf("start the probe: %w", err)
 	}
 	return waitForProbe(ctx, reader, probe.Name)
+}
+
+func (c *NetworkPolicyChecker) binary() string {
+	if c.Binary == "" {
+		return "/manager"
+	}
+	return c.Binary
 }
 
 // operatorImage is the image the operator itself runs, read from its Deployment.
@@ -415,7 +424,7 @@ func netcheckPolicy() *networkingv1.NetworkPolicy {
 // netcheckPod is one of the check's pods: the operator's image running one of its own commands, with nothing it does
 // not need. onControlPlane keeps it on the control plane, where the installer put that image; a cluster with no
 // control plane node pulls the image from a registry, and the pod may run on any node.
-func netcheckPod(name, image, role string, onControlPlane bool, args ...string) *corev1.Pod {
+func netcheckPod(name, image, binary, role string, onControlPlane bool, args ...string) *corev1.Pod {
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: name, Namespace: netcheckNamespace,
@@ -431,7 +440,7 @@ func netcheckPod(name, image, role string, onControlPlane bool, args ...string) 
 				Name:            "netcheck",
 				Image:           image,
 				ImagePullPolicy: corev1.PullIfNotPresent,
-				Command:         []string{"/manager"},
+				Command:         []string{binary},
 				Args:            args,
 				SecurityContext: &corev1.SecurityContext{
 					AllowPrivilegeEscalation: utilptr.To(false),

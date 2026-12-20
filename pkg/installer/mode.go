@@ -90,7 +90,10 @@ updates the Geass that is already here, keeping everything it holds. It never re
                          app.example.com. A wildcard certificate comes from Let's Encrypt over Cloudflare DNS: give a
                          Cloudflare API token that can edit the domain's DNS in the file GEASS_CLOUDFLARE_TOKEN_FILE.
                          With --management or --upgrade, GEASS_ALERTS_SLACK_WEBHOOK_FILE names a file with the Slack
-                         webhook that gets the fleet alerts
+                         webhook that gets the fleet alerts. With --management, customers sign up at console.<domain>,
+                         or console.<IP with dashes>.sslip.io without a domain. For email checks and password resets, give
+                         the ZeptoMail SMTP token in the file GEASS_SMTP_PASSWORD_FILE and the sender in GEASS_MAIL_FROM
+                         (GEASS_SMTP_HOST, _PORT, and _USER change the server)
   --yes                  do not ask for confirmation of --reinstall
   --version              print the release this installer is
   --help                 print this

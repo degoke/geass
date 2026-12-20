@@ -30,9 +30,12 @@ spec:
         - --leader-elect
         - --metrics-store=http://geass-metrics.geass-control-planes.svc:8428
         - --health-probe-bind-address=:8086
+        - --console-bind-address=:8087
         ports:
         - containerPort: 8086
           name: health
+        - containerPort: 8087
+          name: console
         securityContext:
           readOnlyRootFilesystem: true
           allowPrivilegeEscalation: false
@@ -58,3 +61,18 @@ spec:
           limits:
             memory: 256Mi
       terminationGracePeriodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: geass-console
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: console
+spec:
+  selector:
+    app.kubernetes.io/component: control-plane-host
+  ports:
+  - name: http
+    port: 80
+    targetPort: console

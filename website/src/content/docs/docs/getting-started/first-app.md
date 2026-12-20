@@ -111,7 +111,7 @@ The **Deployments** tab shows the address of the service at the top, as a link. 
 2. In **Settings → Networking** of the service, enter `echo.example.com` in **Custom domain**, and click **Save changes**. The change applies immediately.
 3. Open `http://echo.example.com/`.
 
-For this walkthrough, leave **HTTPS** off, unless Geass has a [certificate email](/docs/getting-started/connect-domain/#1-set-the-certificate-email). With **HTTPS** on, Geass gets a certificate from Let's Encrypt, and the service answers only on HTTPS. Until the certificate arrives, the browser shows a warning. For more information, see [Domains and TLS](/docs/guides/domains-and-tls/).
+You can turn on **HTTPS** now. With **HTTPS** on, Geass gets a certificate from Let's Encrypt, and the service answers only on HTTPS. Until the certificate arrives, the browser shows a warning. For more information, see [Domains and TLS](/docs/guides/domains-and-tls/).
 
 ### With Cloudflare connected
 
@@ -205,7 +205,7 @@ For the other commands, see [Command line](/docs/guides/command-line/). For ever
 
 **The URL does not respond from the internet.** Port 80 is closed in the firewall of your provider, or the DNS record points to a different address.
 
-**The browser warns about the certificate after you turned HTTPS on.** Geass has no certificate for the hostname yet. Check that Geass has an email address for Let's Encrypt. See [Set the certificate email](/docs/getting-started/connect-domain/#1-set-the-certificate-email). Then check that the DNS record points at the server, and that port 80 is open. Or turn **HTTPS** off. For more information, see [Domains and TLS](/docs/guides/domains-and-tls/).
+**The browser warns about the certificate after you turned HTTPS on.** Geass has no certificate for the hostname yet. Check the certificate issuer. See [Check the certificate issuer](/docs/getting-started/connect-domain/#1-check-the-certificate-issuer). Then check that the DNS record points at the server, and that port 80 is open. Or turn **HTTPS** off. For more information, see [Domains and TLS](/docs/guides/domains-and-tls/).
 
 **The response does not include your variables.** Variable changes apply on the next deploy. Make sure that **Up to date** shows, or deploy.
 

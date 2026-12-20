@@ -95,43 +95,37 @@ subjects:
 - kind: ServiceAccount
   name: geass-control-planes
 ---
-# rungeass makes each customer's GeassControlPlane in geass-customers, and reads its join token and kubeconfig there.
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: rungeass
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: rungeass-token
-  annotations:
-    kubernetes.io/service-account.name: rungeass
-type: kubernetes.io/service-account-token
----
+# Only in the customers' namespace: the console makes an organization's control plane when its first server joins, and a
+# server pod that is stuck on an old template is deleted so that its StatefulSet replaces it.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: rungeass
+  name: geass-control-planes-customers
   namespace: geass-customers
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: control-plane-host
 rules:
 - apiGroups: [geass.geass.dev]
   resources: [geasscontrolplanes]
-  verbs: [get, list, watch, create, update, patch, delete]
+  verbs: [create]
 - apiGroups: [""]
-  resources: [secrets]
-  verbs: [get, list, create, update, patch, delete]
+  resources: [pods]
+  verbs: [delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: rungeass
+  name: geass-control-planes-customers
   namespace: geass-customers
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: control-plane-host
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: rungeass
+  name: geass-control-planes-customers
 subjects:
 - kind: ServiceAccount
-  name: rungeass
+  name: geass-control-planes
   namespace: geass-control-planes

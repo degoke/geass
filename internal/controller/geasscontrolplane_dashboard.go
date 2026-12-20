@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -56,12 +57,23 @@ func (r *GeassControlPlaneReconciler) ensureDashboardRoute(ctx context.Context, 
 		return fmt.Errorf("make the dashboard's Service: %w", err)
 	}
 
+	wildcard, err := r.coveredByWildcard(ctx, host)
+	if err != nil {
+		return err
+	}
 	ing := &networkingv1.Ingress{ObjectMeta: name}
 	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, ing, func() error {
 		prefix := networkingv1.PathTypePrefix
 		ing.Labels = customerOperatorLabels(cp)
-		// No secret name: the ingress controller serves its default certificate, such as a wildcard one.
-		ing.Spec.TLS = []networkingv1.IngressTLS{{Hosts: []string{host}}}
+		tls := networkingv1.IngressTLS{Hosts: []string{host}}
+		if wildcard {
+			// No secret name: Traefik serves the wildcard certificate.
+			delete(ing.Annotations, certManagerIssuerAnnotation)
+		} else {
+			tls.SecretName = name.Name + "-tls"
+			metav1.SetMetaDataAnnotation(&ing.ObjectMeta, certManagerIssuerAnnotation, platform.ClusterIssuerName)
+		}
+		ing.Spec.TLS = []networkingv1.IngressTLS{tls}
 		ing.Spec.Rules = []networkingv1.IngressRule{{
 			Host: host,
 			IngressRuleValue: networkingv1.IngressRuleValue{HTTP: &networkingv1.HTTPIngressRuleValue{
@@ -127,4 +139,18 @@ func (r *GeassControlPlaneReconciler) applyCustomerSignIn(ctx context.Context, c
 		return fmt.Errorf("set the customer's sign-in: %w", err)
 	}
 	return nil
+}
+
+// coveredByWildcard says whether the dashboards wildcard certificate covers host.
+func (r *GeassControlPlaneReconciler) coveredByWildcard(ctx context.Context, host string) (bool, error) {
+	if r.HostNamespace == "" {
+		return false, nil
+	}
+	secret := &corev1.Secret{}
+	if err := r.Get(ctx, client.ObjectKey{Namespace: r.HostNamespace, Name: DashboardsSecretName}, secret); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	domain := strings.TrimSpace(string(secret.Data[DashboardsDomainKey]))
+	label, found := strings.CutSuffix(host, "."+domain)
+	return domain != "" && found && label != "" && !strings.Contains(label, "."), nil
 }

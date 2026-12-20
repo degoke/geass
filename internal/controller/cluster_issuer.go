@@ -22,10 +22,9 @@ import (
 // never issued: the dashboard's domain stays pending and so does every service's HTTPS.
 //
 // The operator therefore keeps that issuer in place once cert-manager is ready: ACME over HTTP-01,
-// solved through the Traefik ingress class. Let's Encrypt wants a contact address for its account, which
-// only the operator of the cluster can give (spec.addons.certManager.acmeEmail, set by the installer
-// from GEASS_ACME_EMAIL). Without one the issuer is not created, and the ClusterIssuerReady condition
-// says so, instead of the reconciler failing or inventing an address.
+// solved through the Traefik ingress class. The ACME account's contact address is optional
+// (spec.addons.certManager.acmeEmail, set by the installer from GEASS_ACME_EMAIL): without one, the
+// account is registered with no contact.
 
 // +kubebuilder:rbac:groups=cert-manager.io,resources=clusterissuers,verbs=get;list;watch;create;update;patch
 
@@ -35,7 +34,6 @@ const (
 	issuerReasonOtherCluster = "ManagedByAnotherCluster"
 	issuerReasonRegistering  = platform.ClusterIssuerReasonRegistering
 	issuerReasonNotReady     = "IssuerNotReady"
-	issuerReasonEmailMissing = "ACMEEmailMissing"
 	issuerReasonCertManager  = platform.ClusterIssuerReasonWaitingForCertManager
 	issuerReasonApplyFailed  = "IssuerApplyFailed"
 	issuerReasonAccessDenied = "IssuerAccessDenied"
@@ -162,15 +160,7 @@ func (r *GeassClusterReconciler) ensureClusterIssuer(ctx context.Context, cluste
 		// The issuer is cluster-wide, so two GeassClusters that disagree would undo each other forever.
 		return clusterIssuerState(existing, issuerReasonOtherCluster,
 			"The "+platform.ClusterIssuerName+" ClusterIssuer is managed by GeassCluster "+otherOwner+" and is left unchanged")
-	case existing == nil && email == "":
-		return clusterIssuerOutcome{
-			status: metav1.ConditionFalse,
-			reason: issuerReasonEmailMissing,
-			message: "No ACME contact email is configured, so the " + platform.ClusterIssuerName + " ClusterIssuer was not created " +
-				"and HTTPS certificates cannot be issued; enter one in the dashboard under Settings > Domain > Certificate email " +
-				"(spec.addons.certManager.acmeEmail on the GeassCluster, which the installer sets from GEASS_ACME_EMAIL)",
-		}
-	case email == "":
+	case existing != nil && email == "":
 		// The email was taken away from an issuer Geass made. Leave it: certificates issued through it
 		// renew through it, and deleting it would end that.
 		return clusterIssuerState(existing, issuerReasonReady, issuerReadyMessage)

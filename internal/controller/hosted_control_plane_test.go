@@ -121,10 +121,17 @@ func TestWorkersFollowAHostedControlPlaneOnceItIsUpgraded(t *testing.T) {
 }
 
 func TestTheChecksPodsRunAnywhereWhenThereIsNoControlPlaneNode(t *testing.T) {
-	pod := netcheckPod("probe", "ghcr.io/degoke/geass:v1", "probe", false, "netcheck", "probe")
+	pod := netcheckPod("probe", "ghcr.io/degoke/geass:v1", "/manager", "probe", false, "netcheck", "probe")
 
 	require.Nil(t, pod.Spec.Affinity, "there is no control plane node to pin it to, and the image comes from a registry")
 	require.Empty(t, pod.Spec.Tolerations)
+}
+
+func TestAHostedClustersCheckRunsTheSecretsAgentBinary(t *testing.T) {
+	require.Equal(t, "/manager", (&NetworkPolicyChecker{}).binary())
+	c := &NetworkPolicyChecker{Image: "ghcr.io/degoke/geass-secrets:v1", Binary: "/geass-secrets"}
+	pod := netcheckPod("probe", c.Image, c.binary(), "probe", false, "netcheck", "probe")
+	require.Equal(t, []string{"/geass-secrets"}, pod.Spec.Containers[0].Command)
 }
 
 func TestTheOutboundAddressIsAskedOncePerTTLAndAFailureIsNotKept(t *testing.T) {

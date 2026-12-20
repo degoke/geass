@@ -57,16 +57,12 @@ function normalizeSubdomainInput(value) {
 
 /** What the Let's Encrypt issuer is doing, in the words and tones the page uses. */
 export const CERTIFICATE_STATES = {
-  missing: { label: "Not set", tone: "warning" },
   waiting: { label: "Waiting", tone: "warning" },
   ready: { label: "Ready", tone: "success" },
   failing: { label: "Not working", tone: "danger" },
 };
 
-/**
- * The contact address of the cluster's Let's Encrypt account. Without it Geass creates no certificate issuer, so no
- * domain gets an HTTPS certificate, the dashboard's included. The installer sets it from GEASS_ACME_EMAIL.
- */
+/** The optional contact address of the cluster's Let's Encrypt account. The installer sets it from GEASS_ACME_EMAIL. */
 export function CertificateEmailPanel({ mutable }) {
   const queryClient = useQueryClient();
   const settings = useQuery({
@@ -81,7 +77,7 @@ export function CertificateEmailPanel({ mutable }) {
 
   if (settings.isLoading || settings.isError) return null;
   const saved = settings.data || {};
-  const state = CERTIFICATE_STATES[saved.state] || CERTIFICATE_STATES.missing;
+  const state = CERTIFICATE_STATES[saved.state] || CERTIFICATE_STATES.waiting;
   const value = email ?? saved.email ?? "";
 
   const save = async (event) => {
@@ -107,10 +103,9 @@ export function CertificateEmailPanel({ mutable }) {
       </div>
       {saved.message ? <Muted size="sm">{saved.message}</Muted> : null}
       <FormStack className="rw-rail-form" onSubmit={save}>
-        <Field label="Email">
+        <Field label="Email (optional)">
           <Input
             type="email"
-            required
             value={value}
             onChange={(event) => setEmail(event.target.value)}
             placeholder="you@yourdomain.com"

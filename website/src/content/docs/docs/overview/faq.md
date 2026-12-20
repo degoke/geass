@@ -64,7 +64,7 @@ plane on Geass machines to get their work. See [How Geass works](/docs/overview/
 - The control plane of your cluster, on Geass machines.
 - Public hosts for the agent, container images, and the parts that Geass adds.
 - The services that you connect: GitHub, Cloudflare, AWS, PlanetScale, and clouds for machines.
-- Let's Encrypt, after you set a certificate email.
+- Let's Encrypt, for HTTPS certificates.
 
 The `geass` command line talks only to the address that you give it. See
 [Server requirements](/docs/getting-started/requirements/#outbound-network-access).
@@ -132,9 +132,8 @@ Not to sign in or to run a service. You need a domain to publish services on HTT
 
 ### Is HTTPS automatic?
 
-For a domain, yes, after you give Geass an email for Let's Encrypt. Enter it under **Settings** → **Domain** →
-**Certificate email**. Ports 80 and 443 must be open. With a Cloudflare Tunnel, Cloudflare serves HTTPS instead.
-See [Set the certificate email](/docs/getting-started/connect-domain/#1-set-the-certificate-email) and
+For a domain, yes. Turn on **HTTPS** for the service. Ports 80 and 443 must be open. With a Cloudflare Tunnel,
+Cloudflare serves HTTPS instead. See [Check the certificate issuer](/docs/getting-started/connect-domain/#1-check-the-certificate-issuer) and
 [Domains and TLS](/docs/guides/domains-and-tls/).
 
 ### How do I know which version I run?

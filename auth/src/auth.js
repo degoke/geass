@@ -1,0 +1,92 @@
+import { betterAuth } from "better-auth";
+import { jwt, organization } from "better-auth/plugins";
+import { oauthProvider } from "@better-auth/oauth-provider";
+
+// The claims a customer's dashboard checks: the organization the dashboard belongs to, and the person's role there.
+export const CLAIM_ORGANIZATION = "organization_id";
+export const CLAIM_ROLE = "org_role";
+export const BASE_PATH = "/auth/api";
+
+/**
+ * makeAuth builds Better Auth for hosted Geass.
+ * @param {{baseURL: string, secret: string, pool: import("pg").Pool, mailer: import("./mail.js").Mailer | null}} options
+ */
+// CLOSED_PATHS are Better Auth routes nobody reaches over HTTP. geass-auth itself makes dashboards' clients
+// (server.js), and a client made or changed by one person would let them redirect the organization's sign-ins. An
+// organization's cluster is not deleted with it yet.
+export const CLOSED_PATHS = [
+  "/oauth2/create-client", "/oauth2/update-client", "/oauth2/delete-client", "/oauth2/get-client", "/oauth2/get-clients",
+  "/oauth2/client/rotate-secret", "/oauth2/client/rotate-keys", "/oauth2/register", "/organization/delete",
+];
+
+export function makeAuth({ baseURL, secret, pool, mailer }) {
+  // The organization a dashboard's client belongs to is in its metadata. A person who is not a member gets no
+  // organization claim, and the dashboard refuses them. The dashboard names the person by email, and refuses an address the token says is not verified. Without email
+  // sending nothing can be verified, so the token then says nothing about it.
+  const organizationClaims = async ({ user, metadata }) => {
+    const claims = { email: user.email, ...(user.emailVerified && { email_verified: true }) };
+    const organizationId = metadata?.organizationId;
+    if (typeof organizationId !== "string" || !organizationId) return claims;
+    const { rows } = await pool.query('select role from "member" where "userId" = $1 and "organizationId" = $2', [user.id, organizationId]);
+    if (rows.length === 0) return claims;
+    return { ...claims, [CLAIM_ORGANIZATION]: organizationId, [CLAIM_ROLE]: rows[0].role };
+  };
+
+  return betterAuth({
+    appName: "Geass",
+    baseURL,
+    basePath: BASE_PATH,
+    secret,
+    database: pool,
+    telemetry: { enabled: false },
+    trustedOrigins: [baseURL],
+    disabledPaths: CLOSED_PATHS,
+    // The console sends the visitor's address, as Traefik saw it, as the only X-Forwarded-For address. The rate limits
+    // count each address apart.
+    rateLimit: { enabled: process.env.NODE_ENV === "production", storage: "memory" },
+    emailAndPassword: {
+      enabled: true,
+      requireEmailVerification: Boolean(mailer),
+      autoSignIn: !mailer,
+      ...(mailer && {
+        sendResetPassword: async ({ user, url }) =>
+          mailer.send(user.email, "Reset your Geass password", `Reset your password:\n\n${url}\n\nIf you did not ask for this, ignore this email.`),
+      }),
+    },
+    ...(mailer && {
+      emailVerification: {
+        sendOnSignUp: true,
+        autoSignInAfterVerification: true,
+        sendVerificationEmail: async ({ user, url }) =>
+          mailer.send(user.email, "Confirm your Geass email", `Confirm your email address:\n\n${url}\n\nIf you did not sign up, ignore this email.`),
+      },
+    }),
+    databaseHooks: {
+      session: {
+        create: {
+          // A new session works in the person's first organization, so the console knows which cluster to show.
+          before: async (session) => {
+            if (session.activeOrganizationId) return { data: session };
+            const { rows } = await pool.query('select "organizationId" from "member" where "userId" = $1 order by "createdAt" limit 1', [session.userId]);
+            return { data: { ...session, activeOrganizationId: rows[0]?.organizationId ?? null } };
+          },
+        },
+      },
+    },
+    plugins: [
+      // Each person makes one organization, and so one cluster. With email on, only a confirmed address makes one.
+      organization({
+        organizationLimit: 1,
+        allowUserToCreateOrganization: async (user) => !mailer || user.emailVerified === true,
+      }),
+      jwt(),
+      oauthProvider({
+        loginPage: "/auth/sign-in",
+        consentPage: "/auth/sign-in",
+        allowDynamicClientRegistration: false,
+        customIdTokenClaims: organizationClaims,
+        customUserInfoClaims: organizationClaims,
+      }),
+    ],
+  });
+}

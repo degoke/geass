@@ -10,16 +10,13 @@ import (
 	"github.com/degoke/geass/pkg/platform"
 )
 
-// The contact address of the cluster's Let's Encrypt account (spec.addons.certManager.acmeEmail on the GeassCluster).
-// Without it the operator creates no letsencrypt-prod issuer, so no HTTPS certificate is issued, the dashboard's own
-// included. The installer sets it from GEASS_ACME_EMAIL; this is where it is set or changed afterwards, on the Domain page,
-// which is where a domain that is waiting for its certificate is set up.
+// The optional contact address of the cluster's Let's Encrypt account (spec.addons.certManager.acmeEmail on the
+// GeassCluster). The installer sets it from GEASS_ACME_EMAIL; the Domain page sets or changes it afterwards.
 
 const acmeEmailSavePath = "/settings/domain/acme-email"
 
 // What the certificate issuer is doing, in the words the page uses.
 const (
-	certificateIssuerMissing = "missing" // no address, so no issuer
 	certificateIssuerWaiting = "waiting" // saved, and the operator or cert-manager has not finished
 	certificateIssuerReady   = "ready"
 	certificateIssuerFailing = "failing"
@@ -54,8 +51,6 @@ func (s *Server) handleAPICertificateSettings(w http.ResponseWriter, r *http.Req
 	}
 	condition := meta.FindStatusCondition(cluster.Status.Conditions, platform.ConditionClusterIssuerReady)
 	switch {
-	case email == "":
-		out.State = certificateIssuerMissing
 	case condition == nil:
 		out.State = certificateIssuerWaiting
 	case condition.Status == metav1.ConditionTrue:

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -70,12 +71,15 @@ type GeassControlPlaneReconciler struct {
 	DropDatastore DropDatastoreFunc
 	// NewS3 connects to the bucket of the datastore copies. Nil connects for real.
 	NewS3 func(region, endpoint, accessKey, secretKey string) S3ObjectDeleter
+	// HostNamespace holds the dashboards Secret, whose wildcard domain covers customers' dashboards.
+	HostNamespace string
 }
 
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geasscontrolplanes,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geasscontrolplanes/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geasscontrolplanes/finalizers,verbs=update
 // +kubebuilder:rbac:groups="",resources=secrets;services,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=pods,verbs=delete
 // +kubebuilder:rbac:groups=apps,resources=statefulsets;deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=ingresses,verbs=get;list;watch;create;update;patch;delete
 
@@ -185,6 +189,9 @@ func (r *GeassControlPlaneReconciler) reconcile(ctx context.Context, cp *geassv1
 	cp.Status.KubeconfigSecretName = controlPlaneKubeconfigName(cp)
 	cp.Status.JoinTokenSecretName = controlPlaneTokenName(cp)
 	if !statefulSetRolledOut(sts) {
+		if err := r.replaceStuckPod(ctx, sts); err != nil {
+			return ctrl.Result{}, "", err
+		}
 		r.setReady(cp, metav1.ConditionFalse, controlPlaneReasonStarting, "The K3s server is starting")
 		return ctrl.Result{RequeueAfter: min(renewIn, 30*time.Second)}, "", nil
 	}
@@ -469,7 +476,8 @@ func controlPlanePodSpec(cp *geassv1alpha1.GeassControlPlane, version, clusterIP
 	}
 	tls := controlPlaneDataDir + "/server/tls"
 	var copyCAs strings.Builder
-	copyCAs.WriteString("set -e; mkdir -p " + tls + "; ")
+	// K3s makes the folder of its database only for its default datastore path.
+	copyCAs.WriteString("set -e; mkdir -p " + tls + " " + path.Dir(controlPlaneStateDB) + "; ")
 	for _, ca := range controlPlaneCAs {
 		for _, ext := range []string{".crt", ".key"} {
 			fmt.Fprintf(&copyCAs, "[ -s %[1]s/%[2]s ] || cp %[3]s/%[2]s %[1]s/%[2]s; ", tls, ca+ext, controlPlanePKIMount)
@@ -526,6 +534,22 @@ func statefulSetRolledOut(sts *appsv1.StatefulSet) bool {
 		sts.Status.ReadyReplicas == 1 &&
 		sts.Status.UpdatedReplicas == 1 &&
 		sts.Status.CurrentRevision == sts.Status.UpdateRevision
+}
+
+// replaceStuckPod deletes a server pod that is not ready and runs an old template. A StatefulSet waits for its pod to be
+// ready before it replaces it, so a broken server would never get the fix.
+func (r *GeassControlPlaneReconciler) replaceStuckPod(ctx context.Context, sts *appsv1.StatefulSet) error {
+	st := sts.Status
+	if st.ObservedGeneration < sts.Generation || st.UpdateRevision == "" || st.CurrentRevision == st.UpdateRevision ||
+		st.ReadyReplicas > 0 || st.CurrentReplicas != 1 || st.UpdatedReplicas != 0 {
+		return nil
+	}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: sts.Name + "-0", Namespace: sts.Namespace}}
+	if err := r.Delete(ctx, pod); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	logf.FromContext(ctx).Info("Deleted Pod that was not ready on an old template", "pod", pod.Name, "revision", st.UpdateRevision)
+	return nil
 }
 
 func (r *GeassControlPlaneReconciler) setReady(cp *geassv1alpha1.GeassControlPlane, status metav1.ConditionStatus, reason, message string) {

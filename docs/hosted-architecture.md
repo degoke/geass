@@ -16,9 +16,8 @@ This document records the decisions for hosted Geass, made on 2026-12-16 and 202
 |---|---|
 | Distribution | No self-hosted Geass, and the code is not open source. Users sign up and use Geass from the cloud. |
 | Management server | A VPS that Geass installs with its own installer. It runs K3s, the control plane host, Traefik, cert-manager, and a Geass operator for its own cluster. |
-| Geass's own apps | rungeass (Better Auth and sign-up) is a Geass app on the management server, and its PostgreSQL is a Geass database with backups. |
 | Sign-in to the management dashboard | Password admins only, so that an outage of Better Auth does not lock Geass out. |
-| Sign-in | Better Auth. |
+| Sign-up and sign-in | A small Better Auth service that runs beside Geass and connects to it. It is not built yet. rungeass is not used. |
 | Server connections | SSH first, then AWS accounts. |
 | Kubernetes control plane | One K3s server for each customer, run as a pod on Geass machines with `--disable-agent`. The GeassControlPlane operator creates and upgrades these pods. k0smotron was tested and not chosen. |
 | Free tier | No shared cluster. Every customer gets a dedicated control plane. The free tier limits the number of servers. |
@@ -509,6 +508,156 @@ The test found these problems:
 | Only the server that gave the recovery key recorded that on its disk. The other servers trusted the control plane's record, which Geass can change | Each server writes the record to its disk when it sees it |
 | A hosted customer's dashboard asked for a dashboard domain and showed **Domain** and **Organizations**, which rungeass manages | They are hidden on a hosted dashboard |
 
+## VPS rehearsal (2026-12-19)
+
+The rehearsal made our own cloud from empty machines, as production does. It used rungeass for sign-up, the join token, and the dashboard sign-in, which was a mistake: rungeass is not used. The rows that name rungeass record what ran. The Better Auth service replaces it. It used one t3.large management server, one t3.small customer server, an S3 bucket, two ECR repositories, and host names on sslip.io. It used the installers `v0.93.0` to `v0.93.4`. All AWS resources were deleted after the test.
+
+### Runbook
+
+1. Make the management server: Ubuntu 24.04, 2 vCPUs, and 8 GiB of memory. Open ports 80 and 443 to everyone, and port 22 to the operators only.
+2. Make an S3 bucket and an IAM user with the policy in `website/src/content/docs/docs/guides/connectors/aws.md`. Geass makes its own `geass-*` users for database backups with this policy.
+3. Install the management server with copies of its state in the bucket:
+
+   ```bash
+   GEASS_ETCD_SNAPSHOTS_BUCKET=<bucket> GEASS_ETCD_SNAPSHOTS_REGION=<region> \
+     GEASS_ETCD_SNAPSHOTS_ACCESS_KEY=<key> GEASS_ETCD_SNAPSHOTS_SECRET_KEY=<secret> \
+     geass install --management --etcd-snapshots
+   ```
+
+4. Set up sign-up and sign-in with the Better Auth service. This step is not written yet, because the service is not built.
+5. Point the customers' host names at the server.
+6. To update Geass, copy the new installer to the server and run `geass --upgrade`.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `geass install --management --etcd-snapshots` | Done in 172 s. 1,669 MiB of memory used |
+| rungeass and its database | `deploy.sh` ran in 6 s. The database and both apps were ready after about 100 s |
+| Database backups | `Protected`, with a base backup and continuous archiving |
+| HTTPS for rungeass | A Let's Encrypt certificate from `letsencrypt-prod`, which has no contact email |
+| `geass --upgrade` | 21 s to 29 s for each of four updates |
+| Sign-up | Account, email check (from the API log), sign-in, organization, cluster, and join token through the rungeass API |
+| Control plane | Made on the first join token. Datastore copies streamed to the bucket. 5 Secrets were encrypted |
+| Join | The script ran in 13 s. rungeass showed the cluster as ready with one server after 45 s |
+| Network policy check on the customer's cluster | Passed |
+| Customer's dashboard | Its own Let's Encrypt certificate. Sign-in through rungeass gave an admin session for the organization |
+| App on the customer's cluster | Ready after 66 s. cert-manager was installed on first use, and the app answered over HTTPS |
+| Management server reboot | The customer's app answered all 200 requests during the reboot. The database was ready 52 s after boot, the customer's K3s server after 78 s, and its operator after 2 minutes |
+| Fleet alerts | 10 rules loaded and none firing. 1,429 series with the customer's label |
+
+### Problems found
+
+| Problem | Fix |
+|---|---|
+| Geass made the `letsencrypt-prod` ClusterIssuer only with a certificate email, so HTTPS failed without one | The issuer is made without a contact email. The email is optional in the dashboard |
+| A new control plane with datastore copies did not start: K3s makes the folder of its database only for its default path | The init container makes the folder |
+| A control plane pod that is not ready kept its old template after an update. A StatefulSet waits for its pod to be ready before it replaces it | The host deletes a pod that is not ready and runs an old template |
+| The network policy check on a customer's cluster ran the operator image, which customers' servers cannot pull | The secrets agent binary runs the check. The host gives each customer's operator the agent's image |
+| The customer's dashboard had no certificate without a dashboards domain | Without a wildcard domain that covers the host, the Ingress gets a certificate for that host |
+| A customer's operator stops with an error when its K3s server is not ready yet, and restarts until it is | Not fixed. It restarted 4 times after the reboot |
+
+### Production notes
+
+- The rehearsal imported the `geass-secrets` image on the customer's server by hand, because no release is published yet. The release workflow publishes it to ghcr.io.
+- Each per-host certificate on a shared domain counts against the Let's Encrypt limits of that domain. Use a wildcard certificate in production.
+
+## Sign-up and the console (2026-12-19)
+
+`geass install --management` sets up two parts. Customers reach both at one host, `console.<domain>`. Without `--dashboards-domain`, the domain is `<IP with dashes>.sslip.io`.
+
+| Part | What it does |
+|---|---|
+| `geass-auth` (`auth/`) | Better Auth 1.7 with email and password, organizations, and the OAuth provider plugin. It runs as the GeassApp `geass-auth` in the project `geass`, with the PostgreSQL `geass-auth-db`. The database backs up to the etcd snapshot bucket. It serves its pages and `/auth/api` under `/auth/`. Telemetry is off. |
+| Console (`internal/console`) | Runs in the control plane host on port 8087, behind the Service `geass-console` and the Ingress `console`. It serves `/`, `/join-tokens`, and `/join/<token>`, and it forwards `/auth/` to `geass-auth`. It reads its settings from the Secret `geass-control-planes/console`, which the installer writes. |
+
+The flow:
+
+1. A person signs up and names an organization. Each new session starts in the person's first organization.
+2. The console asks `geass-auth` who is signed in, with the person's cookie. An owner or admin clicks **Show the command**.
+3. At that click, the console makes the dashboard's sign-in client, if the organization has none. Better Auth makes a client only for a session, so the console forwards the person's cookie on an internal request with a token. `geass-auth` checks that the person is an owner or admin. The client is stored in `<name>-dashboard-oidc`.
+4. The console stores a join token as a Secret: a SHA-256 name, the organization, and an expiry of one hour.
+5. The first `/join/<token>` request makes the GeassControlPlane `c-<hash of the organization ID>`, with `apiHost` and the dashboard. Until the control plane is ready, the script waits 15 seconds and asks again, up to 40 times. The real script is served once.
+6. The console then shows **Open dashboard**. The dashboard signs in through `geass-auth`. Its ID token has `email`, `organization_id`, and `org_role`, from the client's organization. A person outside that organization gets no organization claim, and the dashboard refuses them.
+
+One cluster belongs to one organization.
+
+### Email
+
+Geass sends email through ZeptoMail, Zoho's transactional email service, over SMTP. To turn it on, give these to `geass install --management`:
+
+| Setting | Value |
+|---|---|
+| `GEASS_SMTP_PASSWORD_FILE` | A file with the SMTP token from the ZeptoMail agent's **SMTP** tab |
+| `GEASS_MAIL_FROM` | The sender, such as `Geass <no-reply@example.com>`. ZeptoMail sends only from a verified domain |
+| `GEASS_SMTP_HOST` | Optional. The default is `smtp.zeptomail.com`. Use your account's regional host if it has one, such as `smtp.zeptomail.eu` |
+| `GEASS_SMTP_PORT` and `GEASS_SMTP_USER` | Optional. The defaults are `465` (TLS) and `emailapikey` |
+| `GEASS_SMTP_SECURITY` | Optional. `tls` for port 465, `starttls` for 587, or `none` for a test server such as Mailpit |
+
+With email, sign-up needs a verified address, and people can reset a password. Without it, nothing is verified, and the ID token does not say that the email is verified. Local tests send to Mailpit on ports 1025 and 8025.
+
+### Security
+
+An independent review on 2026-12-20 found these problems. All are fixed.
+
+| Problem | Fix |
+|---|---|
+| Anyone could sign up again and again, and make a control plane for each new organization | Each person makes one organization. With email on, only a confirmed address makes one. The console stops at 200 control planes, and at 20 new ones in an hour (`max-control-planes` and `max-new-per-hour` in the Secret `console`). An organization has at most 10 unused join commands. In production, `geass-auth` does not start without email unless `SIGNUP_WITHOUT_EMAIL=true`, which the installer sets only when no email is given |
+| Every visitor shared one rate-limit bucket: the console's proxy sent two addresses, and Better Auth trusts only one | The console sends one address: the visitor, as Traefik saw them. Traefik replaces any address a visitor sends. On a management server, Traefik's Service has `externalTrafficPolicy: Local`, so it sees the visitor and not K3s's load balancer |
+| The routes that change an OAuth client were open, and a client belonged to the person who made it. A removed admin could redirect the organization's sign-ins | Better Auth's client routes and organization deletion are closed over HTTP (`CLOSED_PATHS` in `auth/src/auth.js`). `geass-auth` makes clients itself |
+| `/auth/%2e%2e/internal/clients` reached the internal API through the console | The console refuses encoded dots, slashes, and backslashes. `geass-auth` refuses them too, and answers the internal API only with the header `X-Geass-Internal`, which the console removes from every request it forwards |
+| A failed join logged the token | The log has the token's hash |
+| Control plane names had 48 bits of the hash, and were not checked against the organization | 80 bits, and the console refuses a control plane whose `geass.dev/organization` label is another organization's |
+| The host could create control planes and delete pods in every namespace, and an unused `rungeass` account could write customers' Secrets | Both permissions are in a Role in `geass-customers`. The `rungeass` account is gone, and `--upgrade` deletes it |
+| The sign-up page showed whether an email had an account | The page shows one message for every failure but a bad field |
+
+These also hold:
+
+- The project `geass` keeps its network isolation, so the rest of the cluster, customers' K3s servers included, cannot reach `geass-auth` or its database. The NetworkPolicy `geass-auth-from-console` lets only the control plane host's pods reach `geass-auth`, on port 3000.
+- The console sends HSTS and `Referrer-Policy: no-referrer` on every answer, and deletes join tokens that were used, or that expired a day ago.
+- Join tokens have about 190 bits, are stored by their hash, work once, and expire after an hour. The join script carries only the agent token.
+
+What is left:
+
+- The control plane host reads and writes Secrets in every namespace, as it did before the console. Limiting its cache to its own namespaces would narrow this.
+- A console on sslip.io is for tests only. sslip.io is not a public suffix, so a page on any other sslip.io name can set a cookie for the console's host. Use a domain of your own in production.
+- Inside the cluster, the console sends the person's session cookie to `geass-auth` over plain HTTP. The pod network is not encrypted.
+
+### EC2 test
+
+The test used one t3.large management server, one t3.small customer server, an S3 bucket, and the installer `v0.94.0`. A c7i.xlarge machine built the installer with `make build-geass`, which also checked `auth/Dockerfile`. All AWS resources were deleted after the test.
+
+| Check | Result |
+|---|---|
+| `geass install --management --etcd-snapshots` | Done in 169 s. `geass-auth`, its database, and the project were ready after 263 s. 1,978 MiB of memory used |
+| Console address | `console.<IP>.sslip.io`, with its own Let's Encrypt certificate |
+| Signed out, then with no organization | Sent to `/auth/sign-in`, then to `/auth/new-organization` |
+| Sign-up and organization | Both answered 200. The console showed **Show the command** |
+| Join | The script waited four times while the control plane started, then joined the server. 73 s in all |
+| Console after the join | **Open dashboard**, at `c-<hash>.<domain>`, with its own certificate |
+| Dashboard sign-in | Dashboard, `geass-auth` authorize, dashboard callback. The session was `admin` for the owner |
+| A person of another organization | Refused with `required_claim`. Their own console showed their own empty organization |
+
+### Second EC2 test: email and security
+
+The second test used the same machines as the first, the installers `v0.94.1` and `v0.94.2`, and Mailpit in the management cluster as the SMTP server (`GEASS_SMTP_SECURITY=none`). All AWS resources were deleted after the test.
+
+| Check | Result |
+|---|---|
+| Sign-up with email on | No session. Sign-in was refused with 403 until the address was confirmed. The mail came from `GEASS_MAIL_FROM` |
+| Confirm, sign in, organization | 302, 200, 200. A second organization was refused with 403 |
+| Join | The control plane was made, and the server joined after 73 s |
+| `/auth/%2e%2e/internal/clients` and two other encodings | 404, 404, and 400. None reached the internal API |
+| Better Auth's client routes and organization deletion | 404 |
+| Five wrong sign-ins from one address | 401, 401, 401, 429, 429. A sign-in from another address at the same time got 401, not 429 |
+| A pod in `geass-customers` | Could not reach `geass-auth` on port 3000 or its PostgreSQL on port 5432 |
+| Join tokens in the console's and Traefik's logs | None |
+| Dashboard sign-in after the changes | `admin` for the owner |
+
+The test found one problem: `v0.94.1` selected `geass-auth` by a label its pods do not have, so the console could not reach it. `v0.94.2` selects `geass.dev/kind` and `geass.dev/name`, and `--upgrade` now applies the policy again. A test pins the labels that a service's pods carry.
+
 ## Next steps
 
-1. Check the wildcard certificate with a Cloudflare token for a real zone. The second test used a certificate for one dashboard host.
+1. Add invitations and role changes to `geass-auth`.
+2. Check sign-up mail through ZeptoMail with a real SMTP token.
+3. Check the wildcard certificate with a Cloudflare token for a real zone. The second test used a certificate for one dashboard host.

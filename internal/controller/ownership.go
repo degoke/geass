@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	labelGeassKind     = "geass.dev/kind"
-	labelGeassName     = "geass.dev/name"
+	labelGeassKind     = platform.LabelKind
+	labelGeassName     = platform.LabelName
 	labelGeassSystemNS = "geass.dev/system-namespace"
 )
 

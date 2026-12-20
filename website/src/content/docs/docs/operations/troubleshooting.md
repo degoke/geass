@@ -421,15 +421,11 @@ The state of the certificate of one domain is not available yet.
 ### A certificate is never issued
 
 Geass gets the certificate of every HTTPS domain from Let's Encrypt, through cert-manager. Geass sets up the
-certificate issuer itself, but only after Geass has an email address for the Let's Encrypt account.
+certificate issuer itself. The contact email for the Let's Encrypt account is optional. Let's Encrypt refuses placeholder
+domains such as `example.com`.
 
-:::caution
-Set a certificate email under **Settings** → **Domain**. Without that address, Geass sets up no issuer, and the HTTPS of
-every service stays unavailable. Let's Encrypt refuses placeholder domains such as `example.com`.
-:::
-
-**What Geass sets up, and when.** The operator sets up the issuer when cert-manager is ready and you set
-**Certificate email** under **Settings** → **Domain**. The issuer has these properties:
+**What Geass sets up, and when.** The operator sets up the issuer when cert-manager is ready. The issuer has these
+properties:
 
 - It uses the production server of Let's Encrypt (`https://acme-v02.api.letsencrypt.org/directory`).
 - It solves the HTTP-01 challenge through Traefik.
@@ -437,8 +433,8 @@ every service stays unavailable. Let's Encrypt refuses placeholder domains such 
 When you change the address, the operator updates the issuer. While cert-manager is installing or the account is
 registering, the operator looks again every 30 seconds.
 
-To set or change the address, open **Settings** → **Domain**, and enter it in **Certificate email**. Geass sets up or
-updates the issuer within seconds.
+To set or change the address, open **Settings** → **Domain**, and enter it in **Certificate email**. Geass updates the
+issuer within seconds.
 
 **Check what Geass says.** **Certificate email** under **Settings** → **Domain** shows the state of the issuer, with
 a message when there is one. This state is separate from the state of the cluster. So a cluster can be ready with no
@@ -446,7 +442,6 @@ working issuer.
 
 | State | Meaning | Fix |
 | --- | --- | --- |
-| **Not set** | No address is set, so Geass did not set up the issuer. | Set the certificate email as shown above. |
 | **Waiting** | cert-manager is not ready yet, or it has not finished the registration of the ACME account. | Wait a minute. If the state stays, see [Everything says the cluster is not ready](#everything-says-the-cluster-is-not-ready). |
 | **Not working** | The issuer is not ready, and the message says why. The most likely reason is an address that Let's Encrypt refuses, or no route from the cluster to Let's Encrypt. | Set a real address, and make sure that the server can reach the internet. If the message is about the operator or its permissions, tell Geass about it. |
 | **Ready** | The issuer works. | If certificates still fail, see the next list. |

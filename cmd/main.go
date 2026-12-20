@@ -36,6 +36,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
+	"github.com/degoke/geass/internal/console"
 	"github.com/degoke/geass/internal/controller"
 	"github.com/degoke/geass/internal/dashboard"
 	"github.com/degoke/geass/internal/netcheck"
@@ -104,7 +105,7 @@ func main() {
 	var dashboardAddr string
 	var lostNodeAfter time.Duration
 	var runControllers, runDashboard, runControlPlaneHost, outsideCluster bool
-	var operatorImage, secretsAgentImage, metricsStore, metricsTenant string
+	var operatorImage, secretsAgentImage, metricsStore, metricsTenant, consoleAddr string
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -132,9 +133,11 @@ func main() {
 		"Run only the controller that hosts customers' K3s control planes, on a Geass management cluster.")
 	flag.BoolVar(&outsideCluster, "outside-cluster", false,
 		"The operator runs outside the cluster it manages, which it reaches with --kubeconfig. Needs --operator-image.")
+	flag.StringVar(&consoleAddr, "console-bind-address", "0",
+		"With --control-planes, where the hosted customers' console listens, such as :8087. \"0\" means no console.")
 	flag.StringVar(&secretsAgentImage, "secrets-agent-image", "",
-		"With --control-planes, the image of the secrets agent on customers' servers. "+
-			"Default: the geass-secrets image of the operator's release.")
+		"With --control-planes, the image of the secrets agent on customers' servers. With --outside-cluster, the image "+
+			"the network policy check runs. Default: the geass-secrets image of the operator's release.")
 	flag.StringVar(&operatorImage, "operator-image", "",
 		"The image of the Geass operator that the cluster's nodes can pull. "+
 			"With --control-planes, the image of each customer's operator.")
@@ -159,6 +162,7 @@ func main() {
 			probeAddr: probeAddr, leaderElect: enableLeaderElection, operatorImage: operatorImage,
 			secretsAgentImage: secretsAgentImage,
 			metricsStore:      metricsStore,
+			consoleAddr:       consoleAddr,
 		})
 		if err != nil {
 			setupLog.Error(err, "Failed to run control plane host")
@@ -168,7 +172,7 @@ func main() {
 	}
 
 	m := mode{controllers: runControllers, dashboard: runDashboard, dashboardAddr: dashboardAddr,
-		outsideCluster: outsideCluster, operatorImage: operatorImage,
+		outsideCluster: outsideCluster, operatorImage: operatorImage, secretsAgentImage: secretsAgentImage,
 		metricsStore: metricsStore, metricsTenant: metricsTenant}
 	if err := m.validate(); err != nil {
 		setupLog.Error(err, "Refusing to start")
@@ -284,6 +288,8 @@ func main() {
 			// A cluster whose dashboard is served elsewhere has no dashboard Service to publish.
 			dashboardElsewhere: !m.dashboard || m.outsideCluster,
 			operatorImage:      m.operatorImage,
+			outsideCluster:     m.outsideCluster,
+			secretsAgentImage:  m.secretsAgentImage,
 		})
 	}
 	if m.controllers && m.outsideCluster && m.metricsStore != "" {
@@ -322,6 +328,9 @@ type controllerOptions struct {
 	dashboardElsewhere bool
 	// operatorImage, when set, is the image the network policy check runs instead of the operator Deployment's.
 	operatorImage string
+	// outsideCluster says the cluster's nodes have the secrets agent's image and not the operator's.
+	outsideCluster    bool
+	secretsAgentImage string
 }
 
 // sharedParts are what the controllers build that the dashboard of the same process uses too. A dashboard that runs
@@ -501,6 +510,12 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 	checker := &controller.NetworkPolicyChecker{
 		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Image: o.operatorImage,
 	}
+	if o.outsideCluster {
+		checker.Image, checker.Binary = o.secretsAgentImage, "/geass-secrets"
+		if checker.Image == "" {
+			checker.Image = controller.SecretsAgentImageFor(o.operatorImage)
+		}
+	}
 	if err := mgr.Add(checker); err != nil {
 		setupLog.Error(err, "Failed to add the network policy check")
 		os.Exit(1)
@@ -611,8 +626,9 @@ type mode struct {
 	// dashboardAddr is --dashboard-bind-address, where "0" means no server.
 	dashboardAddr string
 	// outsideCluster is --outside-cluster: the operator runs on a Geass management cluster, not in the cluster it manages.
-	outsideCluster bool
-	operatorImage  string
+	outsideCluster    bool
+	operatorImage     string
+	secretsAgentImage string
 	// metricsStore and metricsTenant are where a customer's operator sends its cluster's metrics.
 	metricsStore  string
 	metricsTenant string
@@ -717,6 +733,8 @@ type controlPlaneHostOptions struct {
 	operatorImage     string
 	secretsAgentImage string
 	metricsStore      string
+	// consoleAddr is where the customers' console listens. "0" means no console.
+	consoleAddr string
 }
 
 // runControlPlanes runs only the GeassControlPlane controller, on a management cluster. It runs no data migrations,
@@ -740,18 +758,19 @@ func runControlPlanes(ctx context.Context, restConfig *rest.Config, o controlPla
 	if err != nil {
 		return err
 	}
+	namespace, err := os.ReadFile(serviceAccountNamespaceFile)
+	if err != nil {
+		return fmt.Errorf("read this pod's namespace: %w", err)
+	}
 	if err := (&controller.GeassControlPlaneReconciler{
 		Client:            mgr.GetClient(),
 		Scheme:            mgr.GetScheme(),
 		OperatorImage:     image,
 		SecretsAgentImage: o.secretsAgentImage,
 		MetricsStore:      o.metricsStore,
+		HostNamespace:     strings.TrimSpace(string(namespace)),
 	}).SetupWithManager(mgr); err != nil {
 		return err
-	}
-	namespace, err := os.ReadFile(serviceAccountNamespaceFile)
-	if err != nil {
-		return fmt.Errorf("read this pod's namespace: %w", err)
 	}
 	dashboards := &controller.DashboardsCertificate{
 		Client:    mgr.GetClient(),
@@ -759,6 +778,14 @@ func runControlPlanes(ctx context.Context, restConfig *rest.Config, o controlPla
 	}
 	if err := mgr.Add(dashboards); err != nil {
 		return err
+	}
+	if o.consoleAddr != "" && o.consoleAddr != "0" {
+		if err := mgr.Add(&console.Server{
+			Client: mgr.GetClient(), Namespace: strings.TrimSpace(string(namespace)), Addr: o.consoleAddr,
+			DashboardsSecret: controller.DashboardsSecretName,
+		}); err != nil {
+			return err
+		}
 	}
 	if o.metricsStore != "" {
 		if err := mgr.Add(&controller.FleetReporter{Client: mgr.GetClient(), Store: o.metricsStore}); err != nil {

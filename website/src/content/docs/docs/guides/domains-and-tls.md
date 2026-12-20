@@ -36,14 +36,13 @@ hostname over port 80, and visitors use 443. See
 
 ## HTTPS and certificates
 
-Geass gets certificates from Let's Encrypt for each service with **HTTPS** on. Geass needs a
-contact email to do this. Let's Encrypt keeps the email as the contact of your account. It refuses placeholder domains
-such as `example.com`.
+Geass gets certificates from Let's Encrypt for each service with **HTTPS** on. A contact email is optional. Let's
+Encrypt keeps the email as the contact of your account. It refuses placeholder domains such as `example.com`.
 
 To set or change the email, open **Settings** → **Domain**, enter the address in **Certificate email**, and click
 **Save email**.
 
-After the cluster has an email, Geass starts to issue certificates within seconds. You must still do these things
+After cert-manager is ready, Geass starts to issue certificates within seconds. You must still do these things
 yourself:
 
 - **DNS.** Let's Encrypt checks a hostname over HTTP, so the name must already point to your server. Create the record

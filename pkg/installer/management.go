@@ -148,6 +148,17 @@ func (s *UpgradeControlPlaneHost) Run() error {
 	if err := applyControlPlaneHost(s.Name(), s.Plan.Target); err != nil {
 		return err
 	}
+	// Earlier releases made an account for rungeass, which nothing uses now. Its token could write customers' Secrets.
+	for _, obj := range []string{"rolebinding/rungeass", "role/rungeass"} {
+		if _, err := kubectl(s.Name(), nil, "-n", "geass-customers", "delete", obj, "--ignore-not-found"); err != nil {
+			return err
+		}
+	}
+	for _, obj := range []string{"secret/rungeass-token", "serviceaccount/rungeass"} {
+		if _, err := kubectl(s.Name(), nil, "-n", controlPlaneHostNamespace, "delete", obj, "--ignore-not-found"); err != nil {
+			return err
+		}
+	}
 	return applyFleetAlertsReceiver(s.Name(), strings.TrimSpace(os.Getenv(alertsSlackWebhookEnv)))
 }
 

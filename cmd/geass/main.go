@@ -226,6 +226,10 @@ func installSteps(opts installer.Options) ([]installer.Step, func() installer.Ne
 		ready,
 		// And for the dashboard at the public IP address, which needs a certificate. It never fails either.
 		address,
+		// A management server's sign-up service and the console where customers connect their servers.
+		&installer.ConsoleDeploy{
+			Options: opts.Management, Backups: opts.EtcdSnapshots.Destination, Skip: !opts.Management.Enable,
+		},
 	}), summary
 }
 

@@ -95,8 +95,6 @@ Know these limits before you commit:
   their operating system up to date, and you replace a server that fails.
 - **One server is one point of failure.** To keep a database running when a server is lost, use three servers. See
   [High availability](/docs/operations/high-availability/).
-- **HTTPS needs an email address.** Let's Encrypt needs a contact address before Geass can get certificates. See
-  [Set the certificate email](/docs/getting-started/connect-domain/#1-set-the-certificate-email).
 - **Two roles for people.** People in the dashboard are admins or viewers. Their role comes from their role in your
   organization. See [Roles](/docs/getting-started/sign-in/#roles).
 - **Some features are experimental.** Servers that Geass creates at a cloud are experimental. Only the Amazon EC2

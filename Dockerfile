@@ -42,6 +42,7 @@ WORKDIR /workspace
 COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/geass-secrets/ cmd/geass-secrets/
+COPY internal/netcheck/ internal/netcheck/
 COPY pkg/ pkg/
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags "-s -w" -o geass-secrets ./cmd/geass-secrets
 

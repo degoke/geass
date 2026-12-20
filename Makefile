@@ -58,7 +58,7 @@ fmt: ## Run go fmt against code.
 .PHONY: stub-installer-assets
 stub-installer-assets: ## Create placeholder embed assets for vet, lint, and test.
 	mkdir -p pkg/installer/assets
-	@touch $(INSTALLER_OPERATOR_TAR) $(INSTALLER_OPERATOR_MANIFESTS) $(INSTALLER_HOST_MANIFESTS)
+	@touch $(INSTALLER_OPERATOR_TAR) $(INSTALLER_OPERATOR_MANIFESTS) $(INSTALLER_HOST_MANIFESTS) $(INSTALLER_AUTH_TAR)
 
 .PHONY: vet
 vet: stub-installer-assets ## Run go vet against code.
@@ -255,6 +255,8 @@ OPERATOR_IMAGE ?= geass-operator:$(GEASS_VERSION)
 INSTALLER_OPERATOR_TAR ?= pkg/installer/assets/geass-operator.tar
 INSTALLER_OPERATOR_MANIFESTS ?= pkg/installer/assets/operator.yaml
 INSTALLER_HOST_MANIFESTS ?= pkg/installer/assets/control-plane-host.yaml
+AUTH_IMAGE ?= geass-auth:$(GEASS_VERSION)
+INSTALLER_AUTH_TAR ?= pkg/installer/assets/geass-auth.tar
 GEASS_GOOS ?= linux
 GEASS_GOARCH ?= amd64
 
@@ -271,6 +273,9 @@ prepare-installer-assets: require-docker manifests generate kustomize ## Build o
 	mkdir -p pkg/installer/assets
 	$(CONTAINER_TOOL) build --platform linux/$(GEASS_GOARCH) --build-arg VERSION=$(GEASS_VERSION) -t $(OPERATOR_IMAGE) .
 	$(CONTAINER_TOOL) save $(OPERATOR_IMAGE) -o $(INSTALLER_OPERATOR_TAR)
+	# The sign-up service of a management server (auth/).
+	$(CONTAINER_TOOL) build --platform linux/$(GEASS_GOARCH) -t $(AUTH_IMAGE) auth
+	$(CONTAINER_TOOL) save $(AUTH_IMAGE) -o $(INSTALLER_AUTH_TAR)
 	# The manifests must name the image saved above. The checked-in kustomization names a placeholder
 	# (controller:latest) that no node has, so without this the operator stays in ImagePullBackOff and the
 	# install never finishes. The placeholder is put back so the working tree is left as it was found.

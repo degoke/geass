@@ -7,7 +7,7 @@ Each entry is a short definition and a link to the page that explains it.
 
 ## A
 
-**ACME email.** The contact address for the Let's Encrypt account of the cluster. The dashboard calls it the **Certificate email**. Without it, Geass creates no certificate issuer. See [Set the certificate email](/docs/getting-started/connect-domain/#1-set-the-certificate-email).
+**ACME email.** The contact address for the Let's Encrypt account of the cluster. The dashboard calls it the **Certificate email**. It is optional. See [Check the certificate issuer](/docs/getting-started/connect-domain/#1-check-the-certificate-issuer).
 
 **Add-on.** A platform component that Geass installs on your servers. Examples are cert-manager, monitoring, Longhorn, logging, and the serverless add-on. You turn add-ons on and off in **Settings** → **Add-ons**. See [Versions Geass pins](/docs/reference/configuration/#versions-geass-pins).
 

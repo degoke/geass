@@ -291,19 +291,16 @@ func TestTheIssuerWaitsUntilTheApiServerServesCertManagersKinds(t *testing.T) {
 	f.issuer(t)
 }
 
-func TestWithoutAnEmailNoIssuerIsCreatedAndTheConditionSaysWhatToDo(t *testing.T) {
+func TestWithoutAnEmailTheIssuerIsCreatedWithNoContact(t *testing.T) {
 	f := newIssuerFixture(t, issuerCluster(""), true)
 
-	require.Zero(t, f.reconcile(), "nothing to retry: setting the email changes the cluster, which reconciles it")
+	f.reconcile()
 
-	f.noIssuer(t)
-	require.Zero(t, f.calls.issuerCreates)
-	condition := f.condition(t)
-	require.Equal(t, metav1.ConditionFalse, condition.Status)
-	require.Equal(t, issuerReasonEmailMissing, condition.Reason)
-	require.Contains(t, condition.Message, "spec.addons.certManager.acmeEmail", "says where to set it")
-	require.Contains(t, condition.Message, "GEASS_ACME_EMAIL", "and how the installer sets it")
-	require.Contains(t, condition.Message, "certificates cannot be issued", "and what it costs")
+	issuer := f.issuer(t)
+	_, found, _ := unstructured.NestedFieldNoCopy(issuer.Object, "spec", "acme", "email")
+	require.False(t, found, "Let's Encrypt registers an account with no contact")
+	require.Equal(t, 1, f.calls.issuerCreates)
+	require.NotEqual(t, "ACMEEmailMissing", f.condition(t).Reason)
 }
 
 func TestABlankEmailIsTreatedAsNoEmail(t *testing.T) {
@@ -311,25 +308,21 @@ func TestABlankEmailIsTreatedAsNoEmail(t *testing.T) {
 
 	f.reconcile()
 
-	f.noIssuer(t)
-	require.Equal(t, issuerReasonEmailMissing, f.condition(t).Reason, "an issuer with a blank contact would only be refused by Let's Encrypt")
+	_, found, _ := unstructured.NestedFieldNoCopy(f.issuer(t).Object, "spec", "acme", "email")
+	require.False(t, found, "a blank contact would be refused by Let's Encrypt")
 }
 
-func TestAClusterWithoutAnEmailIsStillReadyAndSaysWhyHttpsIsMissing(t *testing.T) {
+func TestAClusterWithoutAnEmailGetsItsIssuerFromAFullReconcile(t *testing.T) {
 	f := newIssuerFixture(t, issuerCluster(""), true)
 
-	result, err := f.r.Reconcile(context.Background(), reconcileRequest(f.cluster))
-	require.NoError(t, err, "a missing email is reported, not failed on")
+	_, err := f.r.Reconcile(context.Background(), reconcileRequest(f.cluster))
+	require.NoError(t, err)
 
 	latest := &geassv1alpha1.GeassCluster{}
 	require.NoError(t, f.c.Get(context.Background(), client.ObjectKeyFromObject(f.cluster), latest))
-	require.True(t, conditionIsTrue(latest.Status.Conditions, platform.ConditionReady), "the cluster runs workloads without an issuer")
-	require.True(t, conditionIsTrue(latest.Status.Conditions, platform.ConditionAddonsReady))
-	condition := meta.FindStatusCondition(latest.Status.Conditions, platform.ConditionClusterIssuerReady)
-	require.NotNil(t, condition, "the cluster's own status write must not have wiped the issuer's condition")
-	require.Equal(t, issuerReasonEmailMissing, condition.Reason)
-	f.noIssuer(t)
-	require.Zero(t, result.RequeueAfter, "a ready cluster is not made to reconcile on a timer for the sake of its issuer")
+	require.True(t, conditionIsTrue(latest.Status.Conditions, platform.ConditionReady))
+	require.NotNil(t, meta.FindStatusCondition(latest.Status.Conditions, platform.ConditionClusterIssuerReady))
+	f.issuer(t)
 }
 
 func TestAnIssuerIsCreatedByAFullReconcileOfAClusterThatHasAnEmail(t *testing.T) {
@@ -646,7 +639,6 @@ func TestTheIssuerWatchIsStartedOnceCertManagerIsReady(t *testing.T) {
 
 func TestAWatchThatCouldNotBeStartedIsTriedAgain(t *testing.T) {
 	attempts := 0
-	// No email and no issuer: nothing else would ask to be looked at again.
 	f := newIssuerFixture(t, issuerCluster(""), true)
 	f.r.watchClusterIssuers = func() error {
 		attempts++
@@ -657,6 +649,7 @@ func TestAWatchThatCouldNotBeStartedIsTriedAgain(t *testing.T) {
 	}
 
 	require.Equal(t, clusterIssuerRetry, f.reconcile(), "without the watch a deleted issuer would go unnoticed, so try again")
+	certManagerReports(t, f, "True", "")
 	require.Zero(t, f.reconcile(), "and once it is running there is nothing to retry")
 	require.Zero(t, f.reconcile())
 	require.Equal(t, 2, attempts)

@@ -15,12 +15,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
+	"github.com/degoke/geass/internal/netcheck"
 	"github.com/degoke/geass/pkg/secretsnode"
 )
 
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "netcheck":
+			// A hosted cluster's nodes have this image and not the operator's, so the network policy check runs it.
+			os.Exit(netcheck.Run(os.Args[2:], os.Stdout, os.Stderr))
 		case secretsnode.InstallExecCommand:
 			exitOn(secretsnode.InstallExec(argOr(2, secretsnode.ExecDir)))
 			return
