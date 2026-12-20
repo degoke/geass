@@ -65,7 +65,7 @@ Each entry is a short definition and a link to the page that explains it.
 
 ## D
 
-**Dashboard.** The web interface of your cluster. Geass hosts it at an address of its own, and you sign in with your Geass account. See [Introduction](/docs/overview/introduction/).
+**Dashboard.** The web interface of your cluster, in the Geass console. You sign in with your Geass account. See [Introduction](/docs/overview/introduction/).
 
 **Dashboard URL.** The public HTTPS address of the dashboard, `https://<subdomain>.<root domain>`, set in **Settings** → **Domain**. See [Domains and TLS](/docs/guides/domains-and-tls/).
 
@@ -140,6 +140,8 @@ Each entry is a short definition and a link to the page that explains it.
 **Observer.** A workspace token role that reads everything a viewer can, plus logs and variable names. An observer changes nothing. See [People and API tokens](/docs/guides/users-and-tokens/#roles).
 
 **Operator.** The program that Geass runs beside the control plane of your cluster. It makes your servers match the settings of your projects. See [How it works](/docs/overview/how-it-works/).
+
+**Organization address.** The address of your organization under the Geass domain, for example `acme.<domain>`. It comes from the name of the organization when the first server joins, and does not change after that. GitHub sends webhooks to it. See [GitHub](/docs/guides/connectors/github/).
 
 **Orphan machine.** A machine at a cloud that belongs to a pool but to no node, so it might still be billing you. A pool reports the machine. The pool deletes it only if **Machines no node owns** is **Delete**. See [Node pools](/docs/guides/node-pools/#machines-no-node-owns).
 

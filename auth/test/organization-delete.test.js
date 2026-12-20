@@ -38,11 +38,18 @@ const internal = (path, body, cookie) => fetch(U + path, {
 });
 const count = async (sql, args) => Number((await pool.query(sql, args)).rows[0].n);
 
-test("an owner deletes the organization, its clients, its resource, and its keys", { skip: !databaseURL }, async () => {
+test("an owner deletes the organization and its keys, and the shared command line client stays", { skip: !databaseURL }, async () => {
   const up = await post("/sign-up/email", { name: "Ada", email: "ada@delete.test", password: "correct horse battery" });
   const ada = cookieOf(up.res);
   const org = (await post("/organization/create", { name: "Acme", slug: "acme" }, ada)).data;
-  assert.equal((await internal("/internal/clients", { organizationId: org.id, origin: "https://c-1.app.example.com" }, ada)).status, 200);
+  assert.equal((await internal("/internal/cli-client", {}, ada)).status, 200);
+  // Releases before the front door made a client and a resource for each organization's dashboard.
+  const legacy = (table, id, extra) => pool.query(
+    `insert into "${table}" select (jsonb_populate_record(null::"${table}", to_jsonb(t) || jsonb_build_object('id', $1::text, 'metadata', $2::jsonb) || $3::jsonb)).* from "${table}" t limit 1`,
+    [id, JSON.stringify({ organizationId: org.id }), JSON.stringify(extra)],
+  );
+  await legacy("oauthClient", "legacy-client", { clientId: "legacy-client" });
+  await legacy("oauthResource", "legacy-resource", { identifier: "https://c-1.app.example.com" });
   const key = await fetch(`${U}/internal/api-keys/create`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-geass-internal": "1", "x-geass-organization": org.id, authorization: `Bearer ${keyCredential("internal", org.id)}` },
@@ -57,7 +64,7 @@ test("an owner deletes the organization, its clients, its resource, and its keys
   assert.equal((await internal("/internal/organizations/delete", { organizationId: org.id, confirmName: "acme" }, ada)).status, 400, "the name must match");
   assert.equal((await post("/organization/delete", { organizationId: org.id }, ada)).status, 404, "Better Auth's own route stays closed");
 
-  assert.equal(await count(`select count(*) as n from "oauthClient" where metadata::jsonb ->> 'organizationId' = $1`, [org.id]), 2, "before: the two clients");
+  assert.equal(await count(`select count(*) as n from "oauthClient" where metadata::jsonb ->> 'organizationId' = $1`, [org.id]), 1, "before: the old dashboard client");
   assert.equal(await count(`select count(*) as n from "oauthResource" where metadata::jsonb ->> 'organizationId' = $1`, [org.id]), 1);
   assert.equal(await count('select count(*) as n from "apikey" where "referenceId" = $1', [org.id]), 1);
 
@@ -65,8 +72,10 @@ test("an owner deletes the organization, its clients, its resource, and its keys
   assert.equal(deleted.status, 200);
   assert.equal(await count('select count(*) as n from "organization" where id = $1', [org.id]), 0);
   assert.equal(await count('select count(*) as n from "member" where "organizationId" = $1', [org.id]), 0);
-  assert.equal(await count(`select count(*) as n from "oauthClient" where metadata::jsonb ->> 'organizationId' = $1`, [org.id]), 0, "the dashboard's and the command line's clients");
+  assert.equal(await count(`select count(*) as n from "oauthClient" where metadata::jsonb ->> 'organizationId' = $1`, [org.id]), 0, "the old dashboard client");
   assert.equal(await count(`select count(*) as n from "oauthResource" where metadata::jsonb ->> 'organizationId' = $1`, [org.id]), 0);
   assert.equal(await count('select count(*) as n from "apikey" where "referenceId" = $1', [org.id]), 0);
+  assert.equal(await count(`select count(*) as n from "oauthClient" where metadata::jsonb ->> 'purpose' = 'cli'`), 1, "the shared command line client");
+  assert.equal(await count(`select count(*) as n from "oauthResource" where identifier = $1`, [U]), 1, "the shared resource");
   assert.equal((await post("/organization/create", { name: "Acme again", slug: "acme-again" }, ada)).status, 200, "the owner can start again");
 });

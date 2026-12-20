@@ -66,6 +66,13 @@ test("an organization's keys are made by owners and admins, and work only for th
   assert.equal((await keys("verify", acme.id, { key: "gsw_not-a-key" })).data.valid, false);
   assert.equal((await keys("create", acme.id, { configId: "workspace", name: "x", actorUserId: eve.id })).status, 403, "someone outside the organization cannot make one");
 
+  const lookup = (key, token = "internal") => fetch(`${U}/internal/api-keys/organization`, {
+    method: "POST", headers: { "content-type": "application/json", "x-geass-internal": "1", authorization: `Bearer ${token}` }, body: JSON.stringify({ key }),
+  });
+  assert.equal((await (await lookup(made.data.key)).json()).organizationId, acme.id, "the console finds the key's organization");
+  assert.equal((await lookup("gsw_not-a-key")).status, 404);
+  assert.equal((await lookup(made.data.key, keyCredential("internal", acme.id))).status, 401, "only the console asks");
+
   const list = await keys("list", acme.id, {});
   assert.equal(list.data.keys.length, 1);
   assert.equal(list.data.keys[0].key, undefined, "a list never has the key");

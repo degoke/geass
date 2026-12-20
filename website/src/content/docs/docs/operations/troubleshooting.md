@@ -79,14 +79,14 @@ deployment in it.
 ## The dashboard and sign-in
 
 **The dashboard does not load.**
-Make sure that you use the address of your dashboard from your Geass account. Geass makes the dashboard when you connect
-your first server. Until then, the dashboard does not exist. See [Connect a server](/docs/getting-started/add-servers/).
+Make sure that you use the address of the console. Until your first server joins, the console shows **Add your first
+server**. See [Connect a server](/docs/getting-started/add-servers/).
 
 **The sign-in page shows an error.**
 See [Troubleshooting](/docs/getting-started/sign-in/#troubleshooting) on the sign-in page.
 
 **Signing in works, then the dashboard asks for a sign-in again.**
-The browser dropped the session cookie. Allow cookies for the address of the dashboard.
+The browser dropped the session cookie. Allow cookies for the address of the console.
 
 **"viewer role cannot access this".**
 You are a member of your organization, so you are a viewer. Viewers can read, but they cannot change anything, read

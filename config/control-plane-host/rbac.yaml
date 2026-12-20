@@ -23,10 +23,10 @@ rules:
 - apiGroups: [coordination.k8s.io]
   resources: [leases]
   verbs: [get, list, watch, create, update, patch, delete]
-# The dashboards and console settings, which the installer writes.
+# The console settings, which the installer writes. Delete is for the certificates of deleted organizations.
 - apiGroups: [""]
   resources: [secrets]
-  verbs: [get, list, watch]
+  verbs: [get, list, watch, delete]
 # The console's Ingress.
 - apiGroups: [networking.k8s.io]
   resources: [ingresses]

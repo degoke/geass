@@ -194,8 +194,8 @@ hooks that the person made.
 `geass login` signs in without a password, and you do not paste a token. The command shows a short code, and waits
 while you approve the code in your Geass account. See [Command line](/docs/guides/command-line/#sign-in).
 
-1. Run `geass login --url https://geass.example.com`. The command prints an address and a code. It also opens the page
-   in your browser.
+1. Run `geass login --url https://console.example.com`. The command prints an address and a code. It also opens the page
+   in your browser. To work in an organization other than your first one, add `--org ORGANIZATION_ID`.
 2. Sign in to your Geass account if it asks. The page **Sign in the command line** opens, with the code filled in.
 3. Make sure that the code on the page is the code in your terminal, and click **Approve**.
 

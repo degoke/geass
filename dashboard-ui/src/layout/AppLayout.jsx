@@ -17,6 +17,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  ShieldCheck,
   Sun,
 } from "lucide-react";
 import { action, list, resourceName } from "@/lib/api";
@@ -36,6 +37,9 @@ import { GeassLogo } from "@/components/GeassLogo";
 import { DeployControls } from "@/components/DeployControls";
 import { ClusterStartingBanner } from "@/components/ClusterStartingBanner";
 import { DomainSetupBanner } from "@/components/DomainSetupBanner";
+import { OrganizationMenu } from "@/components/OrganizationMenu";
+import { signOutOfConsole, useConsole } from "@/lib/console";
+import { useDashboardOptions } from "@/lib/options";
 
 const NAV_ICONS = {
   projects: FolderKanban,
@@ -141,6 +145,7 @@ function ScopeSwitcher({ data }) {
 
 export function AppLayout({ children }) {
   const { data, refetch } = useBootstrap();
+  const { data: consoleInfo } = useConsole(!useDashboardOptions().embedded);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const search = useRouterState({ select: (state) => state.location.search || {} });
   const navigate = useNavigate();
@@ -173,6 +178,10 @@ export function AppLayout({ children }) {
   };
 
   const signOut = () => {
+    if (consoleInfo) {
+      signOutOfConsole();
+      return;
+    }
     action("/logout")
       .then(() => window.location.reload())
       .catch((error) => alertError(error.message));
@@ -182,6 +191,7 @@ export function AppLayout({ children }) {
     <div className="rw-shell">
       <TopBar
         data={data}
+        consoleInfo={consoleInfo}
         project={project}
         projectSlug={projectSlug}
         projects={projects}
@@ -236,6 +246,7 @@ export function AppLayout({ children }) {
 
 function TopBar({
   data,
+  consoleInfo,
   project,
   projectSlug,
   projects,
@@ -260,7 +271,7 @@ function TopBar({
         <GeassLogo height={24} width={91} />
       </Link>
 
-      <ScopeSwitcher data={data} />
+      {consoleInfo ? <OrganizationMenu info={consoleInfo} /> : <ScopeSwitcher data={data} />}
 
       {inProject ? (
         <>
@@ -337,6 +348,9 @@ function TopBar({
               </Menu.Item>
             ))}
             <Menu.Divider />
+            {consoleInfo ? (
+              <Menu.Item leftSection={<ShieldCheck size={14} />} component="a" href="/auth/security">Sign-in security</Menu.Item>
+            ) : null}
             <Menu.Item leftSection={<LogOut size={14} />} color="red" onClick={onSignOut}>Sign out</Menu.Item>
           </Menu.Dropdown>
         </Menu>

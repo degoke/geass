@@ -48,15 +48,17 @@ The server needs no inbound port for the control plane. Its agent opens an outbo
 
 ## Connect your first server
 
-Your dashboard does not exist before your first server. So you connect the first server from your Geass account:
+Before your organization has a server, the console shows **Add your first server**. Only an owner or an admin can add a
+server.
 
-1. Open your Geass account.
-2. Start to connect a server.
-3. Enter the values for **A server I have**, as the next section tells you.
-4. Wait until the server is ready. Then open your dashboard. See
-   [Open your dashboard](/docs/getting-started/sign-in/#open-your-dashboard).
+1. Open the console.
+2. Click **Show the command**.
+3. Copy the command. It works one time, for one hour.
+4. On the server, run the command as root.
+5. Wait until the console shows your projects. The first server takes a few minutes, because Geass also starts your
+   cluster.
 
-To connect more servers, use **Add server** in the dashboard.
+To add more servers, open **Cluster**, and click **Add server** under **Nodes**. Then do steps 3 to 5 again.
 
 ## Add a server from the dashboard or the command line
 

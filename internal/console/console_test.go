@@ -20,6 +20,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -28,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
+	"github.com/degoke/geass/pkg/frontdoor"
 )
 
 const (
@@ -39,9 +41,8 @@ const (
 // fakeAuth is geass-auth: the cookie "session=<role>" is a signed-in person of testOrg with that role, "session=none" a
 // person with no organization.
 type fakeAuth struct {
-	clients  int
-	proxied  string
-	lastBody map[string]string
+	clients int
+	proxied string
 	// proxiedHeaders are the headers of the last request the proxy forwarded.
 	proxiedHeaders http.Header
 	// sessionIP is the X-Forwarded-For of the last session lookup.
@@ -66,7 +67,7 @@ func (f *fakeAuth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if role == "none" {
 			org = ""
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"user": map[string]string{"email": "ada@acme.dev"},
+		_ = json.NewEncoder(w).Encode(map[string]any{"user": map[string]string{"id": "u-ada", "email": "ada@acme.dev"},
 			"session": map[string]any{"activeOrganizationId": org}})
 	case "/auth/api/organization/get-full-organization":
 		_ = json.NewEncoder(w).Encode(map[string]string{"id": testOrg, "name": "Acme"})
@@ -83,16 +84,49 @@ func (f *fakeAuth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"role": role})
-	case "/internal/clients":
-		if r.Header.Get("Authorization") != "Bearer internal-token" || r.Header.Get("X-Session-Cookie") != "session=owner" ||
-			r.Header.Get("X-Geass-Internal") != "1" {
+	case "/auth/api/oauth2/userinfo":
+		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !strings.HasPrefix(token, "at-") {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"sub": "u-" + token, "email": "bob@acme.dev"})
+	case "/internal/members/role":
+		if !f.internal(r) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		role := strings.TrimPrefix(body["userId"], "u-at-")
+		if body["organizationId"] != testOrg && body["organizationId"] != "" || role == "none" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"organizationId": testOrg, "role": role})
+	case "/internal/api-keys/organization":
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if !f.internal(r) || body["key"] != "gsw_good" && body["key"] != "gsh_hook" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"organizationId": testOrg})
+	case "/internal/organizations/slug":
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if !f.internal(r) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"slug": map[string]string{testOrg: "Acme Labs!"}[body["organizationId"]]})
+	case "/internal/cli-client":
+		if !f.internal(r) || (f.clients == 0 && r.Header.Get("X-Session-Cookie") == "") {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		f.clients++
-		_ = json.NewDecoder(r.Body).Decode(&f.lastBody)
-		_ = json.NewEncoder(w).Encode(map[string]string{"clientId": "client-1", "clientSecret": "s3cret",
-			"cliClientId": "cli-1", "resource": f.lastBody["origin"]})
+		_ = json.NewEncoder(w).Encode(map[string]string{"clientId": "cli-1"})
 	default:
 		f.proxied = r.URL.Path
 		f.proxiedHeaders = r.Header.Clone()
@@ -100,12 +134,24 @@ func (f *fakeAuth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (f *fakeAuth) internal(r *http.Request) bool {
+	return r.Header.Get("Authorization") == "Bearer internal-token" && r.Header.Get("X-Geass-Internal") == "1"
+}
+
+// fakeDashboard is a customer's dashboard: it keeps the last request it got.
+type fakeDashboard struct {
+	controlPlane string
+	path         string
+	headers      http.Header
+}
+
 type fixture struct {
-	t       *testing.T
-	console *Console
-	auth    *fakeAuth
-	handler http.Handler
-	now     time.Time
+	t         *testing.T
+	console   *Console
+	auth      *fakeAuth
+	handler   http.Handler
+	now       time.Time
+	dashboard *fakeDashboard
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -117,12 +163,22 @@ func newFixture(t *testing.T) *fixture {
 	server := httptest.NewTLSServer(auth)
 	t.Cleanup(server.Close)
 	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
-	f := &fixture{t: t, auth: auth, now: time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)}
+	f := &fixture{t: t, auth: auth, now: time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC), dashboard: &fakeDashboard{}}
+	dash := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.dashboard.path, f.dashboard.headers = r.URL.Path, r.Header.Clone()
+		_, _ = io.WriteString(w, "dashboard")
+	}))
+	t.Cleanup(dash.Close)
 	f.console = &Console{
 		Client: fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&geassv1alpha1.GeassControlPlane{}).Build(),
 		Config: Config{Host: testHost, Domain: "app.example.com", Address: "203.0.113.9", Namespace: ns,
 			AuthURL: server.URL, AuthCA: ca, AuthToken: "internal-token"},
 		Now: func() time.Time { return f.now },
+		DashboardURL: func(cp string) string {
+			f.dashboard.controlPlane = cp
+			return dash.URL
+		},
+		UI: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "the app") }),
 	}
 	h, err := f.console.Handler()
 	require.NoError(t, err)
@@ -146,11 +202,21 @@ func (f *fixture) do(method, target, role string, origin bool) *httptest.Respons
 var commandToken = regexp.MustCompile(`/join/(gjt_[A-Za-z0-9]+)`)
 
 func (f *fixture) joinToken() string {
-	rec := f.do(http.MethodPost, "/join-tokens", "owner", true)
+	rec := f.do(http.MethodPost, "/console/join-tokens", "owner", true)
 	require.Equal(f.t, http.StatusOK, rec.Code)
 	m := commandToken.FindStringSubmatch(rec.Body.String())
-	require.NotNil(f.t, m, "the page shows the command")
+	require.NotNil(f.t, m, "the answer has the command")
 	return m[1]
+}
+
+func (f *fixture) request(method, target string, header map[string]string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, target, nil)
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	return rec
 }
 
 func (f *fixture) markReady() {
@@ -168,25 +234,28 @@ func (f *fixture) markReady() {
 
 func TestAPersonWhoIsNotSignedInIsSentToSignIn(t *testing.T) {
 	f := newFixture(t)
-	rec := f.do(http.MethodGet, "/", "", false)
+	rec := f.do(http.MethodGet, "/projects", "", false)
 	require.Equal(t, http.StatusSeeOther, rec.Code)
-	require.Equal(t, "/auth/sign-in", rec.Header().Get("Location"))
+	require.Equal(t, "/auth/sign-in?next=%2Fprojects", rec.Header().Get("Location"))
+	require.Equal(t, "the app", f.do(http.MethodGet, "/projects", "member", false).Body.String())
+	require.Equal(t, http.StatusUnauthorized, f.do(http.MethodGet, "/api/bootstrap", "", false).Code)
 }
 
-func TestAPersonWithNoOrganizationIsSentToMakeOne(t *testing.T) {
+func TestMeSaysWhereThePersonIs(t *testing.T) {
 	f := newFixture(t)
-	rec := f.do(http.MethodGet, "/", "none", false)
-	require.Equal(t, http.StatusSeeOther, rec.Code)
-	require.Equal(t, "/auth/organization", rec.Header().Get("Location"))
+	var me map[string]any
+	require.NoError(t, json.Unmarshal(f.do(http.MethodGet, "/console/me", "owner", false).Body.Bytes(), &me))
+	require.Equal(t, map[string]any{"email": "ada@acme.dev", "organization": testOrg, "role": "owner", "cluster": "none", "canConnect": true}, me)
+	require.NoError(t, json.Unmarshal(f.do(http.MethodGet, "/console/me", "none", false).Body.Bytes(), &me))
+	require.Equal(t, "", me["organization"])
+	require.Equal(t, 1, f.auth.clients, "the first person signed in makes the command line's client")
 }
 
 func TestOnlyOwnersAndAdminsGetAJoinCommand(t *testing.T) {
 	f := newFixture(t)
-	require.Contains(t, f.do(http.MethodGet, "/", "owner", false).Body.String(), "Show the command")
-	member := f.do(http.MethodGet, "/", "member", false).Body.String()
-	require.NotContains(t, member, "Show the command")
-	require.Equal(t, http.StatusForbidden, f.do(http.MethodPost, "/join-tokens", "member", true).Code)
-	require.Equal(t, http.StatusForbidden, f.do(http.MethodPost, "/join-tokens", "owner", false).Code, "a post from another site is refused")
+	f.joinToken()
+	require.Equal(t, http.StatusForbidden, f.do(http.MethodPost, "/console/join-tokens", "member", true).Code)
+	require.Equal(t, http.StatusForbidden, f.do(http.MethodPost, "/console/join-tokens", "owner", false).Code, "a post from another site is refused")
 }
 
 func TestTheFirstJoinMakesTheControlPlaneAndWaitsForIt(t *testing.T) {
@@ -202,22 +271,7 @@ func TestTheFirstJoinMakesTheControlPlaneAndWaitsForIt(t *testing.T) {
 	require.Equal(t, testOrg, cp.Labels[LabelOrganization])
 	require.Equal(t, cp.Name+"-api.app.example.com", cp.Spec.APIHost)
 	require.Equal(t, "203.0.113.9", cp.Spec.Address)
-	require.Equal(t, cp.Name+".app.example.com", cp.Spec.Dashboard.Host)
-	oidc := cp.Spec.Dashboard.OIDC
-	require.Equal(t, "https://"+testHost+"/auth/api", oidc.Issuer)
-	require.Equal(t, "client-1", oidc.ClientID)
-	require.Equal(t, map[string]string{"organization_id": testOrg}, oidc.RequireClaim)
-	require.Equal(t, int32(5), oidc.RefreshMinutes, "role changes and removals reach the dashboard within minutes")
-	require.True(t, oidc.AccessTokens.Enabled, "the command line's access tokens")
-	require.Equal(t, "https://"+cp.Name+".app.example.com", oidc.AccessTokens.Audience)
-	require.Equal(t, "https://"+cp.Name+".app.example.com", f.auth.lastBody["origin"])
-	creds := &corev1.Secret{}
-	require.NoError(t, f.console.Client.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: oidc.CredentialRef.Name}, creds))
-	require.Equal(t, "s3cret", string(creds.Data["clientSecret"]))
-
-	f.do(http.MethodGet, "/join/"+token+"?try=1", "", false)
-	f.joinToken()
-	require.Equal(t, 1, f.auth.clients, "a second join command does not make a second client")
+	require.Equal(t, testHost, cp.Spec.Dashboard.Host, "the dashboard is behind the console")
 }
 
 func TestTheJoinScriptIsServedOnceTheClusterRuns(t *testing.T) {
@@ -236,9 +290,7 @@ func TestTheJoinScriptIsServedOnceTheClusterRuns(t *testing.T) {
 	require.Contains(t, again, "expired or was used")
 	require.Contains(t, again, "exit 1")
 
-	page := f.do(http.MethodGet, "/", "member", false).Body.String()
-	require.Contains(t, page, "Open dashboard")
-	require.Contains(t, page, "https://"+ControlPlaneName(testOrg)+".app.example.com/auth/oidc/login")
+	require.Contains(t, f.do(http.MethodGet, "/console/me", "member", false).Body.String(), `"cluster":"ready"`)
 }
 
 func TestAnExpiredOrUnknownTokenGetsAScriptThatFails(t *testing.T) {
@@ -258,7 +310,7 @@ func TestAuthPagesGoToGeassAuthButItsInternalAPIDoesNot(t *testing.T) {
 	f := newFixture(t)
 	require.Equal(t, "auth page", f.do(http.MethodGet, "/auth/sign-up", "", false).Body.String())
 	require.Equal(t, "/auth/sign-up", f.auth.proxied)
-	require.Equal(t, http.StatusNotFound, f.do(http.MethodPost, "/internal/clients", "", false).Code)
+	require.Equal(t, http.StatusNotFound, f.do(http.MethodPost, "/internal/cli-client", "", false).Code)
 }
 
 func TestTheControlPlaneNameIsAHostLabel(t *testing.T) {
@@ -303,6 +355,7 @@ func TestTheProxyPassesTheVisitorsAddressAndDropsInternalHeaders(t *testing.T) {
 	require.Empty(t, f.auth.proxiedHeaders.Get("X-Session-Cookie"))
 
 	page := httptest.NewRequest(http.MethodGet, "/", nil)
+	page.AddCookie(&http.Cookie{Name: "session", Value: "owner"})
 	page.Header.Set("X-Forwarded-For", "198.51.100.8")
 	f.handler.ServeHTTP(httptest.NewRecorder(), page)
 	require.Equal(t, "198.51.100.8", f.auth.sessionIP, "the console's own lookups count against the visitor")
@@ -353,17 +406,10 @@ func TestAnOrganizationHasAtMostTenUnusedJoinCommands(t *testing.T) {
 	for range maxOpenTokens {
 		f.joinToken()
 	}
-	require.Equal(t, http.StatusTooManyRequests, f.do(http.MethodPost, "/join-tokens", "owner", true).Code)
+	require.Equal(t, http.StatusTooManyRequests, f.do(http.MethodPost, "/console/join-tokens", "owner", true).Code)
 }
 
-func TestAPersonRemovedFromTheirActiveOrganizationIsSentToChooseAnother(t *testing.T) {
-	f := newFixture(t)
-	rec := f.do(http.MethodGet, "/", "removed", false)
-	require.Equal(t, http.StatusSeeOther, rec.Code, "not a server error")
-	require.Equal(t, "/auth/organization", rec.Header().Get("Location"))
-}
-
-func TestTheOrganizationsOperatorGetsItsKeyCredential(t *testing.T) {
+func TestTheOrganizationsOperatorGetsItsKeys(t *testing.T) {
 	f := newFixture(t)
 	f.do(http.MethodGet, "/join/"+f.joinToken(), "", false)
 	secret := &corev1.Secret{}
@@ -372,10 +418,148 @@ func TestTheOrganizationsOperatorGetsItsKeyCredential(t *testing.T) {
 	require.Equal(t, f.console.Config.AuthURL, string(secret.Data[EnvAuthURL]))
 	require.Equal(t, f.console.Config.AuthCA, string(secret.Data[EnvAuthCA]))
 	require.Equal(t, KeyCredential("internal-token", testOrg), string(secret.Data[EnvAuthCredential]))
-	require.Equal(t, "https://"+testHost+"/auth/api", string(secret.Data[EnvAuthIssuer]))
-	require.Equal(t, "cli-1", string(secret.Data[EnvAuthCLIClientID]))
-	require.Equal(t, "https://"+ControlPlaneName(testOrg)+".app.example.com", string(secret.Data[EnvAuthResource]))
+	require.Equal(t, frontdoor.Key("internal-token", testOrg), string(secret.Data[frontdoor.EnvKey]))
 	require.NotEqual(t, KeyCredential("internal-token", testOrg), KeyCredential("internal-token", "OtherOrg"))
+}
+
+func (f *fixture) runningCluster() {
+	f.do(http.MethodGet, "/join/"+f.joinToken(), "", false)
+	f.markReady()
+}
+
+func TestAPIRequestsGoToTheOrganizationsDashboardWithASignedToken(t *testing.T) {
+	f := newFixture(t)
+	require.Equal(t, http.StatusConflict, f.do(http.MethodGet, "/api/bootstrap", "member", false).Code, "no cluster yet")
+	f.runningCluster()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/bootstrap", nil)
+	req.AddCookie(&http.Cookie{Name: "session", Value: "member"})
+	req.Header.Set(frontdoor.Header, "forged")
+	req.Header.Set(OrganizationHeader, "OtherOrg")
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "dashboard", rec.Body.String())
+	require.Equal(t, ControlPlaneName(testOrg), f.dashboard.controlPlane, "the session's organization, whatever a header says")
+	require.Empty(t, f.dashboard.headers.Get("Cookie"), "the session cookie stays with the console")
+	require.Empty(t, f.dashboard.headers.Get(OrganizationHeader))
+	claims, err := frontdoor.Verify(frontdoor.Key("internal-token", testOrg), testOrg, f.dashboard.headers.Get(frontdoor.Header), f.now)
+	require.NoError(t, err)
+	require.Equal(t, "member", claims.Role)
+	require.Equal(t, "ada@acme.dev", claims.Email)
+
+	require.Equal(t, http.StatusForbidden, f.do(http.MethodGet, "/api/bootstrap", "removed", false).Code, "a person removed from the organization")
+	require.Equal(t, http.StatusForbidden, f.do(http.MethodGet, "/api/bootstrap", "none", false).Code)
+}
+
+func TestTheCommandLineAndAPIKeysReachTheirOrganization(t *testing.T) {
+	f := newFixture(t)
+	f.runningCluster()
+
+	rec := f.request(http.MethodGet, "/api/v1/projects", map[string]string{"Authorization": "Bearer at-admin", OrganizationHeader: testOrg})
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Empty(t, f.dashboard.headers.Get("Authorization"), "the access token stays with the console")
+	claims, err := frontdoor.Verify(frontdoor.Key("internal-token", testOrg), testOrg, f.dashboard.headers.Get(frontdoor.Header), f.now)
+	require.NoError(t, err)
+	require.Equal(t, "admin", claims.Role)
+	require.Equal(t, "u-at-admin", claims.UserID)
+
+	require.Equal(t, http.StatusForbidden, f.request(http.MethodGet, "/api/v1/projects", map[string]string{"Authorization": "Bearer at-none", OrganizationHeader: testOrg}).Code, "not a member")
+	require.Equal(t, http.StatusForbidden, f.request(http.MethodGet, "/api/v1/projects", map[string]string{"Authorization": "Bearer at-admin", OrganizationHeader: "OtherOrg"}).Code)
+	require.Equal(t, http.StatusUnauthorized, f.request(http.MethodGet, "/api/v1/projects", map[string]string{"Authorization": "Bearer nonsense"}).Code)
+	require.Equal(t, http.StatusOK, f.request(http.MethodGet, "/api/v1/me", map[string]string{"Authorization": "Bearer at-member"}).Code, "no organization named: the first one")
+
+	rec = f.request(http.MethodGet, "/api/v1/projects", map[string]string{"Authorization": "Bearer gsw_good"})
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "Bearer gsw_good", f.dashboard.headers.Get("Authorization"), "the dashboard checks a key itself")
+	require.Empty(t, f.dashboard.headers.Get(frontdoor.Header))
+	require.Equal(t, http.StatusUnauthorized, f.request(http.MethodGet, "/api/v1/projects", map[string]string{"Authorization": "Bearer gsw_bad"}).Code)
+
+	require.Equal(t, http.StatusOK, f.request(http.MethodPost, "/hooks/deploy/gsh_hook", nil).Code)
+	require.Equal(t, "/hooks/deploy/gsh_hook", f.dashboard.path)
+}
+
+func TestTheCommandLineAsksTheConsoleWhereToSignIn(t *testing.T) {
+	f := newFixture(t)
+	require.Equal(t, http.StatusServiceUnavailable, f.request(http.MethodPost, "/api/v1/auth/device", nil).Code, "no client before anyone signs in")
+	f.do(http.MethodGet, "/console/me", "owner", false)
+	rec := f.request(http.MethodPost, "/api/v1/auth/device", nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var answer struct {
+		Provider map[string]string `json:"provider"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &answer))
+	require.Equal(t, "cli-1", answer.Provider["clientId"])
+	require.Equal(t, "https://"+testHost, answer.Provider["resource"])
+	require.Equal(t, "https://"+testHost+"/auth/api/device/code", answer.Provider["deviceAuthorizationEndpoint"])
+}
+
+func TestAnOrganizationGetsAHostFromItsSlug(t *testing.T) {
+	f := newFixture(t)
+	f.runningCluster()
+	ctx := context.Background()
+	cp := &geassv1alpha1.GeassControlPlane{}
+	require.NoError(t, f.console.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: ControlPlaneName(testOrg)}, cp))
+	require.Equal(t, "acme-labs.app.example.com", cp.Annotations[AnnotationHost])
+	secret := &corev1.Secret{}
+	require.NoError(t, f.console.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: cp.Name + "-geass-auth"}, secret))
+	require.Equal(t, "https://acme-labs.app.example.com", string(secret.Data[EnvWebhookURL]))
+
+	other, err := f.console.newOrganizationHost(ctx, testOrg, "c-0123456789")
+	require.NoError(t, err)
+	require.Equal(t, "acme-labs-012345.app.example.com", other, "a taken host gets the control plane's hash")
+}
+
+func TestHostLabels(t *testing.T) {
+	require.Equal(t, "acme-labs", hostLabel("Acme  Labs!"))
+	require.Equal(t, "", hostLabel("!!!"))
+	require.Len(t, hostLabel(strings.Repeat("a", 80)), 40)
+}
+
+func TestOnlyGitHubWebhooksAreServedOnAnOrganizationsHost(t *testing.T) {
+	f := newFixture(t)
+	f.runningCluster()
+	send := func(method, path, host string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader("{}"))
+		req.Host = host
+		req.AddCookie(&http.Cookie{Name: "session", Value: "owner"})
+		req.Header.Set("Authorization", "Bearer gsw_good")
+		rec := httptest.NewRecorder()
+		f.handler.ServeHTTP(rec, req)
+		return rec
+	}
+	rec := send(http.MethodPost, "/webhooks/github", "acme-labs.app.example.com")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, ControlPlaneName(testOrg), f.dashboard.controlPlane)
+	require.Equal(t, "/webhooks/github", f.dashboard.path)
+	require.Empty(t, f.dashboard.headers.Get("Cookie"))
+	require.Empty(t, f.dashboard.headers.Get("Authorization"))
+	require.Empty(t, f.dashboard.headers.Get(frontdoor.Header))
+
+	require.Equal(t, http.StatusNotFound, send(http.MethodGet, "/api/bootstrap", "acme-labs.app.example.com").Code)
+	require.Equal(t, http.StatusNotFound, send(http.MethodGet, "/", "acme-labs.app.example.com").Code)
+	require.Equal(t, http.StatusServiceUnavailable, send(http.MethodPost, "/webhooks/github", "nobody.app.example.com").Code)
+}
+
+func TestTheConsoleGivesEachOrganizationAWebhookIngress(t *testing.T) {
+	f := newFixture(t)
+	f.runningCluster()
+	ctx := context.Background()
+	s := &Server{Client: f.console.Client, Namespace: ns}
+	cp := &geassv1alpha1.GeassControlPlane{}
+	require.NoError(t, f.console.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: ControlPlaneName(testOrg)}, cp))
+	require.NoError(t, s.ensureOrganizationIngress(ctx, cp))
+	ing := &networkingv1.Ingress{}
+	require.NoError(t, f.console.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: "org-" + cp.Name}, ing))
+	require.Equal(t, "acme-labs.app.example.com", ing.Spec.Rules[0].Host)
+	require.Equal(t, "/webhooks/github", ing.Spec.Rules[0].HTTP.Paths[0].Path)
+	require.Equal(t, networkingv1.PathTypeExact, *ing.Spec.Rules[0].HTTP.Paths[0].PathType)
+
+	tls := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "org-" + cp.Name + "-tls", Namespace: ns}}
+	require.NoError(t, f.console.Client.Create(ctx, tls))
+	require.NoError(t, s.deleteOrganizationIngresses(ctx, map[string]bool{}))
+	require.True(t, apierrors.IsNotFound(f.console.Client.Get(ctx, client.ObjectKeyFromObject(ing), &networkingv1.Ingress{})))
+	require.True(t, apierrors.IsNotFound(f.console.Client.Get(ctx, client.ObjectKeyFromObject(tls), &corev1.Secret{})))
 }
 
 // The credential must match auth/src/server.js keyCredential: HMAC-SHA256 of "api-keys:<organization>" with the internal
@@ -386,7 +570,7 @@ func TestTheKeyCredentialMatchesGeassAuth(t *testing.T) {
 
 func (f *fixture) deleteOrganization(role, name string, origin bool) *httptest.ResponseRecorder {
 	body := strings.NewReader(`{"organizationId":"` + testOrg + `","confirmName":"` + name + `"}`)
-	req := httptest.NewRequest(http.MethodPost, "/delete-organization", body)
+	req := httptest.NewRequest(http.MethodPost, "/console/delete-organization", body)
 	req.AddCookie(&http.Cookie{Name: "session", Value: role})
 	if origin {
 		req.Header.Set("Origin", "https://"+testHost)
@@ -462,7 +646,7 @@ func TestTheConsoleUpdatesCustomersAuthSettings(t *testing.T) {
 	}
 	require.NoError(t, f.console.Client.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: SecretName, Namespace: "host"}, Data: settings}))
 	s := &Server{Client: f.console.Client, Namespace: "host"}
-	require.NoError(t, s.refreshAuthSecrets(ctx))
+	require.NoError(t, s.tend(ctx))
 	secret := &corev1.Secret{}
 	require.NoError(t, f.console.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: ControlPlaneName(testOrg) + "-geass-auth"}, secret))
 	require.Equal(t, "https://geass-auth.new.svc:3000", string(secret.Data[EnvAuthURL]))

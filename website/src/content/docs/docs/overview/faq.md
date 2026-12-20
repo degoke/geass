@@ -50,8 +50,8 @@ See [People and API tokens](/docs/guides/users-and-tokens/) and the [REST API](/
 
 ### How does the command line sign in?
 
-Run `geass login --url https://geass.example.com`. The command shows a code. An admin approves that code in the
-dashboard, and selects the access level and how long it lasts. You enter no password in the terminal. See
+Run `geass login --url https://console.example.com`. The command shows a code. You approve that code in the console.
+You enter no password in the terminal. See
 [Sign in from the command line](/docs/getting-started/sign-in/#sign-in-from-the-command-line).
 
 ### Does my app traffic go through Geass?
@@ -110,14 +110,14 @@ Yes. Your servers can use `amd64` or `arm64`.
 
 ## Your account
 
-### How do people sign in to the dashboard?
+### How do people sign in to the console?
 
-With their Geass account. The dashboard has no passwords of its own. An owner or an admin of your organization is an
-admin in the dashboard. A member is a viewer. See [Sign up and sign in](/docs/getting-started/sign-in/).
+With their Geass account. The console has no passwords of its own. An owner or an admin of your organization is an
+admin. A member is a viewer. See [Sign up and sign in](/docs/getting-started/sign-in/).
 
 ### How do I add or remove people?
 
-Invite them to your organization, or remove them, in your Geass account. See
+Open the organization menu in the console, and select **People**. See
 [Add and remove people](/docs/getting-started/sign-in/#add-and-remove-people).
 
 ### Who updates Geass?

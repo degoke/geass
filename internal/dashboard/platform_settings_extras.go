@@ -128,7 +128,7 @@ func (s *Server) handlePlatformGitHubTest(w http.ResponseWriter, r *http.Request
 		redirectProbe(w, r, "/settings/github", dashboardLiteralError, "could not reach GitHub App")
 		return
 	}
-	expected := readiness.DashboardURL + "/webhooks/github"
+	expected := webhookBase(readiness.DashboardURL) + "/webhooks/github"
 	if hook.URL != expected {
 		redirectProbe(w, r, "/settings/github", dashboardLiteralError, fmt.Sprintf("GitHub webhook URL is %s, expected %s", hook.URL, expected))
 		return

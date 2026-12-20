@@ -232,7 +232,9 @@ func (a *App) api() (*client.Client, Resolved, error) {
 	if err := a.renewLogin(&resolved); err != nil {
 		return nil, resolved, err
 	}
-	return a.NewClient(resolved.URL, resolved.Token), resolved, nil
+	c := a.NewClient(resolved.URL, resolved.Token)
+	c.Organization = resolved.Organization
+	return c, resolved, nil
 }
 
 // ---- printing ----

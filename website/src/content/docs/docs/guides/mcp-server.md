@@ -60,7 +60,7 @@ An agent host uses this mode. The host starts `geass mcp` as a child process, an
 through its standard input and output.
 
 ```bash
-geass login --url https://geass.example.com
+geass login --url https://console.example.com
 geass mcp
 ```
 

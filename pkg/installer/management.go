@@ -15,11 +15,8 @@ import (
 // ManagementOptions make this machine a management server: it also runs each customer's K3s server and Geass operator.
 type ManagementOptions struct {
 	Enable bool
-	// DashboardsDomain is the domain of the customers' dashboard host names, such as app.example.com. A wildcard
-	// certificate for it comes from Let's Encrypt over Cloudflare DNS.
-	DashboardsDomain string
-	// CloudflareTokenFile holds a Cloudflare API token that can edit the DNS of that domain.
-	CloudflareTokenFile string
+	// Domain is the domain of the console, console.<domain>, such as app.example.com.
+	Domain string
 	// AlertsSlackWebhookFile holds the Slack webhook that gets the fleet alerts.
 	AlertsSlackWebhookFile string
 }
@@ -27,11 +24,6 @@ type ManagementOptions struct {
 const (
 	controlPlaneHostNamespace  = "geass-control-planes"
 	controlPlaneHostDeployment = "geass-control-planes"
-	// The names the control plane host reads (internal/controller/dashboards_certificate.go).
-	dashboardsSecret        = "dashboards"
-	dashboardsDomainKey     = "domain"
-	dashboardsCloudflareKey = "cloudflare-api-token"
-	dashboardsACMEEmailKey  = "acme-email"
 	// The fleet alerts' receiver (config/control-plane-host/alerting.yaml).
 	alertsSlackWebhookEnv = "GEASS_ALERTS_SLACK_WEBHOOK_FILE"
 	fleetAlertsSecret     = "fleet-alerts"
@@ -47,8 +39,8 @@ const managementSysctl = "fs.inotify.max_user_instances = 8192\nfs.inotify.max_u
 
 func (o ManagementOptions) validate(mode Mode) error {
 	if !o.Enable {
-		if o.DashboardsDomain != "" || o.CloudflareTokenFile != "" {
-			return errors.New("--dashboards-domain and GEASS_CLOUDFLARE_TOKEN_FILE are for a management server: add --management")
+		if o.Domain != "" {
+			return errors.New("--domain is for a management server: add --management")
 		}
 		return nil
 	}
@@ -58,11 +50,8 @@ func (o ManagementOptions) validate(mode Mode) error {
 		return fmt.Errorf("--management builds a new management server, and cannot be combined with %s. "+
 			"An update keeps the control plane host of a management server up to date", mode)
 	}
-	if (o.DashboardsDomain == "") != (o.CloudflareTokenFile == "") {
-		return errors.New("--dashboards-domain and GEASS_CLOUDFLARE_TOKEN_FILE go together: the token proves the domain to Let's Encrypt")
-	}
-	if o.DashboardsDomain != "" && !dnsName.MatchString(o.DashboardsDomain) {
-		return fmt.Errorf("--dashboards-domain %q is not a domain name, such as app.example.com", o.DashboardsDomain)
+	if o.Domain != "" && !dnsName.MatchString(o.Domain) {
+		return fmt.Errorf("--domain %q is not a domain name, such as app.example.com", o.Domain)
 	}
 	return nil
 }
@@ -86,11 +75,10 @@ func (s *ManagementSysctl) Run() error {
 	return err
 }
 
-// ControlPlaneHostDeploy installs the control plane host, and gives it the customers' dashboard domain.
+// ControlPlaneHostDeploy installs the control plane host.
 type ControlPlaneHostDeploy struct {
-	Options   ManagementOptions
-	ACMEEmail string
-	Skip      bool
+	Options ManagementOptions
+	Skip    bool
 }
 
 func (s *ControlPlaneHostDeploy) Name() string { return "deploy the control plane host" }
@@ -105,25 +93,6 @@ func (s *ControlPlaneHostDeploy) Run() error {
 	if err := applyFleetAlertsReceiver(s.Name(), s.Options.AlertsSlackWebhookFile); err != nil {
 		return err
 	}
-	if s.Options.DashboardsDomain == "" {
-		return nil
-	}
-	raw, err := os.ReadFile(s.Options.CloudflareTokenFile)
-	if err != nil {
-		return fmt.Errorf("read GEASS_CLOUDFLARE_TOKEN_FILE: %w", err)
-	}
-	token := strings.TrimSpace(string(raw))
-	if token == "" {
-		return fmt.Errorf("%s is empty", s.Options.CloudflareTokenFile)
-	}
-	manifest, err := dashboardsSecretManifest(s.Options.DashboardsDomain, token, s.ACMEEmail)
-	if err != nil {
-		return err
-	}
-	if _, err := kubectl(s.Name(), strings.NewReader(string(manifest)), "apply", "-f", "-"); err != nil {
-		return err
-	}
-	fmt.Printf("  Point *.%s at this server's IP address. Customers' dashboards are served there.\n", s.Options.DashboardsDomain)
 	return nil
 }
 
@@ -230,18 +199,4 @@ func applyControlPlaneHost(step, releaseName string) error {
 	}
 	Logf(step, "Applying the control plane host manifests for %s (%d bytes)", releaseName, len(stamped))
 	return kubectlEcho(step, strings.NewReader(string(stamped)), "apply", "--server-side", "--force-conflicts", "-f", "-")
-}
-
-func dashboardsSecretManifest(domain, token, email string) ([]byte, error) {
-	data := map[string]string{dashboardsDomainKey: domain, dashboardsCloudflareKey: token}
-	if email != "" {
-		data[dashboardsACMEEmailKey] = email
-	}
-	return yaml.Marshal(map[string]any{
-		"apiVersion": "v1",
-		"kind":       "Secret",
-		"metadata":   map[string]any{"name": dashboardsSecret, "namespace": controlPlaneHostNamespace},
-		"type":       "Opaque",
-		"stringData": data,
-	})
 }

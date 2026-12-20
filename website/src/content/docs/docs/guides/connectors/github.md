@@ -45,7 +45,9 @@ The app is private. It receives the `push` and `pull_request` events, and has th
 The write permissions are for reports back to GitHub. See
 [Reporting back to GitHub](/docs/guides/github-and-builds/#reporting-back-to-github).
 
-The webhook URL is `<dashboard URL>/webhooks/github`. The callback URL is `<dashboard URL>/github/callback`. The app
+The webhook URL is `<organization address>/webhooks/github`. Your organization address is the name of your organization
+under the Geass domain, for example `https://acme.<domain>`. The **GitHub** drawer shows the webhook URL. The callback
+URL is `<console URL>/github/callback`. The app
 also has **Request user authorization (OAuth) during installation** turned on, so that GitHub says who installed it.
 
 ### Use a GitHub App that you have
@@ -68,9 +70,9 @@ addresses earlier on this page.
 
 ## Test, rotate, and remove
 
-**Test GitHub App** compares the webhook URL of the app with `<dashboard URL>/webhooks/github`:
+**Test GitHub App** compares the webhook URL of the app with `<organization address>/webhooks/github`:
 
-- If the dashboard address changed, the test fails with `GitHub webhook URL is X, expected Y`.
+- If the address is different, the test fails with `GitHub webhook URL is X, expected Y`.
 - If the webhook is correct, the test also reads the permissions of the app. If a permission from the table is
   missing or too low, the test shows a warning. The warning tells what each permission is for, and how to approve it.
 
@@ -98,8 +100,7 @@ set, Geass answers `503`. Geass acts on `ping`, `push`, and `pull_request`, and 
 
 ## Troubleshooting
 
-**"dashboard URL is not configured" or "GitHub App is not configured".** Finish **Settings** → **Domain** first. Then
-register the app.
+**"GitHub App is not configured".** Register the app first. See the earlier sections on this page.
 
 **GitHub webhooks return 401.** The webhook secret in GitHub is different from the secret in Geass. Enter the same
 value under **Manual credentials**.

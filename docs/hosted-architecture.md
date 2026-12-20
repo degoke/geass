@@ -305,53 +305,15 @@ The test used one m7i.large management server and one t3.large customer server.
 
 The test did not check a Git build, alerts, or function triggers. They use the same path.
 
-## Customer's dashboard and sign-in (2026-12-18)
-
-A GeassControlPlane needs only a K3s release and an address. Without `spec.port`, Kubernetes picks a free NodePort, and `status.port` shows it.
-
-With `spec.dashboard`, the host operator publishes the customer's dashboard and turns on sign-in through the identity provider:
-
-1. It makes the Service `<name>-dashboard` and an Ingress for `spec.dashboard.host` on the management cluster. The Ingress has no TLS secret, so the ingress controller serves its default certificate. In production, that is a wildcard certificate for the customers' host names.
-2. It copies the client secret from `spec.dashboard.oidc.credentialRef` to the Secret `geass-sign-in` in the customer's `geass-system`.
-3. It applies `spec.dashboardURL` and `spec.auth` (mode `external` and the `oidc` settings) to the customer's GeassPlatformConfig, with server-side apply. It applies only these fields, on every pass. A change that the customer makes to them does not last.
-
-`spec.dashboard.oidc` has the same fields as `spec.auth.oidc` of a GeassPlatformConfig. The sign-up service gives each customer an OIDC client, and puts the customer's organization in `requireClaim`.
-
-The dashboard needed one change. Before, it refused every sign-in when it had no password users. Now it accepts sign-ins through the provider without password users.
-
-### EC2 test
-
-The test used one m7i.large management server with Traefik and cert-manager. The identity provider was Better Auth 1.7.30, with the OAuth provider and organization plugins. It ran at `https://<server IP>/api/auth`, with a Let's Encrypt IP certificate. The dashboard host was `acme.<IP>.sslip.io`.
-
-| Check | Result |
-|---|---|
-| Control plane with no port | Ready after 74 s, on port 31241 |
-| Customer's GeassPlatformConfig | Mode `external`, the dashboard URL, and the copied secret |
-| Owner of the customer's organization signs in | Admin |
-| Member of the customer's organization signs in | Viewer |
-| Owner of another organization signs in | Refused (`required_claim`) |
-| Server list after sign-in | 200 |
-
-The first run found the problem with no password users. The fix was verified in the same run.
-
-The test did not check these items:
-
-- A wildcard certificate. The test used Traefik's default certificate for the dashboard host and `curl -k`.
-- Back-channel logout and refresh checks through the hosted provider.
-- Removing `spec.dashboard`. The Ingress and Service are removed, but the customer's sign-in settings stay.
-- The customer can still open **Settings** > **Sign-in** in the dashboard. A change there lasts until the next pass of the host operator.
-
 ## Management server install (2026-12-18)
 
 `geass install --management` makes a management server. It does what a normal install does, and also these steps:
 
 1. Before K3s starts, it raises the inotify limits in `/etc/sysctl.d/90-geass-control-planes.conf`.
 2. After the operator starts, it applies the GeassControlPlane CRD and `config/control-plane-host`, with the installer's own operator image. The build puts them in the installer as `pkg/installer/assets/control-plane-host.yaml`.
-3. With `--dashboards-domain` and `GEASS_CLOUDFLARE_TOKEN_FILE`, it stores the domain and the Cloudflare token in the Secret `geass-control-planes/dashboards`. The token comes from a file, so it is not in the process list or the install log.
+3. With `--domain`, customers use `console.<domain>`, and each organization gets `<slug>.<domain>`. Point `console.<domain>` and `*.<domain>` at the management server.
 
 `geass upgrade` also applies the host's manifests when the server has a host. The host then gives the new image to each customer's operator, after the customer's CRDs.
-
-When the Secret names a domain, the host keeps a wildcard certificate for it. It applies a cert-manager Issuer with Cloudflare DNS-01, a Certificate for `*.<domain>`, and a Traefik IngressRoute. The IngressRoute only loads the certificate into Traefik, which picks it by host name for each customer's dashboard. Point `*.<domain>` at the management server.
 
 ### EC2 test
 
@@ -367,7 +329,7 @@ The test used one m7i.large server, the installers `v0.90.0` and `v0.90.1`, and 
 | Errors in the host's log | 0 |
 | Memory of the server, one idle customer | 1.9 GiB used of 7.6 GiB |
 
-The test did not check the wildcard certificate, because it needs a Cloudflare token for a real zone. Unit tests cover the objects that the host applies.
+Unit tests cover the objects that the host applies.
 
 ## Hosted steps 2–10 (2026-12-18)
 
@@ -560,11 +522,11 @@ The rehearsal made our own cloud from empty machines, as production does. It use
 ### Production notes
 
 - The rehearsal imported the `geass-secrets` image on the customer's server by hand, because no release is published yet. The release workflow publishes it to ghcr.io.
-- Each per-host certificate on a shared domain counts against the Let's Encrypt limits of that domain. Use a wildcard certificate in production.
+- Each organization address has its own certificate, which counts against the Let's Encrypt limits of the domain.
 
 ## Sign-up and the console (2026-12-19)
 
-`geass install --management` sets up two parts. Customers reach both at one host, `console.<domain>`. Without `--dashboards-domain`, the domain is `<IP with dashes>.sslip.io`.
+`geass install --management` sets up two parts. Customers reach both at one host, `console.<domain>`. Without `--domain`, the domain is `<IP with dashes>.sslip.io`.
 
 | Part | What it does |
 |---|---|
@@ -755,7 +717,7 @@ The test found two problems:
 
 ### Delete an organization
 
-An owner deletes the organization on its **Organization** page, and types its name to confirm. The console (`POST /delete-organization`) does it in this order:
+An owner deletes the organization on the **People** page, and types its name to confirm. The console (`POST /console/delete-organization`) does it in this order:
 
 1. It checks the session, the `Origin`, the owner role, and the name.
 2. It deletes the control plane, and the Secrets it made with the organization's label: join tokens, the dashboard's sign-in client, and the operator's `geass-auth` settings. The host deletes the rest with the control plane, which owns it.
@@ -778,12 +740,12 @@ The ClusterRole of the control plane host is gone. Roles give it what it needs i
 
 ### Two-factor sign-in and passkeys
 
-Both are Better Auth plugins: `twoFactor` (TOTP with backup codes) and `@better-auth/passkey` 1.7.31. A person turns them on at `/auth/security`. The OAuth provider continues a dashboard sign-in after any request that sets the session cookie and carries `oauth_query`, so the sign-in page sends `oauth_query` with the code and with the passkey. The pages load SimpleWebAuthn and a QR code library from `geass-auth` itself, under the same CSP.
+Both are Better Auth plugins: `twoFactor` (TOTP with backup codes) and `@better-auth/passkey` 1.7.31. A person turns them on at `/auth/security`. The front door reads the `geass-auth` session, so a session made by a code or a passkey opens the app with no other step. The OAuth provider continues an authorize request after any request that sets the session cookie and carries `oauth_query`, so the sign-in page still sends `oauth_query` with the code and with the passkey. The pages load SimpleWebAuthn and a QR code library from `geass-auth` itself, under the same CSP.
 
 ### Tests
 
-- `geass-auth`: deleting an organization, its clients, its resource, and its keys. A two-factor sign-in, a backup code that works once, a trusted device, and a dashboard sign-in that continues after the code. The passkey options for the console's host. HTTPS with `TLS_CERT`, and no plain HTTP.
-- Go: the console's delete checks and what it deletes, the console over TLS to a fake `geass-auth`, a refused certificate, the settings refresh, the operator restart on changed settings, and a TLS handshake with the installer's certificate. A test reads `config/control-plane-host/rbac.yaml` and checks that the Roles allow every watch of the host's cache.
+- `geass-auth`: deleting an organization and its keys, the removal of the per-organization clients and resources of older releases, and the shared command line client, which stays. A two-factor sign-in, a backup code that works once, and a trusted device. The passkey options for the console's host. HTTPS with `TLS_CERT`, and no plain HTTP.
+- Go: the console's delete checks and what it deletes, the console over TLS to a fake `geass-auth`, a refused certificate, the settings refresh in `tend`, the operator restart on changed settings, the certificate of a deleted organization's webhook Ingress, and a TLS handshake with the installer's certificate. A test reads `config/control-plane-host/rbac.yaml` and checks that the Roles allow every watch of the host's cache.
 - Browser, against a local `geass-auth`: the security page shows the QR code and key, a code turns two-factor sign-in on, the sign-in page asks for the code, a wrong code shows its error, and the passkey button loads SimpleWebAuthn under the CSP.
 
 ### EC2 test
@@ -812,4 +774,92 @@ Not checked live: a real passkey ceremony, which needs an authenticator, and the
 ## Next steps
 
 1. Check sign-up mail through ZeptoMail with a real SMTP token.
-2. Check the wildcard certificate with a Cloudflare token for a real zone. The second test used a certificate for one dashboard host.
+2. Register a real GitHub App through the manifest flow, and check a push from GitHub. The EC2 tests used manual credentials and signed pings.
+3. Each organization address has its own Let's Encrypt certificate, and Let's Encrypt allows 50 new certificates for each registered domain in a week. Plan for that limit before launch.
+
+## One app at `console.<domain>` (2026-12-20)
+
+Customers open one host. The console is the front door for the dashboard of each organization.
+
+| Part | What it does |
+|---|---|
+| Console (`internal/console`) | Finds the person and the active organization, then the control plane `c-<sha256(orgId)[:10]>`. It forwards `/api/`, `/ws/`, `/hooks/`, and the GitHub callbacks to the Service `<cp>-dashboard`. It serves `dashboard-ui` for every other GET. |
+| Front door token (`pkg/frontdoor`) | The console signs the person, the organization, and the role in the header `X-Geass-Front-Door`. The token lives for 1 minute. The key is `HMAC(internal token, "front-door:"+orgId)`, so each organization has its own key. |
+| Customer's dashboard | Reads the key from `GEASS_FRONT_DOOR_KEY` in the Secret `<cp>-geass-auth`. It refuses a token for another organization. Owner and admin become admin, and anything else becomes viewer. |
+| `dashboard-ui` | Reads `/console/me`. With no server, it shows **Add your first server**. The organization menu, the **People** page, and **Sign out** use Better Auth's organization plugin through `/auth/`. |
+
+How the console finds the caller:
+
+- A browser sends the session cookie. The console asks `geass-auth` for the session and the active member, and keeps the answer for 15 seconds. A change through `/auth/` clears it.
+- The command line sends a Better Auth access token. The console reads `userinfo`, then the role from `/internal/members/role`. `X-Geass-Organization` picks the organization.
+- An API key or a deploy hook goes to the organization that owns the key. The dashboard checks the key itself.
+
+The console removes cookies, `X-Geass-Organization`, and any front door header that the caller sends.
+
+Organization addresses: when the first server joins, the console asks `geass-auth` for the organization's slug and stores `<slug>.<domain>` in the annotation `geass.dev/organization-host` of the control plane. A reserved, empty, or taken label gets six characters of the control plane's hash. The address does not change when the slug changes, so the GitHub App's webhook URL stays valid. The console writes it to `GEASS_WEBHOOK_URL` in `<cp>-geass-auth`. The dashboard's GitHub App manifest sends webhooks there, and people to the console. The Ingress `org-<cp>` serves only `POST /webhooks/github` on that host, with its own Let's Encrypt certificate. The console sends it to the organization's dashboard without cookies, an `Authorization` header, or a front door token, and the dashboard checks GitHub's signature.
+
+There are no redirects from old dashboard hosts and no migration of control planes made before the console.
+
+
+### EC2 test
+
+The test used one t3.large management server, one t3.small customer server, and the installer `v0.98.0`, built on a temporary c7i.xlarge. It used no email and no bucket. All AWS resources were deleted after the test.
+
+| Check | Result |
+|---|---|
+| `geass install --management` | Done in 170 s. `geass-auth` was ready after 295 s |
+| Console signed out | 303 to `/auth/sign-in?next=/` |
+| Sign-up and organization | `/console/me` showed `owner`, `cluster: none`. The page and its assets answered 200 |
+| API before a server | 409, "the organization has no running cluster" |
+| Join | 74 s from **Show the command** to `cluster: ready` |
+| API through the console with the session | `/api/v1/me` gave admin. The server list showed the customer's server |
+| API key (`gsw_`) and the command line | `geass whoami`, a new project, and `geass apps create web --image nginx:alpine --deploy`. The app was ready |
+| Event stream and log stream | Both sent data through the console |
+| Terminal | The WebSocket upgrade answered 101, and the shell sent data |
+| A second person, invited with the link | Member: read 200, project 403, join command 403 |
+| Switch organization | Their own empty organization, then back to the shared cluster |
+| A forged `X-Geass-Front-Door` header | Ignored |
+| Role change to admin | Applied after 15 s |
+| Removal | Refused after 4 s. Setting the old organization again was refused by `geass-auth` |
+| `geass login --url https://console.<domain> --org <id>` | Device approval, then `whoami`, `apps list`, and `nodes list` |
+| Objects on the management server | No dashboard Ingress, no `<cp>-dashboard-oidc`, `GEASS_FRONT_DOOR_KEY` in `<cp>-geass-auth`, 0 errors in the host's log |
+
+Listing your own invitations needs a verified email in Better Auth, also without email. The invitation link from **Copy link** works without it.
+
+### Second EC2 test: organization addresses and GitHub webhooks
+
+The test used one t3.large management server, two t3.small customer servers, and the installers `v0.98.0` and `v0.98.1`. Two people each made an organization: "Acme Labs" with the slug `acme-labs`, and "Console Club" with the reserved slug `console`. All AWS resources were deleted after the test.
+
+| Check | Result |
+|---|---|
+| Organization addresses | `acme-labs.<domain>` and `console-b4d053.<domain>`. The reserved slug got six characters of the hash |
+| Certificates | A Let's Encrypt certificate for each address, issued within 81 s of the join |
+| Ingresses | `org-<cp>` with only `/webhooks/github`, path type `Exact` |
+| GitHub drawer and manifest | Webhook URL and app URL on the organization address. Redirect and callback on the console. App name of 34 characters |
+| Signed ping on each address | 200 from that organization's dashboard |
+| Unsigned ping, or signed with the other organization's secret | 401 |
+| Any other path on an organization address, and `POST /webhooks/github` on the console | 404 |
+| `geass --upgrade` to `v0.98.1` | 46 s. Both customers' operators moved to `v0.98.1`, and the addresses kept working |
+| Console flows on `v0.98.1` | API key and `geass apps create`, event stream, log stream, terminal WebSocket, invitation link, switching between two running clusters, role change, removal, and `geass login --org` |
+| Errors in the host's log | 0 |
+
+The test found two problems, fixed in `v0.98.1`:
+
+| Problem | Fix |
+|---|---|
+| A customer's dashboard refused to register or save a GitHub App: "dashboard URL must be configured first". It accepted its address only after it verified the domain itself, and a dashboard behind the console has no domain of its own | A dashboard with a front door key uses the address that the management server sets |
+| The default app name came from the whole host, such as `Geass-acme-labs-16-171-149-15-sslip-io`. GitHub takes at most 34 characters | The default name is cut to 34 characters |
+
+### Merged with organization deletion and two-factor sign-in
+
+The two pieces of work were built at the same time and merged on 2026-12-20. These changes came from the merge:
+
+- **Delete the organization** moved from the `geass-auth` organization page to the **People** page in `dashboard-ui`. The route is now `POST /console/delete-organization`, and it answers errors as `{"error": ...}` like the other console routes. The account menu has **Sign-in security**, which opens `/auth/security`.
+- The command line client and its resource are now shared by every organization, so the delete keeps them. It still deletes the per-organization clients and resources of older releases.
+- `tend` already wrote each organization's `<cp>-geass-auth` Secret, so the separate refresh loop was removed. `tend` now skips a control plane that is being deleted, so it does not make that Secret again after the delete.
+- When an organization's webhook Ingress is deleted, the console also deletes its certificate Secret `org-<cp>-tls`, which cert-manager keeps. The host's Role in its own namespace can now delete Secrets for this.
+- Both pieces of work restarted the customer's operator when its settings changed. The merge keeps one: the annotation `geass.dev/auth-settings` and the watch on `*-geass-auth` Secrets.
+- The front door forwards to dashboards with the default transport. Only calls to `geass-auth` use the pinned certificate.
+
+Not tested on EC2 after the merge.
+

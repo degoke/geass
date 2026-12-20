@@ -2,7 +2,7 @@
 // Needs TEST_DATABASE_URL, which the test empties, and a Mailpit. It reads only the messages to its own addresses.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import pg from "pg";
 
 const databaseURL = process.env.TEST_DATABASE_URL;
@@ -36,7 +36,6 @@ const post = async (path, body, cookie = "") => {
   const res = await fetch(U + "/auth/api" + path, { method: "POST", redirect: "manual", headers: { "content-type": "application/json", origin: U, cookie }, body: JSON.stringify(body) });
   return { status: res.status, data: await res.json().catch(() => null), res };
 };
-const claimsOf = (jwt) => JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString());
 
 async function linkIn(to, subject) {
   for (let i = 0; i < 50; i++) {
@@ -60,37 +59,20 @@ async function person(name) {
   return { email, cookie: cookieOf(signIn.res) };
 }
 
-// dashboard signs a person in to the organization's dashboard, and returns the ID token's claims and a refresh token.
-async function dashboard(client, cookie) {
-  const verifier = randomBytes(32).toString("base64url");
-  const redirect = "https://c-1.app.example.com/auth/oidc/callback";
-  const q = new URLSearchParams({ response_type: "code", client_id: client.clientId, redirect_uri: redirect, scope: "openid email profile offline_access",
-    state: "s", nonce: "n", code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256" });
-  const authorize = await fetch(`${U}/auth/api/oauth2/authorize?${q}`, { redirect: "manual", headers: { cookie } });
-  const code = new URL(authorize.headers.get("location") ?? (await authorize.json()).url).searchParams.get("code");
-  return token(client, { grant_type: "authorization_code", code, redirect_uri: redirect, code_verifier: verifier });
-}
-
-async function token(client, form) {
-  const res = await fetch(`${U}/auth/api/oauth2/token`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", authorization: "Basic " + Buffer.from(`${client.clientId}:${client.clientSecret}`).toString("base64") },
-    body: new URLSearchParams(form),
+// roleOf is the role the console sees for a person, as the front door checks it on each command line request.
+async function roleOf(cookie, organizationId) {
+  const session = await (await fetch(`${U}/auth/api/get-session`, { headers: { cookie } })).json();
+  const res = await fetch(U + "/internal/members/role", {
+    method: "POST", headers: { authorization: "Bearer internal", "content-type": "application/json", "x-geass-internal": "1" },
+    body: JSON.stringify({ userId: session.user.id, organizationId }),
   });
-  const body = await res.json();
-  assert.equal(res.status, 200, JSON.stringify(body));
-  return { claims: claimsOf(body.id_token), refresh: body.refresh_token };
+  return res.status === 200 ? (await res.json()).role : null;
 }
 
-test("an invited person joins, and the dashboard follows their role until they are removed", { skip }, async () => {
+test("an invited person joins, and the console follows their role until they are removed", { skip }, async () => {
   const owner = await person("ada");
   const org = await post("/organization/create", { name: "Acme", slug: `acme-${run}` }, owner.cookie);
   assert.equal(org.status, 200);
-  const made = await fetch(U + "/internal/clients", {
-    method: "POST", headers: { authorization: "Bearer internal", "content-type": "application/json", "x-session-cookie": owner.cookie, "x-geass-internal": "1" },
-    body: JSON.stringify({ organizationId: org.data.id, origin: "https://c-1.app.example.com" }),
-  });
-  const client = await made.json();
 
   const bobEmail = `bob-${run}@mail.test`;
   const invited = await post("/organization/invite-member", { email: bobEmail, role: "member" }, owner.cookie);
@@ -104,10 +86,7 @@ test("an invited person joins, and the dashboard follows their role until they a
   assert.equal(seen.organizationName, "Acme");
   assert.equal((await post("/organization/accept-invitation", { invitationId }, bob.cookie)).status, 200);
 
-  const asMember = await dashboard(client, bob.cookie);
-  assert.equal(asMember.claims.organization_id, org.data.id);
-  assert.equal(asMember.claims.org_role, "member");
-  assert.ok(asMember.refresh, "a refresh token, so the dashboard can ask again");
+  assert.equal(await roleOf(bob.cookie, org.data.id), "member");
 
   assert.equal((await post("/organization/invite-member", { email: `eve-${run}@mail.test`, role: "member" }, bob.cookie)).status, 403, "a member cannot invite");
   const full = await (await fetch(`${U}/auth/api/organization/get-full-organization`, { headers: { cookie: owner.cookie } })).json();
@@ -116,14 +95,12 @@ test("an invited person joins, and the dashboard follows their role until they a
   assert.equal((await post("/organization/update-member-role", { memberId: ownerMember.id, role: "member" }, bob.cookie)).status, 403, "a member cannot change roles");
 
   assert.equal((await post("/organization/update-member-role", { memberId: bobMember.id, role: "admin" }, owner.cookie)).status, 200);
-  const asAdmin = await token(client, { grant_type: "refresh_token", refresh_token: asMember.refresh });
-  assert.equal(asAdmin.claims.org_role, "admin", "the dashboard's next refresh sees the new role");
+  assert.equal(await roleOf(bob.cookie, org.data.id), "admin", "the next request sees the new role");
 
   const own = await post("/organization/create", { name: "Bob's shop", slug: `bob-${run}` }, bob.cookie);
   assert.equal(own.status, 200, "a person invited elsewhere can still make an organization of their own");
   assert.notEqual((await post("/organization/create", { name: "Bob's second", slug: `bob2-${run}` }, bob.cookie)).status, 200, "but only one");
 
   assert.equal((await post("/organization/remove-member", { memberIdOrEmail: bobMember.id, organizationId: org.data.id }, owner.cookie)).status, 200);
-  const removed = await token(client, { grant_type: "refresh_token", refresh_token: asAdmin.refresh }).catch((e) => ({ error: e }));
-  assert.ok(removed.error || removed.claims.organization_id === undefined, "after removal the dashboard gets no organization, so it ends the session");
+  assert.equal(await roleOf(bob.cookie, org.data.id), null, "after removal the console refuses the person");
 });

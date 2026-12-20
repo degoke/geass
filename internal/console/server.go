@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,7 +11,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -48,8 +48,6 @@ type Server struct {
 	Namespace string
 	// Addr is where the console listens, such as :8087.
 	Addr string
-	// DashboardsSecret names the Secret whose "domain" is the dashboards wildcard domain.
-	DashboardsSecret string
 
 	mu      sync.Mutex
 	config  Config
@@ -77,16 +75,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.ServeHTTP(w, r)
 }
 
-func (s *Server) current(ctx context.Context) (http.Handler, error) {
+// readConfig reads the console Secret. ok is false while it is not complete.
+func (s *Server) readConfig(ctx context.Context) (config Config, ok bool, err error) {
 	secret := &corev1.Secret{}
 	if err := s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: SecretName}, secret); err != nil {
-		if apierrors.IsNotFound(err) {
-			return nil, nil
-		}
-		return nil, err
+		return Config{}, false, client.IgnoreNotFound(err)
 	}
 	value := func(key string) string { return strings.TrimSpace(string(secret.Data[key])) }
-	config := Config{
+	config = Config{
 		Host: value(KeyHost), Domain: value(KeyDomain), Address: value(KeyAddress),
 		AuthURL: strings.TrimSuffix(value(KeyAuthURL), "/"), AuthToken: value(KeyAuthToken), Namespace: value(KeyNamespace),
 		AuthCA: value(KeyAuthCA),
@@ -96,8 +92,14 @@ func (s *Server) current(ctx context.Context) (http.Handler, error) {
 	}
 	config.MaxControlPlanes, _ = strconv.Atoi(value(KeyMaxControlPlanes))
 	config.MaxNewPerHour, _ = strconv.Atoi(value(KeyMaxNewPerHour))
-	if config.Host == "" || config.Domain == "" || config.Address == "" || config.AuthURL == "" || config.AuthToken == "" {
-		return nil, nil
+	ok = config.Host != "" && config.Domain != "" && config.Address != "" && config.AuthURL != "" && config.AuthToken != ""
+	return config, ok, nil
+}
+
+func (s *Server) current(ctx context.Context) (http.Handler, error) {
+	config, ok, err := s.readConfig(ctx)
+	if err != nil || !ok {
+		return nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -134,14 +136,8 @@ func (s *Server) NeedLeaderElection() bool { return false }
 func (s *Server) keepIngress(ctx context.Context) {
 	log := logf.FromContext(ctx).WithName("console")
 	for {
-		if err := s.ensureIngress(ctx); err != nil {
-			log.Error(err, "Could not apply the console Ingress")
-		}
-		if err := s.deleteOldTokens(ctx); err != nil {
-			log.Error(err, "Could not delete old join tokens")
-		}
-		if err := s.refreshAuthSecrets(ctx); err != nil {
-			log.Error(err, "Could not update the geass-auth settings of customers' operators")
+		if err := s.tend(ctx); err != nil {
+			log.Error(err, "Could not tend the console")
 		}
 		select {
 		case <-ctx.Done():
@@ -151,90 +147,121 @@ func (s *Server) keepIngress(ctx context.Context) {
 	}
 }
 
-// ensureIngress publishes the console at its host. A host under the dashboards wildcard domain uses that certificate;
-// any other host gets its own from Let's Encrypt.
-func (s *Server) ensureIngress(ctx context.Context) error {
-	secret := &corev1.Secret{}
-	if err := s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: SecretName}, secret); err != nil {
-		return client.IgnoreNotFound(err)
-	}
-	host := strings.TrimSpace(string(secret.Data[KeyHost]))
-	if host == "" {
-		return nil
-	}
-	wildcard := ""
-	dashboards := &corev1.Secret{}
-	if err := s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: s.DashboardsSecret}, dashboards); err == nil {
-		wildcard = strings.TrimSpace(string(dashboards.Data["domain"]))
-	} else if !apierrors.IsNotFound(err) {
+// tend keeps the console's Ingresses in place, gives each organization its host, and deletes old join tokens.
+func (s *Server) tend(ctx context.Context) error {
+	config, ok, err := s.readConfig(ctx)
+	if err != nil || config.Host == "" {
 		return err
 	}
+	if err := s.ensureIngress(ctx, config.Host); err != nil {
+		return fmt.Errorf("apply the console Ingress: %w", err)
+	}
+	if !ok {
+		return nil
+	}
+	var all geassv1alpha1.GeassControlPlaneList
+	if err := s.Client.List(ctx, &all, client.InNamespace(config.Namespace)); err != nil {
+		return err
+	}
+	c := &Console{Client: s.Client, Config: config}
+	kept := map[string]bool{}
+	for i := range all.Items {
+		cp := &all.Items[i]
+		if cp.Labels[LabelOrganization] == "" || !cp.DeletionTimestamp.IsZero() {
+			continue
+		}
+		if err := c.tendOrganization(ctx, cp); err != nil {
+			return fmt.Errorf("tend %s: %w", cp.Name, err)
+		}
+		if err := s.ensureOrganizationIngress(ctx, cp); err != nil {
+			return fmt.Errorf("apply the Ingress of %s: %w", cp.Name, err)
+		}
+		kept[organizationIngressName(cp.Name)] = true
+	}
+	if err := s.deleteOrganizationIngresses(ctx, kept); err != nil {
+		return err
+	}
+	return deleteOldTokens(ctx, s.Client, config.Namespace, time.Now())
+}
+
+// ensureIngress publishes the console at its host, with a certificate from Let's Encrypt.
+func (s *Server) ensureIngress(ctx context.Context, host string) error {
 	ing := &networkingv1.Ingress{ObjectMeta: metav1.ObjectMeta{Name: SecretName, Namespace: s.Namespace}}
 	_, err := controllerutil.CreateOrUpdate(ctx, s.Client, ing, func() error {
-		prefix := networkingv1.PathTypePrefix
-		ing.Labels = map[string]string{"app.kubernetes.io/name": "geass", "app.kubernetes.io/component": "console"}
-		tls := networkingv1.IngressTLS{Hosts: []string{host}}
-		if label, ok := strings.CutSuffix(host, "."+wildcard); wildcard != "" && ok && label != "" && !strings.Contains(label, ".") {
-			delete(ing.Annotations, certManagerIssuerAnnotation)
-		} else {
-			tls.SecretName = SecretName + "-tls"
-			metav1.SetMetaDataAnnotation(&ing.ObjectMeta, certManagerIssuerAnnotation, platform.ClusterIssuerName)
-		}
-		ing.Spec.TLS = []networkingv1.IngressTLS{tls}
-		ing.Spec.Rules = []networkingv1.IngressRule{{
-			Host: host,
-			IngressRuleValue: networkingv1.IngressRuleValue{HTTP: &networkingv1.HTTPIngressRuleValue{
-				Paths: []networkingv1.HTTPIngressPath{{
-					Path: "/", PathType: &prefix,
-					Backend: networkingv1.IngressBackend{Service: &networkingv1.IngressServiceBackend{
-						Name: ServiceName, Port: networkingv1.ServiceBackendPort{Name: "http"},
-					}},
-				}},
-			}},
-		}}
+		ing.Labels = consoleLabels()
+		metav1.SetMetaDataAnnotation(&ing.ObjectMeta, certManagerIssuerAnnotation, platform.ClusterIssuerName)
+		ing.Spec.TLS = []networkingv1.IngressTLS{{Hosts: []string{host}, SecretName: SecretName + "-tls"}}
+		ing.Spec.Rules = []networkingv1.IngressRule{consoleRule(host)}
 		return nil
 	})
 	return err
 }
 
-// deleteOldTokens deletes join tokens that were used, or expired a day ago or more.
-func (s *Server) deleteOldTokens(ctx context.Context) error {
-	secret := &corev1.Secret{}
-	if err := s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: SecretName}, secret); err != nil {
-		return client.IgnoreNotFound(err)
-	}
-	namespace := strings.TrimSpace(string(secret.Data[KeyNamespace]))
-	if namespace == "" {
-		namespace = defaultNamespace
-	}
-	return deleteOldTokens(ctx, s.Client, namespace, time.Now())
-}
-
-// refreshAuthSecrets keeps each organization's geass-auth settings in step with the console's, such as after geass-auth
-// moved to HTTPS. The host restarts an operator whose settings changed.
-func (s *Server) refreshAuthSecrets(ctx context.Context) error {
-	if _, err := s.current(ctx); err != nil {
-		return err
-	}
-	s.mu.Lock()
-	config := s.config
-	s.mu.Unlock()
-	if config.AuthURL == "" {
+// ensureOrganizationIngress publishes the organization's host for its GitHub webhooks only.
+func (s *Server) ensureOrganizationIngress(ctx context.Context, cp *geassv1alpha1.GeassControlPlane) error {
+	host := cp.Annotations[AnnotationHost]
+	if host == "" {
 		return nil
 	}
-	var planes geassv1alpha1.GeassControlPlaneList
-	if err := s.Client.List(ctx, &planes, client.InNamespace(config.Namespace)); err != nil {
+	name := organizationIngressName(cp.Name)
+	ing := &networkingv1.Ingress{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.Namespace}}
+	_, err := controllerutil.CreateOrUpdate(ctx, s.Client, ing, func() error {
+		ing.Labels = organizationIngressLabels()
+		metav1.SetMetaDataAnnotation(&ing.ObjectMeta, certManagerIssuerAnnotation, platform.ClusterIssuerName)
+		ing.Spec.TLS = []networkingv1.IngressTLS{{Hosts: []string{host}, SecretName: name + "-tls"}}
+		rule := consoleRule(host)
+		exact := networkingv1.PathTypeExact
+		rule.HTTP.Paths[0].Path = githubWebhookPath
+		rule.HTTP.Paths[0].PathType = &exact
+		ing.Spec.Rules = []networkingv1.IngressRule{rule}
+		return nil
+	})
+	return err
+}
+
+// deleteOrganizationIngresses deletes the Ingresses of organizations that have no control plane, and their
+// certificates, which cert-manager keeps.
+func (s *Server) deleteOrganizationIngresses(ctx context.Context, kept map[string]bool) error {
+	var list networkingv1.IngressList
+	if err := s.Client.List(ctx, &list, client.InNamespace(s.Namespace), client.MatchingLabels(organizationIngressLabels())); err != nil {
 		return err
 	}
-	c := &Console{Client: s.Client, Config: config}
-	for i := range planes.Items {
-		org := planes.Items[i].Labels[LabelOrganization]
-		if org == "" || ControlPlaneName(org) != planes.Items[i].Name || !planes.Items[i].DeletionTimestamp.IsZero() {
+	for i := range list.Items {
+		if kept[list.Items[i].Name] {
 			continue
 		}
-		if err := c.ensureAuthSecret(ctx, org); err != nil {
+		if err := client.IgnoreNotFound(s.Client.Delete(ctx, &list.Items[i])); err != nil {
+			return err
+		}
+		tls := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: list.Items[i].Name + "-tls", Namespace: s.Namespace}}
+		if err := client.IgnoreNotFound(s.Client.Delete(ctx, tls)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func organizationIngressName(controlPlane string) string { return "org-" + controlPlane }
+
+func organizationIngressLabels() map[string]string {
+	return map[string]string{"app.kubernetes.io/name": "geass", "app.kubernetes.io/component": "organization-host"}
+}
+
+func consoleLabels() map[string]string {
+	return map[string]string{"app.kubernetes.io/name": "geass", "app.kubernetes.io/component": "console"}
+}
+
+func consoleRule(host string) networkingv1.IngressRule {
+	prefix := networkingv1.PathTypePrefix
+	return networkingv1.IngressRule{
+		Host: host,
+		IngressRuleValue: networkingv1.IngressRuleValue{HTTP: &networkingv1.HTTPIngressRuleValue{
+			Paths: []networkingv1.HTTPIngressPath{{
+				Path: "/", PathType: &prefix,
+				Backend: networkingv1.IngressBackend{Service: &networkingv1.IngressServiceBackend{
+					Name: ServiceName, Port: networkingv1.ServiceBackendPort{Name: "http"},
+				}},
+			}},
+		}},
+	}
 }

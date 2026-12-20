@@ -16,9 +16,7 @@ new version.
 ### Added
 
 - **Management servers for hosted Geass.** `geass install --management` installs the control plane host. The host runs
-  each customer's K3s server as a pod, and each customer's Geass operator beside it. With `--dashboards-domain` and
-  `GEASS_CLOUDFLARE_TOKEN_FILE`, the host keeps a wildcard certificate for the customers' dashboards. This
-  certificate is not yet tested on a real Cloudflare zone.
+  each customer's K3s server as a pod, and each customer's Geass operator beside it.
 - **One port for all control planes.** A GeassControlPlane with `spec.apiHost` is served on port 443 by name, with TLS
   SNI. Customer servers join with `--disable-apiserver-lb`, and a relay on each server carries pod traffic to the API
   server.
@@ -38,18 +36,21 @@ new version.
   organization, made and revoked in **Settings** → **Tokens** as before. A person's keys are revoked when they leave or
   are removed. `geass login` signs in with OAuth device authorization at the Geass account, acts with the person's role,
   and renews itself.
-- **Two-factor sign-in and passkeys.** On **Sign-in security** in the Geass account, each person can turn on a code
+- **Two-factor sign-in and passkeys.** On **Sign-in security** in the account menu, each person can turn on a code
   from an authenticator app, with backup codes, and add passkeys.
-- **Delete an organization.** An owner deletes the organization on its **Organization** page. Geass deletes its
-  cluster, its API tokens, and its sign-in settings, and shows the command that removes Geass from each server.
+- **Delete an organization.** An owner deletes the organization on the **People** page. Geass deletes its cluster and
+  its API tokens, and shows the command that removes Geass from each server.
 - **Invitations and roles.** Owners and admins invite people by email, change roles, and remove people on the
-  **Organization** page of the Geass account. A customer's dashboard notices a change within about 6 minutes and ends that
-  person's sessions.
+  **People** page of the console. A change applies within 15 seconds.
 - **Sign-up and the console.** `geass install --management` sets up `geass-auth`, a Better Auth service with its own
   PostgreSQL, and a console at `console.<domain>`. Customers sign up, name an organization, and get the command that
-  connects their first server. That server's first join makes the organization's control plane. Its dashboard signs in
-  through `geass-auth`. For email checks and password resets, give a ZeptoMail SMTP token in `GEASS_SMTP_PASSWORD_FILE`
+  connects their first server. That server's first join makes the organization's control plane. For email checks and password resets, give a ZeptoMail SMTP token in `GEASS_SMTP_PASSWORD_FILE`
   and the sender in `GEASS_MAIL_FROM`.
+- **One app for customers.** Customers use only `console.<domain>`. The console shows the dashboard of the active
+  organization, and the organization menu switches between organizations. **Show the command** is on the empty
+  **Servers** page. `geass login --url https://console.<domain>` signs in the command line, and `--org` or
+  `GEASS_ORGANIZATION` selects the organization. Each organization also gets `<slug>.<domain>`, which its GitHub App
+  sends webhooks to.
 - **A small image for the secrets agent.** Customer servers pull `ghcr.io/degoke/geass-secrets`, a public image of the
   agent alone, and not the operator image. `--secrets-agent-image` sets another image on the management server.
 - **Events and runs.** The **Events** tab of a service, a database, or a bucket shows what the cluster reported about
@@ -89,17 +90,21 @@ new version.
 
 - **The public install script and the install guides.** Geass is a hosted service. Customer dashboards have no
   password sign-in, no **Settings** > **Sign-in**, and no **Settings** > **Users**.
+- **A dashboard address for each customer.** The wildcard certificate, the Ingress of each dashboard, and the sign-in
+  client of each dashboard are gone. `GEASS_CLOUDFLARE_TOKEN_FILE` is no longer used. `--dashboards-domain` is now
+  `--domain`.
 - **`kubectl` in the docs and the console.** Customers use the dashboard and the command line. The resource reference
   pages and the **Copy kubectl command** button are gone.
 
 ### Fixed
 
+- **Customers can connect GitHub.** A customer's dashboard refused to register a GitHub App until it verified a domain
+  of its own, which a dashboard behind the console does not have.
+- **GitHub App names fit.** The default name of a new GitHub App is at most 34 characters, the most that GitHub takes.
 - **New hosted control planes with backups start.** K3s did not find the folder of its database on a new volume.
 - **A hosted control plane that does not start gets the next update.** Before, its pod kept the old template until
   someone deleted it.
 - **The network policy check works on hosted clusters.** It runs the secrets agent image, which customer servers have.
-- **Customer dashboards get a certificate without a dashboards domain.** The host asks Let's Encrypt for a certificate
-  for the dashboard's host name.
 - **A failed service starts again after you change it.** Before, a service with **Failed** stayed failed after a
   change to its settings. This also applied to databases, buckets, and projects.
 - **Hosted control planes with backups do not stop writes.** After each compaction, the datastore waited 30 seconds

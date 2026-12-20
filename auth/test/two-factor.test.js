@@ -1,7 +1,7 @@
 // Two-factor sign-in and passkeys. Needs TEST_DATABASE_URL, which the test empties.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { createOTP } from "@better-auth/utils/otp";
 import { base32 } from "@better-auth/utils/base32";
@@ -34,16 +34,7 @@ async function post(path, body, cookie = "") {
 }
 const codeOf = (totpURI) => createOTP(new TextDecoder().decode(base32.decode(new URL(totpURI).searchParams.get("secret")))).totp();
 
-// oauthQuery is what the sign-in page sends from the address the authorize step sent the browser to.
-function oauthQuery(location) {
-  const params = new URL(location, U).searchParams;
-  const names = new Set(params.getAll("ba_param"));
-  const signed = new URLSearchParams();
-  for (const [k, v] of params) if (k === "sig" || k === "ba_param" || names.has(k)) signed.append(k, v);
-  return signed.toString();
-}
-
-test("a person with two-factor sign-in needs the code, and the dashboard sign-in continues after it", { skip: !databaseURL }, async () => {
+test("a person with two-factor sign-in needs the code, and a trusted device skips it", { skip: !databaseURL }, async () => {
   const up = await post("/sign-up/email", { name: "Ada", email: "ada@two.test", password });
   const ada = cookieOf(up.res);
   const org = (await post("/organization/create", { name: "Acme", slug: "acme-2fa" }, ada)).data;
@@ -70,29 +61,11 @@ test("a person with two-factor sign-in needs the code, and the dashboard sign-in
   const again = await post("/sign-in/email", { email: "ada@two.test", password });
   assert.notEqual((await post("/two-factor/verify-backup-code", { code: enabled.data.backupCodes[0] }, cookieOf(again.res))).status, 200);
 
-  // A dashboard sign-in: the authorize step sends a signed-out browser to the sign-in page, which signs in with the
-  // signed query, and the code step then continues to the dashboard.
-  const made = await fetch(U + "/internal/clients", {
-    method: "POST", headers: { authorization: "Bearer internal", "content-type": "application/json", "x-session-cookie": cookieOf(verified.res), "x-geass-internal": "1" },
-    body: JSON.stringify({ organizationId: org.id, origin: "https://c-1.app.example.com" }),
-  });
-  assert.equal(made.status, 200);
-  const { clientId } = await made.json();
-  const redirect = "https://c-1.app.example.com/auth/oidc/callback";
-  const challenge = createHash("sha256").update(randomBytes(32).toString("base64url")).digest("base64url");
-  const q = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirect, scope: "openid email",
-    state: "s", code_challenge: challenge, code_challenge_method: "S256" });
-  const authorize = await fetch(`${U}/auth/api/oauth2/authorize?${q}`, { redirect: "manual", headers: { accept: "text/html", "sec-fetch-mode": "navigate" } });
-  const toSignIn = authorize.headers.get("location") ?? (await authorize.json()).url;
-  assert.match(toSignIn, /\/auth\/sign-in\?/);
-  const query = oauthQuery(toSignIn);
-  const first = await post("/sign-in/email", { email: "ada@two.test", password, oauth_query: query });
+  const first = await post("/sign-in/email", { email: "ada@two.test", password });
   assert.equal(first.data.twoFactorRedirect, true);
-  const second = await post("/two-factor/verify-totp", { code: await codeOf(enabled.data.totpURI), trustDevice: true, oauth_query: query }, cookieOf(first.res));
+  const second = await post("/two-factor/verify-totp", { code: await codeOf(enabled.data.totpURI), trustDevice: true }, cookieOf(first.res));
   assert.equal(second.status, 200);
-  const to = new URL(second.data.url);
-  assert.equal(to.origin + to.pathname, redirect, "the code step continues to the dashboard");
-  assert.ok(to.searchParams.get("code"));
+  assert.equal(hasSession(second.res), true);
 
   const trusted = second.res.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => c.includes("trust_device")).join("; ");
   const trustedSignIn = await post("/sign-in/email", { email: "ada@two.test", password }, trusted);

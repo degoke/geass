@@ -1,6 +1,6 @@
-// Package console is the page where a hosted customer connects servers, and the join script those servers run. It runs
-// in the control plane host on a management server. Sign-up and sign-in are the geass-auth service's, which the console
-// serves under /auth/.
+// Package console is the front door of hosted Geass at console.<domain>. It serves the dashboard's pages, sends each
+// organization's API requests to its own dashboard, and serves the join script that customers' servers run. It runs in
+// the control plane host on a management server. Sign-up and sign-in are the geass-auth service's, under /auth/.
 package console
 
 import (
@@ -19,6 +19,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -30,6 +31,7 @@ import (
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	"github.com/degoke/geass/internal/controller"
+	"github.com/degoke/geass/pkg/frontdoor"
 	"github.com/degoke/geass/pkg/release"
 )
 
@@ -45,17 +47,10 @@ const (
 	joinTries    = 40
 	joinWaitSecs = 15
 
-	// The ID token claims the customer's dashboard checks: the organization it belongs to, and the person's role there.
-	claimOrganization = "organization_id"
-	claimRole         = "org_role"
-	clientSecretKey   = "clientSecret"
-
 	// internalHeader marks the console's own requests to geass-auth's internal API. The proxy removes it, and the
 	// session cookie header, from every request it forwards.
 	internalHeader      = "X-Geass-Internal"
 	sessionCookieHeader = "X-Session-Cookie"
-	// dashboardRefreshMinutes is how often a customer's dashboard asks geass-auth again about each person signed in.
-	dashboardRefreshMinutes = 5
 	// maxOpenTokens is how many unused join tokens one organization may have.
 	maxOpenTokens = 10
 )
@@ -152,6 +147,14 @@ type Console struct {
 	Config Config
 	HTTP   *http.Client
 	Now    func() time.Time
+	// DashboardURL is where a control plane's dashboard answers. Nil means its Service.
+	DashboardURL func(controlPlane string) string
+	// UI serves the dashboard's pages. Nil means the build embedded in the dashboard.
+	UI http.Handler
+
+	cache     authCache
+	cliMu     sync.Mutex
+	cliClient string
 
 	// transport reaches geass-auth. Handler sets it.
 	transport http.RoundTripper
@@ -202,15 +205,35 @@ func (c *Console) Handler() (http.Handler, error) {
 		pr.Out.Header.Set("X-Forwarded-For", clientIP(pr.In))
 		pr.Out.Header.Del(internalHeader)
 		pr.Out.Header.Del(sessionCookieHeader)
+		pr.Out.Header.Del(frontdoor.Header)
 	}}
 	mux := http.NewServeMux()
-	mux.Handle(authPrefix, refuseEncodedPaths(proxy))
+	mux.Handle(authPrefix, refuseEncodedPaths(c.forgetAfterChange(proxy)))
 	mux.HandleFunc("GET "+joinPrefix+"{token}", c.join)
-	mux.HandleFunc("POST /join-tokens", c.newToken)
-	mux.HandleFunc("POST /delete-organization", c.deleteOrganization)
-	mux.HandleFunc("GET /{$}", c.home)
+	mux.HandleFunc("GET /console/me", c.me)
+	mux.HandleFunc("POST /console/join-tokens", c.newToken)
+	mux.HandleFunc("POST /console/delete-organization", c.deleteOrganization)
+	mux.HandleFunc("POST /api/v1/auth/device", c.deviceProvider)
+	forward := refuseEncodedPaths(http.HandlerFunc(c.forward))
+	for _, prefix := range forwardedPrefixes {
+		mux.Handle(prefix, forward)
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	return mux, nil
+	mux.HandleFunc("/", c.page)
+	return c.organizationHosts(mux), nil
+}
+
+// forgetAfterChange drops what the console keeps about a session once geass-auth changes something, such as the
+// active organization.
+func (c *Console) forgetAfterChange(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r)
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if cookie := r.Header.Get("Cookie"); cookie != "" {
+				c.cache.forget("cookie:" + hashOf(cookie))
+			}
+		}
+	})
 }
 
 // ControlPlaneName is the name of an organization's control plane. Organization IDs mix upper and lower case, which a
@@ -261,30 +284,10 @@ func controlPlaneReady(cp *geassv1alpha1.GeassControlPlane) bool {
 	return false
 }
 
-func dashboardHost(name, domain string) string { return name + "." + domain }
-
-func credentialsName(name string) string { return name + "-dashboard-oidc" }
-
-var errNoClient = errors.New("the dashboard has no sign-in client yet")
-
-// ensureControlPlane makes the organization's control plane unless it exists. Its dashboard's sign-in client was made
-// with the join token.
+// ensureControlPlane makes the organization's control plane unless it exists.
 func (c *Console) ensureControlPlane(ctx context.Context, organizationID string) (*geassv1alpha1.GeassControlPlane, error) {
 	if cp, err := c.controlPlane(ctx, organizationID); err != nil || cp != nil {
 		return cp, err
-	}
-	name := ControlPlaneName(organizationID)
-	credentials := credentialsName(name)
-	secret := &corev1.Secret{}
-	if err := c.Client.Get(ctx, client.ObjectKey{Namespace: c.Config.Namespace, Name: credentials}, secret); err != nil {
-		if apierrors.IsNotFound(err) {
-			return nil, errNoClient
-		}
-		return nil, err
-	}
-	clientID := string(secret.Data["clientID"])
-	if clientID == "" {
-		return nil, errNoClient
 	}
 	if err := c.roomForOne(ctx); err != nil {
 		return nil, err
@@ -293,28 +296,22 @@ func (c *Console) ensureControlPlane(ctx context.Context, organizationID string)
 	if version == "" {
 		version = release.DefaultK3s
 	}
+	name := ControlPlaneName(organizationID)
+	host, err := c.newOrganizationHost(ctx, organizationID, name)
+	if err != nil {
+		return nil, err
+	}
 	cp := &geassv1alpha1.GeassControlPlane{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: c.Config.Namespace, Labels: map[string]string{LabelOrganization: organizationID}},
+		ObjectMeta: metav1.ObjectMeta{
+			Name: name, Namespace: c.Config.Namespace,
+			Labels:      map[string]string{LabelOrganization: organizationID},
+			Annotations: map[string]string{AnnotationHost: host},
+		},
 		Spec: geassv1alpha1.GeassControlPlaneSpec{
-			Version: version,
-			Address: c.Config.Address,
-			APIHost: name + "-api." + c.Config.Domain,
-			Dashboard: &geassv1alpha1.GeassControlPlaneDashboard{
-				Host: dashboardHost(name, c.Config.Domain),
-				OIDC: geassv1alpha1.GeassPlatformOIDCSpec{
-					DisplayName:   "Geass",
-					Issuer:        c.issuer(),
-					ClientID:      clientID,
-					CredentialRef: &corev1.LocalObjectReference{Name: credentials},
-					RoleClaim:     claimRole,
-					RoleMap:       map[string]string{"owner": "admin", "admin": "admin", "member": "viewer"},
-					RequireClaim:  map[string]string{claimOrganization: organizationID},
-					// A role that changed, or a person who left or was removed, ends their sessions within minutes.
-					RefreshMinutes: dashboardRefreshMinutes,
-					// The command line signs in with geass-auth's access tokens for this dashboard.
-					AccessTokens: &geassv1alpha1.GeassPlatformOIDCAccessTokensSpec{Enabled: true, Audience: "https://" + dashboardHost(name, c.Config.Domain)},
-				},
-			},
+			Version:   version,
+			Address:   c.Config.Address,
+			APIHost:   name + "-api." + c.Config.Domain,
+			Dashboard: &geassv1alpha1.GeassControlPlaneDashboard{Host: c.Config.Host},
 		},
 	}
 	if err := c.Client.Create(ctx, cp); err != nil {
@@ -329,54 +326,17 @@ func (c *Console) ensureControlPlane(ctx context.Context, organizationID string)
 
 func (c *Console) issuer() string { return "https://" + c.Config.Host + "/auth/api" }
 
-// ensureClient asks geass-auth for the sign-in client of the organization's dashboard, as the person with this cookie,
-// and keeps it in a Secret. A Secret that holds a client already is used as it is, so a retry does not make a second
-// client.
-func (c *Console) ensureClient(ctx context.Context, r *http.Request, organizationID string) (string, error) {
-	name := ControlPlaneName(organizationID)
-	credentials := credentialsName(name)
-	secret := &corev1.Secret{}
-	err := c.Client.Get(ctx, client.ObjectKey{Namespace: c.Config.Namespace, Name: credentials}, secret)
-	if err == nil && len(secret.Data["clientID"]) > 0 && len(secret.Data[clientSecretKey]) > 0 {
-		return string(secret.Data["clientID"]), nil
-	}
-	if err != nil && !apierrors.IsNotFound(err) {
-		return "", err
-	}
-	made, err := c.authClient(ctx, r, organizationID, "https://"+dashboardHost(name, c.Config.Domain))
-	if err != nil {
-		return "", err
-	}
-	secret = &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: credentials, Namespace: c.Config.Namespace}}
-	if _, err := controllerutil.CreateOrUpdate(ctx, c.Client, secret, func() error {
-		secret.Labels = map[string]string{LabelOrganization: organizationID}
-		secret.Data = map[string][]byte{
-			"clientID": []byte(made.ClientID), clientSecretKey: []byte(made.ClientSecret),
-			keyCLIClientID: []byte(made.CLIClientID), keyResource: []byte(made.Resource),
-		}
-		return nil
-	}); err != nil {
-		return "", err
-	}
-	return made.ClientID, nil
-}
-
 var errNoSession = errors.New("not signed in")
 
 // The settings a customer's operator reads from controller.CustomerAuthSecretName, to check and make the organization's
-// API keys in geass-auth.
+// API keys in geass-auth, and to check the console's tokens.
 const (
 	EnvAuthURL          = "GEASS_AUTH_URL"
 	EnvAuthOrganization = "GEASS_AUTH_ORGANIZATION"
 	EnvAuthCredential   = "GEASS_AUTH_KEY_CREDENTIAL"
 	EnvAuthCA           = "GEASS_AUTH_CA"
-	// EnvAuthIssuer, EnvAuthCLIClientID, and EnvAuthResource are what the command line signs in to the dashboard with.
-	EnvAuthIssuer      = "GEASS_AUTH_ISSUER"
-	EnvAuthCLIClientID = "GEASS_AUTH_CLI_CLIENT_ID"
-	EnvAuthResource    = "GEASS_AUTH_RESOURCE"
-
-	keyCLIClientID = "cliClientID"
-	keyResource    = "resource"
+	// EnvWebhookURL is the organization's own address, which its GitHub App sends webhooks to.
+	EnvWebhookURL = "GEASS_WEBHOOK_URL"
 )
 
 // KeyCredential is what one organization's control plane presents to geass-auth's key routes. geass-auth makes the
@@ -387,15 +347,11 @@ func KeyCredential(internalToken, organizationID string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// ensureAuthSecret gives the organization's operator its geass-auth settings.
-func (c *Console) ensureAuthSecret(ctx context.Context, organizationID string) error {
-	credentials := &corev1.Secret{}
-	name := ControlPlaneName(organizationID)
-	if err := c.Client.Get(ctx, client.ObjectKey{Namespace: c.Config.Namespace, Name: credentialsName(name)}, credentials); err != nil && !apierrors.IsNotFound(err) {
-		return err
-	}
+// ensureAuthSecret gives the organization's operator its geass-auth settings, its front door key, and its address.
+func (c *Console) ensureAuthSecret(ctx context.Context, cp *geassv1alpha1.GeassControlPlane) error {
+	organizationID := cp.Labels[LabelOrganization]
 	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
-		Name: controller.CustomerAuthSecretName(ControlPlaneName(organizationID)), Namespace: c.Config.Namespace,
+		Name: controller.CustomerAuthSecretName(cp.Name), Namespace: c.Config.Namespace,
 	}}
 	_, err := controllerutil.CreateOrUpdate(ctx, c.Client, secret, func() error {
 		secret.Labels = map[string]string{LabelOrganization: organizationID}
@@ -404,9 +360,10 @@ func (c *Console) ensureAuthSecret(ctx context.Context, organizationID string) e
 			EnvAuthCA:           []byte(c.Config.AuthCA),
 			EnvAuthOrganization: []byte(organizationID),
 			EnvAuthCredential:   []byte(KeyCredential(c.Config.AuthToken, organizationID)),
-			EnvAuthIssuer:       []byte(c.issuer()),
-			EnvAuthCLIClientID:  credentials.Data[keyCLIClientID],
-			EnvAuthResource:     credentials.Data[keyResource],
+			frontdoor.EnvKey:    []byte(frontdoor.Key(c.Config.AuthToken, organizationID)),
+		}
+		if host := cp.Annotations[AnnotationHost]; host != "" {
+			secret.Data[EnvWebhookURL] = []byte("https://" + host)
 		}
 		return nil
 	})

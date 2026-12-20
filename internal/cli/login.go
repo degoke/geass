@@ -38,14 +38,14 @@ func openBrowser(address string) error {
 
 func (a *App) loginCmd() *cobra.Command {
 	var tokenStdin, noBrowser bool
-	var name string
+	var name, organization string
 	cmd := &cobra.Command{
 		Use:   "login",
 		Short: "Sign in to a Geass dashboard",
 		Long: "Sign in to a Geass dashboard.\n\n" +
 			"With no token, geass shows a code and opens the dashboard, where you approve it; nothing secret is typed here.\n" +
 			"For a script, give a token with --token, $GEASS_TOKEN, or --token-stdin (create one in the dashboard under Settings > Tokens).",
-		Example: "  geass login --url https://geass.example.com\n  echo \"$TOKEN\" | geass login --url https://geass.example.com --token-stdin",
+		Example: "  geass login --url https://console.example.com\n  echo \"$TOKEN\" | geass login --url https://console.example.com --token-stdin",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			config, path, err := a.loadConfig()
@@ -74,6 +74,7 @@ func (a *App) loginCmd() *cobra.Command {
 				}
 			}
 			api := a.NewClient(resolved.URL, token)
+			api.Organization = organization
 			me, err := api.Me(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("could not sign in to %s: %w", resolved.URL, err)
@@ -86,7 +87,7 @@ func (a *App) loginCmd() *cobra.Command {
 				saved = Context{}
 			}
 			saved.URL, saved.Token, saved.User, saved.Role = resolved.URL, token, me.Username, me.Role
-			saved.ExpiresAt = me.ExpiresAt
+			saved.ExpiresAt, saved.Organization = me.ExpiresAt, organization
 			saved.RefreshToken, saved.TokenEndpoint, saved.ClientID, saved.Resource, saved.TokenExpiresAt = "", "", "", "", nil
 			if oauth != nil {
 				saved.RefreshToken, saved.TokenEndpoint, saved.ClientID, saved.Resource = oauth.Refresh, oauth.TokenEndpoint, oauth.ClientID, oauth.Resource
@@ -114,6 +115,7 @@ func (a *App) loginCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&tokenStdin, "token-stdin", false, "read the token from standard input")
 	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "do not open the browser; print the address instead")
 	cmd.Flags().StringVar(&name, "name", "", "what to call this login (defaults to the address)")
+	cmd.Flags().StringVar(&organization, "org", "", "on hosted Geass, the organization ID to work in (defaults to your first)")
 	return cmd
 }
 

@@ -42,7 +42,10 @@ export async function makeServer(env = process.env) {
       if (req.url.startsWith("/internal/") && req.method === "POST") {
         // The console's proxy removes this header from every request it forwards from the internet.
         if (req.headers["x-geass-internal"] !== "1") return send(res, 404, "text/plain", "Not found");
-        if (req.url === "/internal/clients") return await makeClient(req, res, auth, pool, internalToken);
+        if (req.url === "/internal/cli-client") return await cliClient(req, res, auth, pool, internalToken, new URL(baseURL).origin);
+        if (req.url === "/internal/members/role") return await memberRole(req, res, auth, pool, internalToken);
+        if (req.url === "/internal/api-keys/organization") return await keyOrganization(req, res, auth, pool, internalToken);
+        if (req.url === "/internal/organizations/slug") return await organizationSlug(req, res, pool, internalToken);
         if (req.url === "/internal/organizations/delete") return await deleteOrganization(req, res, auth, pool, internalToken);
         const keys = keyRoutes[req.url];
         if (keys) return await keys(req, res, auth, pool, internalToken);
@@ -86,37 +89,18 @@ async function readJSON(req) {
   return JSON.parse(body || "{}");
 }
 
-// makeClient makes the sign-in client of a customer's dashboard at origin, for one organization. Better Auth makes a
-// client only for a session, so the console forwards the cookie of the owner or admin who asked for a join command.
-async function makeClient(req, res, auth, pool, token) {
+// cliClient is the command line's public client, one for all organizations, with access tokens for the console. Better
+// Auth makes a client only for a session, so the console forwards the cookie of whoever is signed in. A client already
+// made is used as it is.
+async function cliClient(req, res, auth, pool, token, origin) {
   if (!authorized(req, token)) return send(res, 401, "text/plain", "Unauthorized");
-  const { organizationId, origin } = await readJSON(req);
-  if (typeof organizationId !== "string" || !organizationId || typeof origin !== "string" || !/^https:\/\/[^/]+$/.test(origin)) {
-    return send(res, 400, "text/plain", "organizationId and an https origin are required");
-  }
+  const found = await pool.query(`select "clientId" from "oauthClient" where metadata::jsonb ->> 'purpose' = 'cli' order by "createdAt" limit 1`);
+  if (found.rows[0]) return send(res, 200, "application/json", JSON.stringify({ clientId: found.rows[0].clientId, resource: origin }));
   const headers = new Headers({ cookie: req.headers["x-session-cookie"] ?? "" });
   const session = await auth.api.getSession({ headers });
   if (!session) return send(res, 401, "text/plain", "Not signed in");
-  const { rows } = await pool.query('select role from "member" where "userId" = $1 and "organizationId" = $2', [session.user.id, organizationId]);
-  if (!["owner", "admin"].includes(rows[0]?.role)) return send(res, 403, "text/plain", "Only an owner or admin");
-  const client = await auth.api.adminCreateOAuthClient({
-    headers,
-    body: {
-      client_name: "Geass dashboard",
-      redirect_uris: [origin + "/auth/oidc/callback"],
-      backchannel_logout_uri: origin + "/auth/oidc/backchannel-logout",
-      token_endpoint_auth_method: "client_secret_basic",
-      grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"],
-      scope: "openid email profile offline_access",
-      skip_consent: true,
-      require_pkce: true,
-      metadata: { organizationId },
-    },
-  });
-  // The command line signs in to this dashboard with its own public client, and gets access tokens for the dashboard as
-  // a resource.
-  await auth.api.adminCreateOAuthResource({ headers, body: { identifier: origin, name: "Geass dashboard", metadata: { organizationId } } });
+  const resources = await pool.query('select 1 from "oauthResource" where identifier = $1', [origin]);
+  if (!resources.rows[0]) await auth.api.adminCreateOAuthResource({ headers, body: { identifier: origin, name: "Geass" } });
   const cli = await auth.api.adminCreateOAuthClient({
     headers,
     body: {
@@ -126,12 +110,42 @@ async function makeClient(req, res, auth, pool, token) {
       scope: "openid email profile offline_access",
       skip_consent: true,
       resources: [origin],
-      metadata: { organizationId },
+      metadata: { purpose: "cli" },
     },
   });
-  send(res, 200, "application/json", JSON.stringify({
-    clientId: client.client_id, clientSecret: client.client_secret, cliClientId: cli.client_id, resource: origin,
-  }));
+  send(res, 200, "application/json", JSON.stringify({ clientId: cli.client_id, resource: origin }));
+}
+
+// memberRole is a person's role in an organization, or in their first one when none is named, for the console to
+// check a command line's request.
+async function memberRole(req, res, auth, pool, token) {
+  if (!authorized(req, token)) return send(res, 401, "text/plain", "Unauthorized");
+  const { userId, organizationId } = await readJSON(req);
+  const { rows } = await pool.query(
+    'select "organizationId", role from "member" where "userId" = $1 and ($2::text = \'\' or "organizationId" = $2) order by "createdAt" limit 1',
+    [String(userId ?? ""), String(organizationId ?? "")],
+  );
+  if (!rows[0]) return send(res, 404, "text/plain", "Not a member");
+  send(res, 200, "application/json", JSON.stringify({ organizationId: rows[0].organizationId, role: rows[0].role }));
+}
+
+// keyOrganization is the organization of a valid API key, for the console to send the request to its cluster.
+async function keyOrganization(req, res, auth, pool, token) {
+  if (!authorized(req, token)) return send(res, 401, "text/plain", "Unauthorized");
+  const { key } = await readJSON(req);
+  const configId = typeof key === "string" ? KEY_CONFIGS[key.slice(0, 4)] : undefined;
+  if (!configId) return send(res, 404, "text/plain", "Not found");
+  const result = await auth.api.verifyApiKey({ body: { key, configId } });
+  if (!result.valid || !result.key?.referenceId) return send(res, 404, "text/plain", "Not found");
+  send(res, 200, "application/json", JSON.stringify({ organizationId: result.key.referenceId }));
+}
+
+async function organizationSlug(req, res, pool, token) {
+  if (!authorized(req, token)) return send(res, 401, "text/plain", "Unauthorized");
+  const { organizationId } = await readJSON(req);
+  const { rows } = await pool.query("select slug from organization where id = $1", [String(organizationId ?? "")]);
+  if (!rows.length) return send(res, 404, "text/plain", "Not found");
+  send(res, 200, "application/json", JSON.stringify({ slug: rows[0].slug }));
 }
 
 // deleteOrganization deletes an organization, as its owner, after the console deleted its cluster: its dashboard's

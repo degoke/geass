@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html/template"
 	"io"
 	"net/http"
 	"strconv"
@@ -22,93 +21,25 @@ import (
 	"github.com/degoke/geass/pkg/platform"
 )
 
-var page = template.Must(template.New("console").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Geass</title>
-<style>
-body{font-family:system-ui,sans-serif;max-width:44rem;margin:4rem auto;padding:0 1rem;color:#1b1f1d;background:#fff}
-@media (prefers-color-scheme:dark){body{color:#e6ebe8;background:#0e1110}code,pre{background:#1a1f1d}}
-h1{font-size:1.4rem}pre{padding:1rem;overflow-x:auto;background:#f1f4f2;border-radius:6px}
-a.button,button{display:inline-block;padding:.6rem 1rem;border:0;border-radius:6px;background:#2f9e63;color:#fff;font-size:1rem;text-decoration:none;cursor:pointer}
-.muted{opacity:.7}
-</style></head><body>
-<p class="muted">{{.Email}} · <a href="/auth/organization">Organization</a> · <a href="/auth/security">Sign-in security</a> · <a href="/auth/sign-out">Sign out</a></p>
-{{if .Ready}}<h1>Your cluster</h1>
-<p><a class="button" href="{{.DashboardURL}}">Open dashboard</a></p>
-<h2>Connect another server</h2>{{else}}<h1>Connect your first server</h1>{{end}}
-{{if .CanConnect}}
-{{if .Command}}<p>Run this on the server as root. It works once, for one hour.</p>
-<pre><code>{{.Command}}</code></pre>
-{{else}}<form method="post" action="/join-tokens"><button type="submit">Show the command</button></form>{{end}}
-{{else}}<p>An owner or admin of your organization connects servers.</p>{{end}}
-</body></html>`))
-
-type pageData struct {
-	Email        string
-	Ready        bool
-	DashboardURL string
-	CanConnect   bool
-	Command      string
-}
-
-// home is the console page: the join command, and the dashboard once the cluster runs.
-func (c *Console) home(w http.ResponseWriter, r *http.Request) {
-	c.render(w, r, "")
-}
-
-func (c *Console) render(w http.ResponseWriter, r *http.Request, command string) {
-	ctx := r.Context()
-	p, err := c.signedIn(ctx, r)
-	if errors.Is(err, errNoSession) {
-		http.Redirect(w, r, "/auth/sign-in", http.StatusSeeOther)
-		return
-	}
-	if err != nil {
-		c.fail(w, r, err)
-		return
-	}
-	if p.OrganizationID == "" {
-		// The organization page picks one the person belongs to, or sends them to make one.
-		http.Redirect(w, r, "/auth/organization", http.StatusSeeOther)
-		return
-	}
-	cp, err := c.controlPlane(ctx, p.OrganizationID)
-	if err != nil {
-		c.fail(w, r, err)
-		return
-	}
-	data := pageData{Email: p.Email, CanConnect: p.canConnectServers(), Command: command}
-	if cp != nil && controlPlaneReady(cp) && cp.Spec.Dashboard != nil {
-		data.Ready = true
-		data.DashboardURL = "https://" + cp.Spec.Dashboard.Host + "/auth/oidc/login"
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
-	if err := page.Execute(w, data); err != nil {
-		logf.FromContext(ctx).Error(err, "Could not render the console page")
-	}
-}
-
 func (c *Console) fail(w http.ResponseWriter, r *http.Request, err error) {
 	path := r.URL.Path
 	if token, ok := strings.CutPrefix(path, joinPrefix); ok {
 		path = joinPrefix + tokenSecretName(token)
 	}
 	logf.FromContext(r.Context()).Error(err, "Console request failed", "path", path)
-	http.Error(w, "Something went wrong. Try again in a minute.", http.StatusInternalServerError)
+	writeError(w, http.StatusInternalServerError, "something went wrong: try again in a minute")
 }
 
-// newToken makes a join token for the person's organization and shows the command that uses it.
+// newToken makes a join token for the person's organization and answers with the command that uses it.
 func (c *Console) newToken(w http.ResponseWriter, r *http.Request) {
 	if origin := r.Header.Get("Origin"); origin != "https://"+c.Config.Host {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		writeError(w, http.StatusForbidden, "forbidden")
 		return
 	}
 	ctx := r.Context()
 	p, err := c.signedIn(ctx, r)
 	if errors.Is(err, errNoSession) {
-		http.Redirect(w, r, "/auth/sign-in", http.StatusSeeOther)
+		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
 	if err != nil {
@@ -116,18 +47,14 @@ func (c *Console) newToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.OrganizationID == "" || !p.canConnectServers() {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		writeError(w, http.StatusForbidden, "only an owner or admin adds servers")
 		return
 	}
 	if open, err := c.openTokens(ctx, p.OrganizationID); err != nil {
 		c.fail(w, r, err)
 		return
 	} else if open >= maxOpenTokens {
-		http.Error(w, "Too many unused join commands. Use one, or wait an hour.", http.StatusTooManyRequests)
-		return
-	}
-	if _, err := c.ensureClient(ctx, r, p.OrganizationID); err != nil {
-		c.fail(w, r, err)
+		writeError(w, http.StatusTooManyRequests, "too many unused commands: use one, or wait an hour")
 		return
 	}
 	token, err := newToken()
@@ -149,7 +76,9 @@ func (c *Console) newToken(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, r, err)
 		return
 	}
-	c.render(w, r, fmt.Sprintf("curl -fsSL https://%s%s%s | sudo sh", c.Config.Host, joinPrefix, token))
+	writeJSON(w, http.StatusOK, map[string]string{
+		"command": fmt.Sprintf("curl -fsSL https://%s%s%s | sudo sh", c.Config.Host, joinPrefix, token),
+	})
 }
 
 // join serves the script a server runs to join the organization's cluster. The first request makes the control plane;
@@ -178,19 +107,14 @@ func (c *Console) join(w http.ResponseWriter, r *http.Request) {
 		failScript(w, "this join command has expired or was used. Make a new one in the console")
 		return
 	}
-	if err := c.ensureAuthSecret(ctx, string(secret.Data["organization"])); err != nil {
-		c.fail(w, r, err)
-		return
-	}
 	cp, err := c.ensureControlPlane(ctx, string(secret.Data["organization"]))
-	if errors.Is(err, errNoClient) {
-		failScript(w, "this join command is not ready. Make a new one in the console")
-		return
-	}
 	if errors.Is(err, errFull) {
 		logf.FromContext(ctx).Info("Refused new GeassControlPlane", "reason", err.Error())
 		failScript(w, "Geass takes no new clusters right now. Try again in an hour")
 		return
+	}
+	if err == nil {
+		err = c.ensureAuthSecret(ctx, cp)
 	}
 	if err != nil {
 		c.fail(w, r, err)
@@ -228,7 +152,7 @@ func joinScript(version, url, token string) string {
 		"(\n" + platform.NodePrerequisitesScript + "\n) || true\n" +
 		"curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=" + quote(version) +
 		" INSTALL_K3S_EXEC='agent --disable-apiserver-lb' K3S_URL=" + quote(url) + " K3S_TOKEN=" + quote(token) + " sh -\n" +
-		"echo 'geass: done. The server shows up in your dashboard within a minute.'\n"
+		"echo 'geass: done. The server shows up in the console within a minute.'\n"
 }
 
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
@@ -275,19 +199,14 @@ const uninstallCommand = "sudo /usr/local/bin/k3s-agent-uninstall.sh"
 // deleteOrganization deletes the person's organization: its cluster here, then the organization in geass-auth. Only an
 // owner may, after typing the organization's name.
 func (c *Console) deleteOrganization(w http.ResponseWriter, r *http.Request) {
-	fail := func(status int, message string) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]string{"message": message})
-	}
 	if r.Header.Get("Origin") != "https://"+c.Config.Host {
-		fail(http.StatusForbidden, "Forbidden")
+		writeError(w, http.StatusForbidden, "forbidden")
 		return
 	}
 	ctx := r.Context()
 	p, err := c.signedIn(ctx, r)
 	if errors.Is(err, errNoSession) {
-		fail(http.StatusUnauthorized, "Sign in first.")
+		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
 	if err != nil {
@@ -299,11 +218,11 @@ func (c *Console) deleteOrganization(w http.ResponseWriter, r *http.Request) {
 		ConfirmName    string `json:"confirmName"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil || body.OrganizationID == "" {
-		fail(http.StatusBadRequest, "Bad request.")
+		writeError(w, http.StatusBadRequest, "bad request")
 		return
 	}
 	if body.OrganizationID != p.OrganizationID || p.Role != "owner" {
-		fail(http.StatusForbidden, "Only an owner deletes the organization.")
+		writeError(w, http.StatusForbidden, "only an owner deletes the organization")
 		return
 	}
 	var org struct {
@@ -314,7 +233,7 @@ func (c *Console) deleteOrganization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(body.ConfirmName) != org.Name {
-		fail(http.StatusBadRequest, "Type the organization's name to confirm.")
+		writeError(w, http.StatusBadRequest, "type the organization's name to confirm")
 		return
 	}
 	if err := c.deleteCluster(ctx, body.OrganizationID); err != nil {
@@ -326,7 +245,8 @@ func (c *Console) deleteOrganization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logf.FromContext(ctx).Info("Deleted organization and its GeassControlPlane", "organization", body.OrganizationID)
-	writeJSONResponse(w, map[string]any{"deleted": true, "uninstall": uninstallCommand})
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "uninstall": uninstallCommand})
 }
 
 // deleteCluster deletes the organization's control plane, the Secrets the console made for it (the dashboard's sign-in
@@ -351,10 +271,4 @@ func (c *Console) deleteCluster(ctx context.Context, organizationID string) erro
 		}
 	}
 	return nil
-}
-
-func writeJSONResponse(w http.ResponseWriter, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(body)
 }

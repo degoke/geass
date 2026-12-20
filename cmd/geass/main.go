@@ -207,7 +207,7 @@ func installSteps(opts installer.Options) ([]installer.Step, func() installer.Ne
 		// Poll until the operator pod is running.
 		&installer.WaitForOperator{},
 		// A management server also runs each customer's K3s server and Geass operator.
-		&installer.ControlPlaneHostDeploy{Options: opts.Management, ACMEEmail: acmeEmail, Skip: !opts.Management.Enable},
+		&installer.ControlPlaneHostDeploy{Options: opts.Management, Skip: !opts.Management.Enable},
 		// Store the join token the operator needs to add workers.
 		&installer.JoinTokenSecret{},
 		// And, for a Tailscale mesh, the key the operator joins them to the tailnet with.

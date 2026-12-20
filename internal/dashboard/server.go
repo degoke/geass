@@ -99,6 +99,9 @@ type Server struct {
 	// remoteTokens is geass-auth, where a hosted cluster keeps its API keys. Nil keeps them in the cluster.
 	remoteTokens *remoteTokens
 	remoteOnce   sync.Once
+	// frontDoorKey and frontDoorOrg check the console's tokens. Empty reads them from the environment.
+	frontDoorKey, frontDoorOrg string
+	frontDoorNow               func() time.Time
 	// loginFailures is the per-username record and only ever holds configured users; loginSources counts failed
 	// sign-ins per client address and is bounded by loginSourceMaxEntries. Both are guarded by loginMu.
 	loginFailures map[string]loginAttempt

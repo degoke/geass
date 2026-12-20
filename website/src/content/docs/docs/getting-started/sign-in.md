@@ -1,10 +1,10 @@
 ---
 title: "Sign up and sign in"
-description: "Create your Geass account, open the dashboard of your organization, sign in with your Geass account, and sign in the command line."
+description: "Create your Geass account, open the console, manage the people of your organization, and sign in the command line."
 ---
 
-You use Geass from the cloud. You create a Geass account, and you sign in to your dashboard with that account. The
-dashboard has no passwords of its own.
+You use Geass from the cloud, in one app: the Geass console. You create a Geass account, and you sign in to the console
+with that account. The console has no passwords of its own.
 
 ## Create your account
 
@@ -13,81 +13,77 @@ dashboard has no passwords of its own.
 3. Complete the steps to create your account and your organization.
 
 An organization holds your servers, your projects, and the people who work on them. Everyone in the organization uses
-the same dashboard.
+the same console, at the same address. Keep that address. The command line and your scripts use it.
 
-## Open your dashboard
+## Open the console
 
-Each organization has its own dashboard, at its own address. Geass makes the dashboard when you connect your first
-server. To connect it, see [Connect a server](/docs/getting-started/add-servers/).
+1. Open the address of the console, for example `https://console.example.com`.
+2. If the console asks, sign in with your Geass account.
 
-1. Open your Geass account.
-2. Open the dashboard of your organization.
-3. On the sign-in page, click the button that signs you in with your Geass account.
-
-If you are already signed in to your Geass account, the dashboard opens immediately. Keep the address of the dashboard.
-The command line and your scripts use it.
+Before your organization has a server, the console shows **Add your first server**. To connect it, see
+[Connect a server](/docs/getting-started/add-servers/).
 
 ## Roles
 
-Your role in the organization decides your role in the dashboard:
+Your role in the organization decides what you can do in the console:
 
-| Role in your Geass organization | Role in the dashboard | What you can do |
+| Role in your Geass organization | Role in the console | What you can do |
 | --- | --- | --- |
-| Owner or admin | `admin` | Everything in the dashboard: create, change, deploy, and delete, change settings, and create API tokens. |
+| Owner or admin | `admin` | Everything: create, change, deploy, and delete, change settings, add servers, and create API tokens. |
 | Member | `viewer` | Read only. A viewer cannot see logs, terminals, variable values, API tokens, connection details, or hostnames. |
 
 API tokens have one more role, **Read only, with logs**. See [People and API tokens](/docs/guides/users-and-tokens/).
 
-A change of role applies within about 6 minutes. The dashboard ends your sessions, and your next sign-in gets your new role.
+A change of role applies within 15 seconds.
 
 ## Add and remove people
 
-You manage people in your Geass account, not in the dashboard. Owners and admins can invite people, change roles, and
-remove people. Members can only see who is in the organization.
+Owners and admins can invite people, change roles, and remove people. Members can only see who is in the organization.
 
-To open the list of people, click **Organization** at the top of your Geass account.
+To open the list of people, open the organization menu at the top left, and select **People**.
 
 ### Invite a person
 
 1. Under **Invite a person**, enter the person's email address.
 2. Select a role.
-3. Click **Send the invitation**.
+3. Click **Invite**.
 
-Geass emails the person a link. The link works for 48 hours. The person signs in, or creates an account with that
-address, and clicks **Accept**. The invitation stays under **Invitations** until then. To withdraw it, click **Cancel**.
+Geass emails the person a link. To give the link yourself, click **Copy link**. The link works for 48 hours. The person
+signs in, or creates an account with that address, and clicks **Accept**. The invitation stays in the list until then.
+To withdraw it, click **Cancel**.
 
 ### Change a role or remove a person
 
 - To change a role, select the new role next to the person.
 - To remove a person, click **Remove** next to the person.
 
-Only an owner can change an owner's role or make someone an owner. An organization always keeps at least one owner. The
-dashboard notices a change of role or a removal within about 6 minutes, and ends that person's sessions. A removed person
-cannot sign in to the dashboard again.
+Only an owner can change an owner's role or make someone an owner. An organization always keeps at least one owner. A
+change of role or a removal applies within 15 seconds. A removed person cannot open the organization again.
 
 When a person leaves or is removed, Geass revokes the API tokens that the person made.
 
 ### More than one organization
 
-You own at most one organization, and you can be a member of others. To work in another organization, open
-**Organization**, select it, and click **Switch**. To leave an organization, click **Leave the organization**.
+You own at most one organization, and you can be a member of others. To work in another organization, open the
+organization menu at the top left, and select the organization. To leave an organization, open **People**, and click
+**Leave the organization**.
 
 ### Delete your organization
 
 Only an owner can delete the organization.
 
-1. Open **Organization** in your Geass account.
-2. Under **Delete the organization**, enter the name of the organization.
-3. Click **Delete the organization**.
-
 Warning: Back up your data first. Deleting the organization deletes its cluster, its apps, databases, and buckets, its
 API tokens, and its invitations. You cannot undo it.
+
+1. Open the organization menu at the top left, and select **People**.
+2. Under **Delete the organization**, enter the name of the organization.
+3. Click **Delete**.
 
 Geass then shows a command. Run it on each of your servers to remove Geass from them.
 
 ## Protect your account
 
-To change how you sign in, click **Sign-in security** at the top of your Geass account.
+To change how you sign in, open the account menu at the top right, and select **Sign-in security**.
 
 ### Turn on two-factor sign-in
 
@@ -115,60 +111,48 @@ next to it.
 
 ## Sign out
 
-To sign out, open the account menu at the top right, and select **Sign out**. Sign-out ends your sessions in the
-dashboard, in every browser. You stay signed in to your Geass account.
+To sign out, open the account menu at the top right, and select **Sign out**.
 
 ## Sign in from the command line
 
-The `geass` command line has no password. It signs in with a code that you approve in the dashboard. To install the
+The `geass` command line has no password. It signs in with a code that you approve in the console. To install the
 command line, see [Command line](/docs/guides/command-line/#install).
 
-1. Run `geass login` with the address of your dashboard:
+1. Run `geass login` with the address of the console:
 
    ```bash
-   geass login --url https://geass.example.com
+   geass login --url https://console.example.com
    ```
 
-2. The command prints a code, for example `BCDF-GHJK`, and opens the page `/device` of your dashboard in your browser. To
-   stop the browser from opening, add `--no-browser`.
-3. If the dashboard asks, sign in as an admin.
-4. On the page **Sign in the command line**, make sure that the code is the code in your terminal. Approve only a code
-   that you started.
-5. Select an **Access** level: **Read only, including logs (recommended)**, **Read only, without logs**, or **Full
-   access**.
-6. Select an **Expires** period: **7 days**, **30 days**, or **90 days**. The default is **30 days**.
-7. Click **Approve**.
+2. The command prints a code and opens the page **Sign in the command line** in your browser. To stop the browser from
+   opening, add `--no-browser`.
+3. If the page asks, sign in with your Geass account.
+4. Make sure that the code is the code in your terminal. Approve only a code that you started.
+5. Click **Approve**.
 
-The terminal then prints `Signed in to ... as token:CLI: geass CLI on <machine>`. The code is valid for 10 minutes. Only
-an admin who signed in to the dashboard can approve a code. A viewer and an API token cannot.
-
-The approval creates an API token named `CLI: geass CLI on <machine>` in **Settings** → **Tokens**. To end the token,
-revoke it there. `geass logout` only removes the token from your computer. For scripts and CI, create a token under
-**Settings** → **Tokens**, and set `GEASS_URL` and `GEASS_TOKEN`. See [Command line](/docs/guides/command-line/#sign-in)
-and [People and API tokens](/docs/guides/users-and-tokens/).
+The command line acts with your role, in your first organization. To work in another organization, add
+`--org ORGANIZATION_ID`. The command line renews its sign-in by itself. For scripts and CI, create a token under
+**Settings** → **Tokens**, and set `GEASS_URL` and `GEASS_TOKEN`. See
+[Command line](/docs/guides/command-line/#sign-in) and [People and API tokens](/docs/guides/users-and-tokens/).
 
 ## Troubleshooting
 
-**Your account has no role here.** Your Geass account is not an owner, an admin, or a member of the organization. Ask
-an owner of the organization to invite you.
-
-**Your account is not one this installation lets in.** You signed in with an account of another organization. Sign out
-of your Geass account, and sign in with the account that belongs to this organization.
-
-**That sign-in did not start here, or it took too long.** The sign-in took more than ten minutes, or it came back to
-another browser. Open the dashboard again, and sign in again.
-
-**Geass could not complete the sign-in with the identity provider.** The dashboard could not reach your Geass account.
-Wait a minute, and try again.
+**The console shows Choose an organization.** You are not a member of an organization now. Select one of your
+organizations, or click **New organization**. If someone removed you, ask an owner to invite you again.
 
 **You sign in and return to the sign-in page.** The browser rejected the sign-in cookie. Allow cookies for the address
-of the dashboard.
+of the console.
 
-**`geass login` says `the sign-in was not approved in time`, or the page says `No sign-in request has that code`.** The
-code expired after 10 minutes, or Geass restarted. Run `geass login` again.
+**`geass login` says `sign in at https://... once, then run geass login again`.** Nobody has signed in to the console yet.
+Open the console, sign in, and run `geass login` again.
 
-**The approval page says `Only an admin can approve this`.** You signed in as a viewer. Ask an owner of the
-organization to make you an admin, or to approve the code.
+**`geass login` says `the sign-in was not approved in time`.** The code expired. Run `geass login` again.
+
+**A command says `choose an organization`.** You are not a member of the organization that the command line uses. Run
+`geass login` again, with `--org` if you belong to more than one organization.
+
+**An old dashboard address does not open.** Each organization used to have a dashboard at its own address. Use the
+address of the console, and update your bookmarks and scripts.
 
 ## Related
 

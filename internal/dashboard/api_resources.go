@@ -260,12 +260,12 @@ func (s *Server) handleAPIGitHubSettings(w http.ResponseWriter, r *http.Request)
 	if readiness.DashboardURL != "" {
 		base := strings.TrimRight(readiness.DashboardURL, "/")
 		payload["callbackURL"] = base + "/github/callback"
-		payload["webhookURL"] = base + "/webhooks/github"
+		payload["webhookURL"] = webhookBase(readiness.DashboardURL) + "/webhooks/github"
 	}
 	if readiness.HasDashboardURL && s.sessionCanMutate(r) {
 		state := s.beginGitHubManifestState(w, r)
-		appName := githubapp.DefaultGeassAppName(readiness.DashboardURL)
-		manifest := githubapp.NewGeassAppManifest(readiness.DashboardURL, appName)
+		appName := githubapp.DefaultGeassAppName(webhookBase(readiness.DashboardURL))
+		manifest := githubapp.NewGeassAppManifest(readiness.DashboardURL, webhookBase(readiness.DashboardURL), appName)
 		raw, err := githubapp.ManifestJSON(manifest)
 		if err == nil {
 			payload["manifest"] = raw

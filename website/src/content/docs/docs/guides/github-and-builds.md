@@ -337,7 +337,7 @@ do not change.
 
 ### From GitHub to Geass
 
-GitHub calls `<dashboard URL>/webhooks/github`. Geass checks the signature of each call. Geass handles these events:
+GitHub calls `<organization address>/webhooks/github`. Geass checks the signature of each call. Geass handles these events:
 
 | Event | What Geass does | Answer |
 | --- | --- | --- |

@@ -29,9 +29,6 @@ const (
 	envAuthOrganization = "GEASS_AUTH_ORGANIZATION"
 	envAuthCredential   = "GEASS_AUTH_KEY_CREDENTIAL"
 	envAuthCA           = "GEASS_AUTH_CA"
-	envAuthIssuer       = "GEASS_AUTH_ISSUER"
-	envAuthCLIClientID  = "GEASS_AUTH_CLI_CLIENT_ID"
-	envAuthResource     = "GEASS_AUTH_RESOURCE"
 
 	// remoteKeyCacheFor is how long a good answer about a key is kept, so a revoked key stops working within it.
 	remoteKeyCacheFor = 30 * time.Second

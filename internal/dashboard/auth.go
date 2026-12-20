@@ -132,7 +132,12 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if presented, ok := bearerToken(r); ok {
+		if session, ok := s.frontDoorSession(r); !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{dashboardLiteralError: "authentication required"})
+			return
+		} else if session != nil {
+			r = r.WithContext(context.WithValue(r.Context(), sessionContextKey{}, session))
+		} else if presented, ok := bearerToken(r); ok {
 			if isOIDCBearerCandidate(presented) {
 				// Not one of Geass's own tokens: the identity provider's access token, when that is turned on. The person it
 				// stands for is the session of this request, which is what the handlers below read.

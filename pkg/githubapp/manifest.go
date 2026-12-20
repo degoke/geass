@@ -45,18 +45,23 @@ type ManifestConversion struct {
 	HTMLURL       string `json:"html_url"`
 }
 
-// NewGeassAppManifest builds the standard Geass GitHub App registration manifest.
-func NewGeassAppManifest(dashboardURL, appName string) AppManifest {
+// NewGeassAppManifest builds the standard Geass GitHub App registration manifest. GitHub sends webhooks to
+// webhookBase, and people to dashboardURL.
+func NewGeassAppManifest(dashboardURL, webhookBase, appName string) AppManifest {
 	base := strings.TrimRight(strings.TrimSpace(dashboardURL), "/")
+	hooks := strings.TrimRight(strings.TrimSpace(webhookBase), "/")
+	if hooks == "" {
+		hooks = base
+	}
 	name := strings.TrimSpace(appName)
 	if name == "" {
 		name = "Geass"
 	}
 	return AppManifest{
 		Name: name,
-		URL:  base,
+		URL:  hooks,
 		HookAttributes: ManifestHook{
-			URL:    base + "/webhooks/github",
+			URL:    hooks + "/webhooks/github",
 			Active: true,
 		},
 		RedirectURL:  base + "/settings/github/manifest/callback",
@@ -105,8 +110,15 @@ func DefaultGeassAppName(dashboardURL string) string {
 	if name == "" {
 		return "Geass-App"
 	}
-	return "Geass-" + name
+	name = "Geass-" + name
+	if len(name) > maxAppName {
+		name = strings.TrimRight(name[:maxAppName], "-")
+	}
+	return name
 }
+
+// maxAppName is the longest name GitHub takes for an app.
+const maxAppName = 34
 
 // ManifestJSON returns the JSON string for the HTML form field.
 func ManifestJSON(manifest AppManifest) (string, error) {

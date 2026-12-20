@@ -42,7 +42,7 @@ func (s *Server) platformReadiness(ctx context.Context) (platformReadiness, erro
 	}
 	readiness := platformReadiness{Config: config}
 	readiness.DashboardURL = platform.DashboardURLFromConfig(config)
-	readiness.HasDashboardURL = platform.DashboardDomainReady(config)
+	readiness.HasDashboardURL = platform.DashboardDomainReady(config) || (s.behindFrontDoor() && readiness.DashboardURL != "")
 
 	var secret *corev1.Secret
 	if config.Spec.GitHubAppRef != nil && config.Spec.GitHubAppRef.Name != "" {

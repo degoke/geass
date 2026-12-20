@@ -34,6 +34,7 @@ the [CLI reference](/docs/reference/cli/).
 | `GEASS_PROJECT` | `-p`, `--project` | The default project, by its `proj-...` ID |
 | `GEASS_ENVIRONMENT` | `-e`, `--environment` | The default environment, for example `production` |
 | `GEASS_CONTEXT` | `--context` | Which saved login to use |
+| `GEASS_ORGANIZATION` | `geass login --org` | On the Geass console, the ID of the organization to work in |
 | `GEASS_CONFIG` | none | The path of the login file. The default is `config.json` in the `geass` folder of your user configuration directory (`~/.config/geass/config.json` on Linux) |
 
 `geass login` saves what it signed in to as a named login, and makes it the current login. The name of the login is the host name of the
@@ -74,7 +75,7 @@ uses the same login, flags, and variables, plus `--read-only`, `--allow-delete`,
 
 | What | Value |
 | --- | --- |
-| Dashboard session | Set when you sign in through your Geass account. A sign-in has 10 minutes to finish |
+| Console session | Set when you sign in with your Geass account |
 | API tokens and deploy hooks | At most 600 together. Names up to 60 characters. Lifetime 1 to 3650 days, or none |
 | Deploy hooks | A hook answers one time every 30 seconds. At most one hook for each service |
 | Command-line sign-in | A request lives 10 minutes. The CLI polls every 5 seconds. At most 100 pending, and 10 started each minute from each address. The token that it gives lasts 30 days, unless the admin selects 7 or 90 |
@@ -162,7 +163,7 @@ These ports are on your servers:
 
 See [Scale to zero](/docs/guides/scale-to-zero/).
 
-**`geass` says "not signed in".** Geass found no saved login, `GEASS_URL`, or `GEASS_TOKEN`. Run `geass login --url https://geass.example.com`, or make sure that
+**`geass` says "not signed in".** Geass found no saved login, `GEASS_URL`, or `GEASS_TOKEN`. Run `geass login --url https://console.example.com`, or make sure that
 `GEASS_CONFIG` points at the file that you expect.
 
 ## Related

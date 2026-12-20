@@ -61,24 +61,18 @@ type GeassControlPlaneSpec struct {
 	// +optional
 	Resources corev1.ResourceRequirements `json:"resources,omitzero"`
 
-	// dashboard publishes the customer's dashboard at a host name, with sign-in through an OpenID Connect provider.
+	// dashboard gives the customer's dashboard a Service, which the console sends the organization's requests to.
 	// +optional
 	Dashboard *GeassControlPlaneDashboard `json:"dashboard,omitempty"`
 }
 
-// GeassControlPlaneDashboard is where the customer's dashboard is published and who may sign in to it.
+// GeassControlPlaneDashboard is the customer's dashboard behind the console.
 type GeassControlPlaneDashboard struct {
-	// host is the dashboard's host name. The ingress controller of the management cluster serves it with its default
-	// certificate, such as a wildcard one.
+	// host is the console's host name, which the dashboard's links use.
 	// +kubebuilder:validation:MaxLength=253
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`
 	// +required
 	Host string `json:"host"`
-
-	// oidc is the identity provider that the customer signs in with. Its credentialRef names a Secret in this
-	// namespace.
-	// +required
-	OIDC GeassPlatformOIDCSpec `json:"oidc"`
 }
 
 // GeassControlPlaneDatastore is an external datastore that K3s reaches through kine.

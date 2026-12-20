@@ -586,7 +586,7 @@ A program that has no browser, for example the command line, signs in with OAuth
 Geass account. The program shows a code, and a person approves the code in their Geass account. The program never gets
 the person's password.
 
-1. Ask the dashboard where to sign in:
+1. Ask the console where to sign in:
 
    ```bash title="Find the sign-in"
    provider=$(curl -fsS -X POST $GEASS/api/v1/auth/device -H "Content-Type: application/json" -d '{}' | jq .provider)
@@ -597,7 +597,7 @@ the person's password.
      "provider": {
        "issuer": "https://console.app.example.com/auth/api",
        "clientId": "aBcD1234",
-       "resource": "https://c-1a2b3c4d5e6f7a8b9c0d.app.example.com",
+       "resource": "https://console.app.example.com",
        "deviceAuthorizationEndpoint": "https://console.app.example.com/auth/api/device/code",
        "tokenEndpoint": "https://console.app.example.com/auth/api/oauth2/token"
      }
@@ -620,8 +620,9 @@ the person's password.
    | Refused | `400` | `"error": "access_denied"` | Stop |
    | Expired | `400` | `"error": "expired_token"` | Start again |
 
-5. Call the API with `Authorization: Bearer <access_token>`. The token acts as the person, with their role in the
-   organization. Before it expires, renew it: send `grant_type` `refresh_token`, `refresh_token`, `client_id`, and
+5. Call the API at the console with `Authorization: Bearer <access_token>`. The token acts as the person, with their
+   role in their first organization. To work in another organization, add the header `X-Geass-Organization` with its
+   ID. Before it expires, renew it: send `grant_type` `refresh_token`, `refresh_token`, `client_id`, and
    `resource` to `tokenEndpoint`.
 
 The access token works only for that organization's dashboard. When the person leaves the organization, or someone

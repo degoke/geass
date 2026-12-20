@@ -38,10 +38,9 @@ func useHostManifests(t *testing.T) {
 func TestTheManagementOptionsGoTogether(t *testing.T) {
 	env := func(vars map[string]string) func(string) string { return func(k string) string { return vars[k] } }
 
-	opts, err := ParseOptions([]string{"--management", "--dashboards-domain", "app.example.com"},
-		env(map[string]string{"GEASS_CLOUDFLARE_TOKEN_FILE": "/root/cf-token"}))
+	opts, err := ParseOptions([]string{"--management", "--domain", "app.example.com"}, env(nil))
 	require.NoError(t, err)
-	require.Equal(t, ManagementOptions{Enable: true, DashboardsDomain: "app.example.com", CloudflareTokenFile: "/root/cf-token"}, opts.Management)
+	require.Equal(t, ManagementOptions{Enable: true, Domain: "app.example.com"}, opts.Management)
 
 	opts, err = ParseOptions(nil, env(map[string]string{"GEASS_MANAGEMENT": "1"}))
 	require.NoError(t, err)
@@ -52,10 +51,8 @@ func TestTheManagementOptionsGoTogether(t *testing.T) {
 		env  map[string]string
 		want string
 	}{
-		"a domain without --management": {[]string{"--dashboards-domain", "app.example.com"}, map[string]string{"GEASS_CLOUDFLARE_TOKEN_FILE": "/t"}, "add --management"},
-		"a domain without a token":      {[]string{"--management", "--dashboards-domain", "app.example.com"}, nil, "go together"},
-		"a token without a domain":      {[]string{"--management"}, map[string]string{"GEASS_CLOUDFLARE_TOKEN_FILE": "/t"}, "go together"},
-		"not a domain":                  {[]string{"--management", "--dashboards-domain", "https://app.example.com"}, map[string]string{"GEASS_CLOUDFLARE_TOKEN_FILE": "/t"}, "not a domain name"},
+		"a domain without --management": {[]string{"--domain", "app.example.com"}, nil, "add --management"},
+		"not a domain":                  {[]string{"--management", "--domain", "https://app.example.com"}, nil, "not a domain name"},
 		"with an update":                {[]string{"--management", "upgrade"}, nil, "cannot be combined"},
 		"with a server that joins":      {[]string{"--management", "--join-server", "https://10.0.0.1:6443"}, map[string]string{"GEASS_JOIN_TOKEN": "K10abc::server:x"}, "cannot be combined"},
 	} {
@@ -65,35 +62,21 @@ func TestTheManagementOptionsGoTogether(t *testing.T) {
 	}
 }
 
-func TestAManagementServerGetsTheControlPlaneHostAndTheDashboardsDomain(t *testing.T) {
+func TestAManagementServerGetsTheControlPlaneHost(t *testing.T) {
 	f := &fakeHost{}
 	useHost(t, f)
 	useHostManifests(t)
 	useManifests(t, testManifests, "image")
 	useRelease(t, "v0.3.0")
-	tokenFile := filepath.Join(t.TempDir(), "cf-token")
-	require.NoError(t, os.WriteFile(tokenFile, []byte("cf-secret-token\n"), 0o600))
-
-	step := &ControlPlaneHostDeploy{Options: ManagementOptions{Enable: true, DashboardsDomain: "app.example.com", CloudflareTokenFile: tokenFile},
-		ACMEEmail: "ops@example.com"}
-	require.NoError(t, step.Run())
+	require.NoError(t, (&ControlPlaneHostDeploy{Options: ManagementOptions{Enable: true, Domain: "app.example.com"}}).Run())
 
 	apply := f.index("apply", "--server-side", "name: geass-control-planes")
 	require.GreaterOrEqual(t, apply, 0, f.commands())
 	require.Contains(t, f.calls[apply].Stdin, "geass.dev/release: v0.3.0", "the host's Deployment rolls out with each release")
-	secret := f.index("apply", "kind: Secret")
-	require.Greater(t, secret, apply, "the domain is given after the host is installed")
-	stdin := f.calls[secret].Stdin
-	for _, want := range []string{"name: dashboards", "namespace: geass-control-planes", "domain: app.example.com",
-		"cloudflare-api-token: cf-secret-token", "acme-email: ops@example.com"} {
-		require.Contains(t, stdin, want)
-	}
-	for _, c := range f.calls {
-		require.NotContains(t, c.String(), "cf-secret-token", "the token is never on a command line")
-	}
+	require.False(t, f.ran("kind: Secret"), "no wildcard certificate settings")
 }
 
-func TestAManagementServerWithNoDashboardsDomainGetsOnlyTheHost(t *testing.T) {
+func TestAManagementServerWithNoDomainGetsOnlyTheHost(t *testing.T) {
 	f := &fakeHost{}
 	useHost(t, f)
 	useHostManifests(t)

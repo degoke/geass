@@ -7,9 +7,6 @@ import { oauthDeviceAuthorization, oauthProvider } from "@better-auth/oauth-prov
 import { apiKey } from "@better-auth/api-key";
 import { passkey } from "@better-auth/passkey";
 
-// The claims a customer's dashboard checks: the organization the dashboard belongs to, and the person's role there.
-export const CLAIM_ORGANIZATION = "organization_id";
-export const CLAIM_ROLE = "org_role";
 export const BASE_PATH = "/auth/api";
 
 // The kinds of API key a customer's dashboard accepts, with Geass's prefixes: a whole workspace with a role, one project
@@ -36,8 +33,8 @@ export async function deleteKeysOf(pool, organizationId, userId) {
  * makeAuth builds Better Auth for hosted Geass.
  * @param {{baseURL: string, secret: string, pool: import("pg").Pool, mailer: import("./mail.js").Mailer | null}} options
  */
-// CLOSED_PATHS are Better Auth routes nobody reaches over HTTP. geass-auth itself makes dashboards' clients
-// (server.js), and a client made or changed by one person would let them redirect the organization's sign-ins. An
+// CLOSED_PATHS are Better Auth routes nobody reaches over HTTP. geass-auth itself makes the command line's client
+// (server.js), and a client made or changed by one person would let them redirect other people's sign-ins. An
 // organization's cluster is not deleted with it yet.
 export const CLOSED_PATHS = [
   "/oauth2/create-client", "/oauth2/update-client", "/oauth2/delete-client", "/oauth2/get-client", "/oauth2/get-clients",
@@ -45,17 +42,8 @@ export const CLOSED_PATHS = [
 ];
 
 export function makeAuth({ baseURL, secret, pool, mailer }) {
-  // The organization a dashboard's client belongs to is in its metadata. A person who is not a member gets no
-  // organization claim, and the dashboard refuses them. The dashboard names the person by email, and refuses an address the token says is not verified. Without email
-  // sending nothing can be verified, so the token then says nothing about it.
-  const organizationClaims = async ({ user, metadata }) => {
-    const claims = { email: user.email, ...(user.emailVerified && { email_verified: true }) };
-    const organizationId = metadata?.organizationId;
-    if (typeof organizationId !== "string" || !organizationId) return claims;
-    const { rows } = await pool.query('select role from "member" where "userId" = $1 and "organizationId" = $2', [user.id, organizationId]);
-    if (rows.length === 0) return claims;
-    return { ...claims, [CLAIM_ORGANIZATION]: organizationId, [CLAIM_ROLE]: rows[0].role };
-  };
+  // The console names the person by email, and only a verified address is said to be verified.
+  const personClaims = async ({ user }) => ({ email: user.email, ...(user.emailVerified && { email_verified: true }) });
 
   return betterAuth({
     appName: "Geass",
@@ -148,12 +136,11 @@ export function makeAuth({ baseURL, secret, pool, mailer }) {
         loginPage: "/auth/sign-in",
         consentPage: "/auth/sign-in",
         allowDynamicClientRegistration: false,
-        // A client may ask for a token only for the resources it is tied to: the command line of an organization, for
-        // its own cluster's dashboard.
+        // A client may ask for a token only for the resources it is tied to: the command line, for the console.
         enforcePerClientResources: true,
-        customIdTokenClaims: organizationClaims,
-        customUserInfoClaims: organizationClaims,
-        customAccessTokenClaims: organizationClaims,
+        customIdTokenClaims: personClaims,
+        customUserInfoClaims: personClaims,
+        customAccessTokenClaims: personClaims,
       }),
       // The command line signs in with a code that the person approves on /auth/device.
       oauthDeviceAuthorization({ verificationUri: "/auth/device" }),

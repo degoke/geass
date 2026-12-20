@@ -20,8 +20,32 @@ import { PlatformSettingsPage } from "@/pages/platform/PlatformSettingsPage";
 import { PoolsPage } from "@/pages/platform/PoolsPage";
 import { PoolDetailPage } from "@/pages/platform/PoolDetailPage";
 import { PlatformSettingsLayout } from "@/layout/PlatformSettingsLayout";
+import { ConsoleScreen } from "@/pages/ConsoleScreen";
+import { OrganizationPage } from "@/pages/OrganizationPage";
+import { useConsole } from "@/lib/console";
 
 export function DashboardScreen({ mode }) {
+  const { embedded } = useDashboardOptions();
+  const console = useConsole(!embedded);
+  if (!embedded && console.isPending) return <Loading fill="100vh" />;
+  const info = console.data;
+  if (info && (!info.organization || info.cluster !== "ready")) return <ConsoleScreen info={info} mode={mode} />;
+  return <ClusterScreen mode={mode} info={info} />;
+}
+
+function Loading({ fill }) {
+  return (
+    <Center mih={fill}>
+      <Stack align="center" gap="sm">
+        <GeassLogo symbol alt="" width={36} height={36} />
+        <Loader color="signal" type="dots" />
+        <Text c="dimmed" size="sm">Loading Geass…</Text>
+      </Stack>
+    </Center>
+  );
+}
+
+function ClusterScreen({ mode, info }) {
   const { data, error, isPending, refetch } = useBootstrap();
   const { embedded, onUnauthorized } = useDashboardOptions();
   // A page of its own fills the window; one inside another app fills the room the host gave it.
@@ -62,17 +86,7 @@ export function DashboardScreen({ mode }) {
       </Center>
     );
   }
-  if (isPending || !data) {
-    return (
-      <Center mih={fill}>
-        <Stack align="center" gap="sm">
-          <GeassLogo symbol alt="" width={36} height={36} />
-          <Loader color="signal" type="dots" />
-          <Text c="dimmed" size="sm">Loading Geass…</Text>
-        </Stack>
-      </Center>
-    );
-  }
+  if (isPending || !data) return <Loading fill={fill} />;
   const projects = list(data, "projects");
   const project = projects.find((item) => resourceName(item) === params.projectName);
   let content;
@@ -83,6 +97,7 @@ export function DashboardScreen({ mode }) {
   else if (mode === "pools") { content = <PoolsPage data={data} />; }
   else if (mode === "pool") { content = <PoolDetailPage name={params.poolName} data={data} />; }
   else if (mode === "device") { content = <DeviceApprovePage data={data} code={search.code} />; }
+  else if (mode === "organization" && info) { content = <OrganizationPage info={info} />; }
   else if (mode === "workspace" && project) {
     content = (
       <ProjectWorkspaceShell

@@ -88,13 +88,13 @@ it in a folder on your `PATH`.
 
 ## Sign in
 
-The command line signs in with a code that you approve in the dashboard. You never type a password or paste a token
+The command line signs in with a code that you approve in the console. You never type a password or paste a token
 into the terminal.
 
-1. Run `geass login` with the address of your dashboard:
+1. Run `geass login` with the address of the console:
 
    ```bash
-   geass login --url https://geass.example.com
+   geass login --url https://console.example.com
    ```
 
    The command prints a code and the address of the approval page. When the command runs in a terminal, it also opens
@@ -103,7 +103,7 @@ into the terminal.
    ```text
    To sign in, open:
 
-       https://geass.example.com/device
+       https://console.example.com/auth/device
 
    and check that the code is  BCDF-GHJK
 
@@ -116,12 +116,13 @@ into the terminal.
 4. Click **Approve**. The page says `Approved. Go back to the command line.` and the terminal finishes:
 
    ```text
-   Signed in to https://geass.example.com as ada@example.com (admin)
+   Signed in to https://console.example.com as ada@example.com (admin)
    ```
 
 To refuse the request, click **Deny**. The terminal then stops with `the sign-in was refused`.
 
-The command line acts as you, with your role in the organization. It stays signed in: it renews its access by itself.
+The command line acts as you, with your role in your first organization. To work in another organization, add
+`--org ORGANIZATION_ID`, or set `GEASS_ORGANIZATION`. It stays signed in: it renews its access by itself.
 It stops working when you leave the organization or someone removes you. The code is valid for 30 minutes. If nobody
 approves it in that time, the command ends with exit code `6`. Run `geass login` again.
 
@@ -154,8 +155,8 @@ For a script, or when you cannot open a browser, create a token under **Settings
 standard input or an environment variable, not with `--token`. The process list shows the value of `--token`.
 
 ```bash
-echo "$TOKEN" | geass login --url https://geass.example.com --token-stdin
-GEASS_TOKEN=gsw_1a2b3c4d_0123456789abcdef0123456789abcdef01234567 geass login --url https://geass.example.com
+echo "$TOKEN" | geass login --url https://console.example.com --token-stdin
+GEASS_TOKEN=gsw_1a2b3c4d_0123456789abcdef0123456789abcdef01234567 geass login --url https://console.example.com
 ```
 
 The command line checks the token with the server before it saves the token. It does not save a token that does not

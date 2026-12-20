@@ -17,7 +17,6 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -72,7 +71,7 @@ type GeassControlPlaneReconciler struct {
 	DropDatastore DropDatastoreFunc
 	// NewS3 connects to the bucket of the datastore copies. Nil connects for real.
 	NewS3 func(region, endpoint, accessKey, secretKey string) S3ObjectDeleter
-	// HostNamespace holds the dashboards Secret, whose wildcard domain covers customers' dashboards.
+	// HostNamespace is the control plane host's own namespace.
 	HostNamespace string
 }
 
@@ -595,7 +594,6 @@ func (r *GeassControlPlaneReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
 		Owns(&corev1.Secret{}).
-		Owns(&networkingv1.Ingress{}).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(controlPlaneOfAuthSecret)).
 		Named("geasscontrolplane").
 		Complete(r)

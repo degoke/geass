@@ -86,9 +86,9 @@ updates the Geass that is already here, keeping everything it holds. It never re
                          _SECRET_KEY; or set them later in the dashboard
   --management           a new cluster: make this machine a Geass management server, which also runs each customer's
                          K3s server and Geass operator
-  --dashboards-domain <d>  with --management: the domain of the customers' dashboard host names, such as
-                         app.example.com. A wildcard certificate comes from Let's Encrypt over Cloudflare DNS: give a
-                         Cloudflare API token that can edit the domain's DNS in the file GEASS_CLOUDFLARE_TOKEN_FILE.
+  --domain <d>           with --management: the domain of the console, such as app.example.com. Customers use
+                         console.<domain>. Each organization gets <slug>.<domain> for its GitHub webhooks. Point
+                         *.<domain> at this server.
                          With --management or --upgrade, GEASS_ALERTS_SLACK_WEBHOOK_FILE names a file with the Slack
                          webhook that gets the fleet alerts. With --management, customers sign up at console.<domain>,
                          or console.<IP with dashes>.sslip.io without a domain. For email checks and password resets, give
@@ -136,7 +136,7 @@ func ParseOptions(args []string, getenv func(string) string) (Options, error) {
 	fs.StringVar(&opts.JoinToken, "join-token", "", "")
 	fs.BoolVar(&etcdSnapshots, "etcd-snapshots", false, "")
 	fs.BoolVar(&opts.Management.Enable, "management", false, "")
-	fs.StringVar(&opts.Management.DashboardsDomain, "dashboards-domain", "", "")
+	fs.StringVar(&opts.Management.Domain, "domain", "", "")
 	fs.BoolVar(&opts.Version, "version", false, "")
 	fs.BoolVar(&opts.Help, "help", false, "")
 	fs.BoolVar(&opts.Help, "h", false, "")
@@ -233,10 +233,9 @@ func ParseOptions(args []string, getenv func(string) string) (Options, error) {
 		opts.Mode = ModeUpgrade
 	}
 	opts.Management.Enable = opts.Management.Enable || truthy(getenv("GEASS_MANAGEMENT"))
-	if opts.Management.DashboardsDomain == "" {
-		opts.Management.DashboardsDomain = strings.TrimSpace(getenv("GEASS_DASHBOARDS_DOMAIN"))
+	if opts.Management.Domain == "" {
+		opts.Management.Domain = strings.TrimSpace(getenv("GEASS_DOMAIN"))
 	}
-	opts.Management.CloudflareTokenFile = strings.TrimSpace(getenv("GEASS_CLOUDFLARE_TOKEN_FILE"))
 	opts.Management.AlertsSlackWebhookFile = strings.TrimSpace(getenv(alertsSlackWebhookEnv))
 	if err := opts.Management.validate(opts.Mode); err != nil {
 		return Options{}, err

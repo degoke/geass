@@ -71,7 +71,7 @@ func (s *ConsoleDeploy) Run() error {
 	if err != nil {
 		return err
 	}
-	domain := s.Options.DashboardsDomain
+	domain := s.Options.Domain
 	if domain == "" {
 		domain = strings.ReplaceAll(ip, ".", "-") + ".sslip.io"
 	}
@@ -129,10 +129,10 @@ func (s *ConsoleDeploy) Run() error {
 	}
 	s.URL = "https://" + host
 	fmt.Printf("  Customers sign up at %s.\n", s.URL)
-	if s.Options.DashboardsDomain != "" {
-		fmt.Printf("  Point %s at this server's IP address.\n", host)
+	if s.Options.Domain != "" {
+		fmt.Printf("  Point %s and *.%s at this server's IP address.\n", host, domain)
 	}
-	if s.Options.DashboardsDomain == "" {
+	if s.Options.Domain == "" {
 		fmt.Println("  Use console addresses on sslip.io for tests only: a page on any other sslip.io name can set cookies for it.")
 	}
 	if len(mail) == 0 {

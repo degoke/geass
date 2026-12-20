@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Menu } from "@mantine/core";
+import { Menu, Modal } from "@mantine/core";
 import { MoreVertical, Plus } from "lucide-react";
 import { action, api } from "@/lib/api";
 import { canMutate, isHosted } from "@/lib/dashboard";
@@ -14,6 +14,8 @@ import { HAReadinessSection } from "@/components/HAReadinessSection";
 import { NodePlacementDialog } from "@/components/NodePlacementDialog";
 import { ServerHostKeysDialog } from "@/components/ServerHostKeysDialog";
 import { AddServerSheet } from "@/components/compute/AddServerSheet";
+import { AddServerCommand } from "@/components/AddServerCommand";
+import { useConsole } from "@/lib/console";
 import { Callout, ConfirmDelete } from "@/components/compute/ComputeBits";
 import { UsagePanel } from "@/components/UsagePanel";
 import { CLUSTER_CHARTS, OPERATOR_CHARTS, ServiceMetrics } from "@/components/ServiceMetrics";
@@ -178,6 +180,7 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
   const [hostKeys, setHostKeys] = useState(null);
   const [working, setWorking] = useState("");
   const servers = useServers().data || [];
+  const { data: consoleInfo } = useConsole(!embedded);
   const refreshCompute = useRefreshCompute();
   const cpuUsed = capacity.cpuAllocatableMillis ? Math.min(100, Math.round((capacity.cpuRequestedMillis / capacity.cpuAllocatableMillis) * 100)) : 0;
   const memUsed = capacity.memoryAllocatableBytes ? Math.min(100, Math.round((capacity.memoryRequestedBytes / capacity.memoryAllocatableBytes) * 100)) : 0;
@@ -396,7 +399,13 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
       <HAReadinessSection data={data} />
       <NodePlacementDialog node={editing} data={data} reload={reload} onClose={() => setEditing(null)} />
       <ServerHostKeysDialog server={hostKeys} onClose={() => setHostKeys(null)} onSaved={refreshServers} />
-      <AddServerSheet opened={addingServer} onClose={() => setAddingServer(false)} />
+      {consoleInfo ? (
+        <Modal opened={addingServer} onClose={() => setAddingServer(false)} title="Add a server" size="lg" centered>
+          <AddServerCommand canConnect={consoleInfo.canConnect} />
+        </Modal>
+      ) : (
+        <AddServerSheet opened={addingServer} onClose={() => setAddingServer(false)} />
+      )}
       <ConfirmDelete
         opened={Boolean(removing)}
         title="Remove server?"

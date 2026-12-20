@@ -18,12 +18,12 @@ certification or an audit.
 
 | Surface | Protected by |
 | --- | --- |
-| Dashboard and REST API | Sign-in through your Geass account (OpenID Connect), a signed session cookie, or an API token. People are `admin` or `viewer`. Tokens can also be `observer` |
+| Console and REST API | Your Geass account session, the command line's access token, or an API token. People are `admin` or `viewer`. Tokens can also be `observer` |
 | One customer and another | A control plane for each customer, with its own certificate authority. Customers share no network, no join token, and no credentials |
 | A deploy hook URL | A 160-bit secret in the path. The URL deploys one service and does nothing else. Geass refuses it as an API credential |
-| Writes from a browser | Same-origin check on every mutation. The `Origin` or `Referer` of the request must match the dashboard host |
+| Writes from a browser | Same-origin check on every mutation. The `Origin` or `Referer` of the request must match the console host |
 | Writes from scripts | API tokens sent in a header, stored only as hashes |
-| Command line and agents | A device code that a signed-in admin approves in the dashboard, then an ordinary API token. The MCP server acts as that token |
+| Command line and agents | A device code that the person approves in the console, then an access token that acts as that person. The MCP server acts as that token |
 | Project to project traffic | A network policy for each project environment (on by default) |
 | Where the data of a project runs | Compliance tags: everything that the project runs goes to the tagged nodes, and an admission policy is the backstop |
 | Cloud metadata service | A network policy that blocks `169.254.0.0/16` from every project environment |
@@ -41,28 +41,22 @@ certification or an audit.
 
 ## Authentication
 
-### Dashboard sign-in
+### Console sign-in
 
-People sign in to the dashboard only through their Geass account, with OpenID Connect. The dashboard has no passwords of
-its own. Only the people of your organization can sign in. See [Sign up and sign in](/docs/getting-started/sign-in/).
-These measures protect the sign-in:
+People sign in to the console only with their Geass account. The console has no passwords of its own. See
+[Sign up and sign in](/docs/getting-started/sign-in/). These measures protect the sign-in:
 
-- **The sign-in is bound to the browser that began it.** Geass starts with a random state, a nonce, and a PKCE verifier
-  (S256). Geass keeps them in a short-lived (ten minutes), signed `__Host-` cookie. Geass checks them when the browser
-  comes back. Geass refuses a callback without that cookie, with the cookie of a different sign-in, or with a state that
-  already came back. After the sign-in, the page that a person goes to is always a path on the dashboard.
-- **Geass verifies the ID token. It does not trust it.** Geass checks the signature with the published keys of your
-  Geass account. It also checks the issuer, the audience, the expiry, and the nonce. Geass accepts only public-key
-  algorithms, and never an unsigned token. Geass gets the token over TLS, not from the browser.
+- **One front door.** The browser talks only to the console. The console reads your session, finds the cluster of your
+  active organization, and sends the request on to that cluster's dashboard. You cannot reach a cluster that your
+  session does not name.
+- **A short-lived signed token for each request.** With each request, the console gives the cluster's dashboard a token
+  that names the person, the organization, and the role. The token is valid for one minute. Each organization has its
+  own key. A dashboard refuses a token for another organization, an old token, or a token with a wrong signature.
 - **A role is the role in your organization.** An owner or an admin of your organization is an admin. A member is a
-  viewer. A person of another organization cannot sign in. Geass fixes the role in the signed session cookie at sign-in.
-  Thus, a change of role applies when the session ends.
-- **The session cookie.** A sign-in sets the cookie `__Host-geass_session`. It is HTTP only, `SameSite=Lax`, and
-  `Secure`. Geass signs it with a key of your cluster. The `__Host-` prefix stops a sibling subdomain from planting a
-  cookie.
-- **Leaving.** When a person signs out, Geass ends every session of that person, in every browser. A token that the
-  person made stays valid until it expires or someone revokes it. When a person leaves the organization or is removed,
-  Geass revokes the tokens that the person made.
+  viewer. The console checks the role and the membership again at least every 15 seconds. Thus, a change of role or a
+  removal applies within 15 seconds.
+- **The session cookie stays with the console.** The console does not send your session cookie to the dashboard.
+- **Leaving.** When a person leaves or is removed, Geass revokes the API tokens that the person made.
 - **Two-factor sign-in and passkeys.** Each person can turn on a code from an authenticator app after the password, and
   add passkeys. See [Protect your account](/docs/getting-started/sign-in/#protect-your-account).
 
@@ -243,18 +237,18 @@ content security policy. This policy does these things:
 
 ### The dashboard and API
 
-Geass serves your dashboard and its API over HTTPS at the address of your dashboard, from Geass machines.
+Geass serves the console and its API over HTTPS at the address of the console, from Geass machines.
 
 These paths work without a sign-in:
 
 | Path | Why |
 | --- | --- |
-| `/api/logout`, `/api/session` | Sign out, and ask if you are signed in |
-| `/auth/oidc/*` | Sign in through your Geass account |
-| `POST /api/v1/auth/device`, `POST /api/v1/auth/token` (also under `/api/auth/`) | Start a command-line sign-in and collect its token. A start only creates a request that a signed-in admin must approve |
+| `/auth/*` | Sign up, sign in, and accept an invitation |
+| `POST /api/v1/auth/device` | Tell the command line where it signs in |
+| `/join/*` | The script that a new server runs. Each one works one time, for one hour |
+| `/webhooks/github` on the organization address | GitHub cannot sign in. Every request needs a valid HMAC signature. This is the only path on that address |
 | `/geass-probe` | A small JSON answer, used to verify the public address |
-| `/webhooks/github` | GitHub cannot sign in. Every request needs a valid HMAC signature. Geass logs the delivery ID that GitHub sends and echoes it in the answer. Geass never uses it to skip a delivery |
-| `/assets/*` and other page loads | The static files of the dashboard. They hold no data |
+| `/assets/*` | The static files of the console. They hold no data |
 
 All other paths under `/api/` need a session or a token.
 

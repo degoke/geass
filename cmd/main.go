@@ -776,17 +776,9 @@ func runControlPlanes(ctx context.Context, restConfig *rest.Config, o controlPla
 	}).SetupWithManager(mgr); err != nil {
 		return err
 	}
-	dashboards := &controller.DashboardsCertificate{
-		Client:    mgr.GetClient(),
-		Namespace: strings.TrimSpace(string(namespace)),
-	}
-	if err := mgr.Add(dashboards); err != nil {
-		return err
-	}
 	if o.consoleAddr != "" && o.consoleAddr != "0" {
 		if err := mgr.Add(&console.Server{
 			Client: mgr.GetClient(), Namespace: strings.TrimSpace(string(namespace)), Addr: o.consoleAddr,
-			DashboardsSecret: controller.DashboardsSecretName,
 		}); err != nil {
 			return err
 		}

@@ -19,7 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -507,64 +506,30 @@ func TestAControlPlaneWithNoPortKeepsTheFreeOneItWasGiven(t *testing.T) {
 	require.Equal(t, int32(testFreeNodePort), svc.Spec.Ports[0].NodePort)
 }
 
-func TestACustomersDashboardIsPublishedWithSignInThroughTheProvider(t *testing.T) {
+func TestACustomersDashboardHasAServiceAndTheConsolesAddress(t *testing.T) {
 	cp := testControlPlane()
-	cp.Spec.Dashboard = &geassv1alpha1.GeassControlPlaneDashboard{
-		Host: "acme.app.example.com",
-		OIDC: geassv1alpha1.GeassPlatformOIDCSpec{
-			Issuer:        "https://auth.example.com/api/auth",
-			ClientID:      "acme",
-			CredentialRef: &corev1.LocalObjectReference{Name: "acme-sign-in"},
-			RoleClaim:     "org.role",
-			RoleMap:       map[string]string{"owner": "admin", "member": "viewer"},
-			RequireClaim:  map[string]string{"org.id": "org_acme"},
-		},
-	}
-	clientSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "acme-sign-in", Namespace: "customer-1"},
-		Data: map[string][]byte{"clientSecret": []byte("s3cret")}}
-	r := controlPlaneReconciler(t, cp, clientSecret)
+	cp.Spec.Dashboard = &geassv1alpha1.GeassControlPlaneDashboard{Host: "console.app.example.com"}
+	r := controlPlaneReconciler(t, cp)
 	cc := newCustomerCluster(t, r.Scheme, nil)
 	withCustomerCluster(r, cc)
 	reconcileControlPlane(t, r, cp)
 	rollOutControlPlane(t, r)
 	out := reconcileControlPlane(t, r, cp)
 
-	copied := &corev1.Secret{}
-	require.NoError(t, cc.Get(context.Background(), client.ObjectKey{Namespace: "geass-system", Name: "geass-sign-in"}, copied))
-	require.Equal(t, "s3cret", string(copied.Data["clientSecret"]))
 	config := cc.appliedObjects["platform"]
 	require.NotNil(t, config, "the customer's platform config is applied")
-	require.Equal(t, "geass-system", config["metadata"].(map[string]any)["namespace"])
-	spec := config["spec"].(map[string]any)
-	require.Equal(t, map[string]any{"dashboardURL": "https://acme.app.example.com", "auth": map[string]any{
-		"mode": "external",
-		"oidc": map[string]any{
-			"issuer":        "https://auth.example.com/api/auth",
-			"clientID":      "acme",
-			"credentialRef": map[string]any{"name": "geass-sign-in"},
-			"roleClaim":     "org.role",
-			"roleMap":       map[string]any{"owner": "admin", "member": "viewer"},
-			"requireClaim":  map[string]any{"org.id": "org_acme"},
-		},
-	}}, spec, "only the address and sign-in are owned, so the customer's other settings stay")
-
+	require.Equal(t, map[string]any{"dashboardURL": "https://console.app.example.com"}, config["spec"],
+		"only the address is owned, so the customer's other settings stay")
 	svc := &corev1.Service{}
 	require.NoError(t, r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp-dashboard"}, svc))
 	require.Equal(t, customerOperatorLabels(out), svc.Spec.Selector)
 	require.Equal(t, int32(8085), svc.Spec.Ports[0].TargetPort.IntVal)
-	ing := &networkingv1.Ingress{}
-	require.NoError(t, r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp-dashboard"}, ing))
-	require.Equal(t, "acme.app.example.com", ing.Spec.Rules[0].Host)
-	require.Equal(t, "cp-dashboard", ing.Spec.Rules[0].HTTP.Paths[0].Backend.Service.Name)
-	require.Equal(t, []string{"acme.app.example.com"}, ing.Spec.TLS[0].Hosts)
-	require.Equal(t, "cp-dashboard-tls", ing.Spec.TLS[0].SecretName, "no wildcard certificate, so one for this host")
-	require.Equal(t, platform.ClusterIssuerName, ing.Annotations[certManagerIssuerAnnotation])
-	require.Equal(t, "https://acme.app.example.com", out.Status.DashboardURL)
+	require.Equal(t, "https://console.app.example.com", out.Status.DashboardURL)
 
 	out.Spec.Dashboard = nil
 	require.NoError(t, r.Update(context.Background(), out))
 	out = reconcileControlPlane(t, r, out)
-	require.True(t, apierrors.IsNotFound(r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp-dashboard"}, ing)))
+	require.True(t, apierrors.IsNotFound(r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp-dashboard"}, &corev1.Service{})))
 	require.Empty(t, out.Status.DashboardURL)
 }
 
@@ -776,26 +741,6 @@ func TestAServerPodStuckOnAnOldTemplateIsReplaced(t *testing.T) {
 
 			err := r.Get(context.Background(), client.ObjectKeyFromObject(pod), &corev1.Pod{})
 			require.Equal(t, tc.deleted, apierrors.IsNotFound(err), "pod get: %v", err)
-		})
-	}
-}
-
-func TestADashboardUnderTheWildcardDomainUsesTheWildcardCertificate(t *testing.T) {
-	for host, wildcard := range map[string]bool{"acme.app.example.com": true, "acme.eu.app.example.com": false, "acme.example.org": false} {
-		t.Run(host, func(t *testing.T) {
-			cp := testControlPlane()
-			cp.Spec.Dashboard = &geassv1alpha1.GeassControlPlaneDashboard{Host: host}
-			dashboards := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: DashboardsSecretName, Namespace: "geass-control-planes"},
-				Data: map[string][]byte{DashboardsDomainKey: []byte("app.example.com")}}
-			r := controlPlaneReconciler(t, cp, dashboards)
-			r.HostNamespace = "geass-control-planes"
-			require.NoError(t, r.ensureDashboardRoute(context.Background(), cp))
-
-			ing := &networkingv1.Ingress{}
-			require.NoError(t, r.Get(context.Background(), client.ObjectKey{Namespace: "customer-1", Name: "cp-dashboard"}, ing))
-			require.Equal(t, wildcard, ing.Spec.TLS[0].SecretName == "")
-			_, annotated := ing.Annotations[certManagerIssuerAnnotation]
-			require.Equal(t, !wildcard, annotated)
 		})
 	}
 }

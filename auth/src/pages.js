@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 
 const style = `body{font-family:system-ui,sans-serif;max-width:24rem;margin:5rem auto;padding:0 1rem;color:#1b1f1d;background:#fff}
-body.wide{max-width:44rem}
 @media (prefers-color-scheme:dark){body{color:#e6ebe8;background:#0e1110}input,select{background:#1a1f1d;color:inherit}}
 h1{font-size:1.4rem}h2{font-size:1.1rem;margin-top:2rem}label{display:block;margin:.8rem 0 .3rem}
 input,select{width:100%;box-sizing:border-box;padding:.55rem;border:1px solid #9aa5a0;border-radius:6px;font-size:1rem}
@@ -14,10 +13,6 @@ p.error{color:#c0392b}.links{margin-top:1.2rem;font-size:.95rem}`;
 
 const field = (name, label, type = "text", extra = "") =>
   `<label for="${name}">${label}</label><input id="${name}" name="${name}" type="${type}" required ${extra}>`;
-
-const roleSelect = `<label for="role">Role</label><select id="role" name="role">
-<option value="member">Member: reads the dashboard</option><option value="admin">Admin: changes everything</option>
-<option value="owner">Owner: also changes owners</option></select>`;
 
 // A page is either a form, which browser.js runs against one Better Auth endpoint, or an app, which browser.js
 // builds from what the API returns.
@@ -56,22 +51,6 @@ ${field("password", "Password", "password", 'autocomplete="new-password" minleng
     links: "",
   },
   "sign-out": { title: "Signing out", app: "" },
-  organization: {
-    title: "Organization",
-    wide: true,
-    app: `<div id="switch" hidden><label for="organizations">Organization</label><select id="organizations"></select>
-<button type="button" id="switch-button" class="small">Switch</button></div>
-<h2>People</h2><table><tbody id="members"></tbody></table>
-<section id="invite-section" hidden><h2>Invite a person</h2><form id="invite">${field("email", "Email", "email", 'autocomplete="off"')}${roleSelect}
-<button type="submit">Send the invitation</button></form>
-<h2>Invitations</h2><table><tbody id="invitations"></tbody></table></section>
-<section id="delete-section" hidden><h2>Delete the organization</h2>
-<form id="delete-organization"><p>Deleting the organization deletes its cluster and everything in it.</p>
-<label for="confirm-name">Type the organization's name</label><input id="confirm-name" name="confirmName" required autocomplete="off">
-<button type="submit" class="danger">Delete the organization</button></form></section>
-<p class="error" role="alert" hidden></p>
-<p class="links"><a href="/">Back to the console</a> · <a href="/auth/security">Sign-in security</a> · <button type="button" id="leave" class="small quiet">Leave the organization</button></p>`,
-  },
   security: {
     title: "Sign-in security",
     wide: true,
@@ -85,7 +64,7 @@ ${field("password", "Password", "password", 'autocomplete="new-password" minleng
 <h2>Passkeys</h2><table><tbody id="passkeys"></tbody></table>
 <form id="passkey-add">${field("passkey-name", "Passkey name", "text", 'autocomplete="off" placeholder="Work laptop"')}<button type="submit">Add a passkey</button></form>
 <p class="error" role="alert" hidden></p>
-<p class="links"><a href="/">Back to the console</a></p>`,
+<p class="links"><a href="/">Back to Geass</a></p>`,
   },
   device: {
     title: "Sign in the command line",
@@ -112,7 +91,7 @@ export function page(name, { mail = false } = {}) {
     : p.app;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${p.title} · Geass</title><style>${style}</style><script type="module" src="/auth/assets/app.js"></script></head>
-<body data-page="${name}" data-mail="${mail ? "on" : "off"}"${p.wide ? ' class="wide"' : ""}><h1>${p.title}</h1>${body}</body></html>`;
+<body data-page="${name}" data-mail="${mail ? "on" : "off"}"><h1>${p.title}</h1>${body}</body></html>`;
 }
 
 export const pageCSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";

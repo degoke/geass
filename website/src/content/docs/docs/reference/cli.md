@@ -72,6 +72,7 @@ and the default port (`:443` for `https`, `:80` for `http`) make no difference. 
 | `GEASS_PROJECT` | commands that use a project | Same as `--project`. |
 | `GEASS_ENVIRONMENT` | commands that use an environment | Same as `--environment`. |
 | `GEASS_CONTEXT` | every command that uses a saved login | Which saved login to use. Same as `--context`. |
+| `GEASS_ORGANIZATION` | every command that uses a saved login | On the Geass console, the ID of the organization to work in. It replaces the one that `geass login --org` saved. |
 | `GEASS_CONFIG` | every command | Full path of the configuration file. Without it, the file is `geass/config.json` in your configuration directory. |
 | `GEASS_VERSION` | `install-cli.sh` only | Release tag to install. Default: `latest`. |
 | `GEASS_INSTALL_DIR` | `install-cli.sh` only | Directory to install `geass` into. |
@@ -188,6 +189,7 @@ geass login [--url URL] [--token-stdin] [--no-browser] [--name NAME]
 | `--token-stdin` | boolean | `false` | Read the token from the first line of standard input. |
 | `--no-browser` | boolean | `false` | Do not open the browser. The command prints the address either way. |
 | `--name` | string | the `--context` value, else the host of the address | What to call this login. |
+| `--org` | string | your first organization | On the Geass console, the ID of the organization to work in. |
 
 The command also uses the global flags `--url`, `--token`, and `--context`.
 
@@ -214,8 +216,8 @@ The command also uses the global flags `--url`, `--token`, and `--context`.
 `--token` only has to be valid.
 
 ```bash
-geass login --url https://geass.example.com
-echo "$TOKEN" | geass login --url https://geass.example.com --token-stdin --name ci
+geass login --url https://console.example.com
+echo "$TOKEN" | geass login --url https://console.example.com --token-stdin --name ci
 ```
 
 ### `geass logout`
