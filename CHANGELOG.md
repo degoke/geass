@@ -38,6 +38,10 @@ new version.
   organization, made and revoked in **Settings** → **Tokens** as before. A person's keys are revoked when they leave or
   are removed. `geass login` signs in with OAuth device authorization at the Geass account, acts with the person's role,
   and renews itself.
+- **Two-factor sign-in and passkeys.** On **Sign-in security** in the Geass account, each person can turn on a code
+  from an authenticator app, with backup codes, and add passkeys.
+- **Delete an organization.** An owner deletes the organization on its **Organization** page. Geass deletes its
+  cluster, its API tokens, and its sign-in settings, and shows the command that removes Geass from each server.
 - **Invitations and roles.** Owners and admins invite people by email, change roles, and remove people on the
   **Organization** page of the Geass account. A customer's dashboard notices a change within about 6 minutes and ends that
   person's sessions.

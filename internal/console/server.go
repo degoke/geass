@@ -16,6 +16,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
+	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
+	"github.com/degoke/geass/internal/controller"
 	"github.com/degoke/geass/pkg/platform"
 )
 
@@ -27,9 +29,10 @@ const (
 	KeyAddress   = "address"
 	KeyAuthURL   = "auth-url"
 	KeyAuthToken = "auth-token"
+	KeyAuthCA    = "auth-ca"
 	// KeyNamespace is where customers' control planes are. Empty means geass-customers.
 	KeyNamespace     = "namespace"
-	defaultNamespace = "geass-customers"
+	defaultNamespace = controller.CustomersNamespace
 	// KeyMaxControlPlanes and KeyMaxNewPerHour limit new clusters. Empty means the defaults.
 	KeyMaxControlPlanes = "max-control-planes"
 	KeyMaxNewPerHour    = "max-new-per-hour"
@@ -86,6 +89,7 @@ func (s *Server) current(ctx context.Context) (http.Handler, error) {
 	config := Config{
 		Host: value(KeyHost), Domain: value(KeyDomain), Address: value(KeyAddress),
 		AuthURL: strings.TrimSuffix(value(KeyAuthURL), "/"), AuthToken: value(KeyAuthToken), Namespace: value(KeyNamespace),
+		AuthCA: value(KeyAuthCA),
 	}
 	if config.Namespace == "" {
 		config.Namespace = defaultNamespace
@@ -135,6 +139,9 @@ func (s *Server) keepIngress(ctx context.Context) {
 		}
 		if err := s.deleteOldTokens(ctx); err != nil {
 			log.Error(err, "Could not delete old join tokens")
+		}
+		if err := s.refreshAuthSecrets(ctx); err != nil {
+			log.Error(err, "Could not update the geass-auth settings of customers' operators")
 		}
 		select {
 		case <-ctx.Done():
@@ -201,4 +208,33 @@ func (s *Server) deleteOldTokens(ctx context.Context) error {
 		namespace = defaultNamespace
 	}
 	return deleteOldTokens(ctx, s.Client, namespace, time.Now())
+}
+
+// refreshAuthSecrets keeps each organization's geass-auth settings in step with the console's, such as after geass-auth
+// moved to HTTPS. The host restarts an operator whose settings changed.
+func (s *Server) refreshAuthSecrets(ctx context.Context) error {
+	if _, err := s.current(ctx); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	config := s.config
+	s.mu.Unlock()
+	if config.AuthURL == "" {
+		return nil
+	}
+	var planes geassv1alpha1.GeassControlPlaneList
+	if err := s.Client.List(ctx, &planes, client.InNamespace(config.Namespace)); err != nil {
+		return err
+	}
+	c := &Console{Client: s.Client, Config: config}
+	for i := range planes.Items {
+		org := planes.Items[i].Labels[LabelOrganization]
+		if org == "" || ControlPlaneName(org) != planes.Items[i].Name || !planes.Items[i].DeletionTimestamp.IsZero() {
+			continue
+		}
+		if err := c.ensureAuthSecret(ctx, org); err != nil {
+			return err
+		}
+	}
+	return nil
 }

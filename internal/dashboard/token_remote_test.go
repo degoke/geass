@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -171,4 +172,25 @@ func TestGeassAuthIsDialedDirectly(t *testing.T) {
 	remote := remoteTokensFromEnv()
 	require.NotNil(t, remote)
 	require.NotSame(t, http.DefaultTransport, remote.http.Transport, "a customer's operator routes the default transport's *.svc names through the customer's cluster")
+}
+
+func TestGeassAuthIsReachedOverTLSWithItsCertificate(t *testing.T) {
+	auth := &fakeGeassAuth{keys: map[string]remoteKey{}}
+	server := httptest.NewTLSServer(auth)
+	t.Cleanup(server.Close)
+	t.Setenv(envAuthURL, server.URL)
+	t.Setenv(envAuthOrganization, fakeOrg)
+	t.Setenv(envAuthCredential, fakeCredential)
+	list := func() error {
+		resp, err := remoteTokensFromEnv().http.Get(server.URL + "/internal/api-keys/list")
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		return err
+	}
+	t.Setenv(envAuthCA, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})))
+	require.NoError(t, list())
+	t.Setenv(envAuthCA, "not a certificate")
+	require.NotNil(t, remoteTokensFromEnv(), "a bad certificate keeps the cluster on geass-auth")
+	require.Error(t, list(), "and every call fails")
 }

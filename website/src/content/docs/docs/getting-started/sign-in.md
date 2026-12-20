@@ -65,13 +65,53 @@ Only an owner can change an owner's role or make someone an owner. An organizati
 dashboard notices a change of role or a removal within about 6 minutes, and ends that person's sessions. A removed person
 cannot sign in to the dashboard again.
 
-When a person leaves, revoke the API tokens that the person made. Open **Settings** → **Tokens** in the dashboard. The
-list shows who made each token.
+When a person leaves or is removed, Geass revokes the API tokens that the person made.
 
 ### More than one organization
 
 You own at most one organization, and you can be a member of others. To work in another organization, open
 **Organization**, select it, and click **Switch**. To leave an organization, click **Leave the organization**.
+
+### Delete your organization
+
+Only an owner can delete the organization.
+
+1. Open **Organization** in your Geass account.
+2. Under **Delete the organization**, enter the name of the organization.
+3. Click **Delete the organization**.
+
+Warning: Back up your data first. Deleting the organization deletes its cluster, its apps, databases, and buckets, its
+API tokens, and its invitations. You cannot undo it.
+
+Geass then shows a command. Run it on each of your servers to remove Geass from them.
+
+## Protect your account
+
+To change how you sign in, click **Sign-in security** at the top of your Geass account.
+
+### Turn on two-factor sign-in
+
+With two-factor sign-in, Geass asks for a code from an authenticator app after your password.
+
+1. Under **Two-factor sign-in**, enter your password, and click **Turn on**.
+2. Scan the QR code with your authenticator app. Or, enter the key under the QR code in the app.
+3. Enter the code that the app shows, and click **Verify**.
+4. Save the backup codes in a safe place. Each backup code signs you in one time, without the app.
+
+To sign in, enter your email and password, and then the code from the app. To sign in without the app, click **Use a
+backup code**. To skip the code on your own computer for 30 days, select **Trust this device for 30 days**.
+
+To turn off two-factor sign-in, enter your password under **Two-factor sign-in**, and click **Turn off**.
+
+### Add a passkey
+
+A passkey signs you in with your fingerprint, your face, a device PIN, or a security key, without a password.
+
+1. Under **Passkeys**, enter a name for the passkey, such as `Work laptop`.
+2. Click **Add a passkey**, and follow the steps of your browser.
+
+To sign in with a passkey, click **Sign in with a passkey** on the sign-in page. To remove a passkey, click **Remove**
+next to it.
 
 ## Sign out
 

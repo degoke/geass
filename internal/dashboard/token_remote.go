@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -26,6 +28,7 @@ const (
 	envAuthURL          = "GEASS_AUTH_URL"
 	envAuthOrganization = "GEASS_AUTH_ORGANIZATION"
 	envAuthCredential   = "GEASS_AUTH_KEY_CREDENTIAL"
+	envAuthCA           = "GEASS_AUTH_CA"
 	envAuthIssuer       = "GEASS_AUTH_ISSUER"
 	envAuthCLIClientID  = "GEASS_AUTH_CLI_CLIENT_ID"
 	envAuthResource     = "GEASS_AUTH_RESOURCE"
@@ -55,12 +58,20 @@ func remoteTokensFromEnv() *remoteTokens {
 	if url == "" || org == "" || credential == "" {
 		return nil
 	}
+	transport := directTransport()
+	if ca := os.Getenv(envAuthCA); ca != "" {
+		// A certificate that does not read leaves the pool empty, so that every call fails rather than falls back.
+		pool := x509.NewCertPool()
+		pool.AppendCertsFromPEM([]byte(ca))
+		transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	}
 	return &remoteTokens{url: strings.TrimSuffix(url, "/"), organization: org, credential: credential,
-		http: &http.Client{Timeout: 10 * time.Second, Transport: directTransport()}, now: time.Now}
+		http: &http.Client{Timeout: 10 * time.Second, Transport: transport}, now: time.Now}
 }
 
 // directTransport dials geass-auth itself. A customer's operator sends the *.svc names of Go's default transport
 // through the customer's API server (--outside-cluster), and geass-auth runs on the management cluster, not there.
+// It trusts only geass-auth's certificate when GEASS_AUTH_CA is set.
 func directTransport() *http.Transport {
 	return &http.Transport{
 		DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,

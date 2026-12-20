@@ -136,3 +136,29 @@ func (c *Console) authClient(ctx context.Context, r *http.Request, organizationI
 type refusedError struct{ status, path string }
 
 func (e *refusedError) Error() string { return "geass-auth refused " + e.path + ": " + e.status }
+
+// authDeleteOrganization has geass-auth delete the organization, as the owner whose session cookie the request carries.
+func (c *Console) authDeleteOrganization(ctx context.Context, r *http.Request, organizationID, confirmName string) error {
+	body, err := json.Marshal(map[string]string{"organizationId": organizationID, "confirmName": confirmName})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Config.AuthURL+"/internal/organizations/delete", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+c.Config.AuthToken)
+	req.Header.Set(sessionCookieHeader, r.Header.Get("Cookie"))
+	req.Header.Set(internalHeader, "1")
+	req.Header.Set("X-Forwarded-For", clientIP(r))
+	resp, err := c.http().Do(req)
+	if err != nil {
+		return fmt.Errorf("ask geass-auth to delete the organization: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("geass-auth answered %s to deleting the organization", resp.Status)
+	}
+	return nil
+}

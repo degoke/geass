@@ -13,8 +13,11 @@
   "dependencies": {
     "@better-auth/api-key": "^1.7.31",
     "@better-auth/oauth-provider": "^1.7.31",
+    "@better-auth/passkey": "^1.7.31",
+    "@simplewebauthn/browser": "^13.3.0",
     "better-auth": "^1.7.31",
     "nodemailer": "^10.6.8",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "qrcode-generator": "^2.0.4"
   }
 }

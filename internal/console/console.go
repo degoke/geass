@@ -8,6 +8,8 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -98,8 +100,10 @@ type Config struct {
 	Address string
 	// Namespace holds the customers' control planes and the join tokens.
 	Namespace string
-	// AuthURL is geass-auth inside the cluster, such as http://geass-auth.geass-production.svc.
+	// AuthURL is geass-auth inside the cluster, such as https://geass-auth.geass-production.svc:3000.
 	AuthURL string
+	// AuthCA is the PEM certificate that geass-auth serves HTTPS with. Empty means the system's roots.
+	AuthCA string
 	// AuthToken authenticates the console to geass-auth's internal API.
 	AuthToken string
 	// K3sVersion is the release a new control plane runs. Empty means the release Geass is tested on.
@@ -148,6 +152,9 @@ type Console struct {
 	Config Config
 	HTTP   *http.Client
 	Now    func() time.Time
+
+	// transport reaches geass-auth. Handler sets it.
+	transport http.RoundTripper
 }
 
 func (c *Console) now() time.Time {
@@ -161,7 +168,22 @@ func (c *Console) http() *http.Client {
 	if c.HTTP != nil {
 		return c.HTTP
 	}
-	return &http.Client{Timeout: 15 * time.Second}
+	return &http.Client{Timeout: 15 * time.Second, Transport: c.transport}
+}
+
+// authTransport trusts only geass-auth's certificate, when there is one.
+func authTransport(caPEM string) (http.RoundTripper, error) {
+	if caPEM == "" {
+		return http.DefaultTransport, nil
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM([]byte(caPEM)) {
+		return nil, errors.New("the geass-auth certificate is not PEM")
+	}
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	t.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	return t, nil
 }
 
 // Handler routes the console's requests.
@@ -170,7 +192,10 @@ func (c *Console) Handler() (http.Handler, error) {
 	if err != nil || auth.Host == "" {
 		return nil, fmt.Errorf("the geass-auth address %q is not a URL", c.Config.AuthURL)
 	}
-	proxy := &httputil.ReverseProxy{Rewrite: func(pr *httputil.ProxyRequest) {
+	if c.transport, err = authTransport(c.Config.AuthCA); err != nil {
+		return nil, err
+	}
+	proxy := &httputil.ReverseProxy{Transport: c.transport, Rewrite: func(pr *httputil.ProxyRequest) {
 		pr.SetURL(auth)
 		pr.Out.Host = pr.In.Host
 		// geass-auth trusts an X-Forwarded-For with one address: the visitor, as Traefik saw them.
@@ -182,6 +207,7 @@ func (c *Console) Handler() (http.Handler, error) {
 	mux.Handle(authPrefix, refuseEncodedPaths(proxy))
 	mux.HandleFunc("GET "+joinPrefix+"{token}", c.join)
 	mux.HandleFunc("POST /join-tokens", c.newToken)
+	mux.HandleFunc("POST /delete-organization", c.deleteOrganization)
 	mux.HandleFunc("GET /{$}", c.home)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	return mux, nil
@@ -343,6 +369,7 @@ const (
 	EnvAuthURL          = "GEASS_AUTH_URL"
 	EnvAuthOrganization = "GEASS_AUTH_ORGANIZATION"
 	EnvAuthCredential   = "GEASS_AUTH_KEY_CREDENTIAL"
+	EnvAuthCA           = "GEASS_AUTH_CA"
 	// EnvAuthIssuer, EnvAuthCLIClientID, and EnvAuthResource are what the command line signs in to the dashboard with.
 	EnvAuthIssuer      = "GEASS_AUTH_ISSUER"
 	EnvAuthCLIClientID = "GEASS_AUTH_CLI_CLIENT_ID"
@@ -374,6 +401,7 @@ func (c *Console) ensureAuthSecret(ctx context.Context, organizationID string) e
 		secret.Labels = map[string]string{LabelOrganization: organizationID}
 		secret.Data = map[string][]byte{
 			EnvAuthURL:          []byte(c.Config.AuthURL),
+			EnvAuthCA:           []byte(c.Config.AuthCA),
 			EnvAuthOrganization: []byte(organizationID),
 			EnvAuthCredential:   []byte(KeyCredential(c.Config.AuthToken, organizationID)),
 			EnvAuthIssuer:       []byte(c.issuer()),

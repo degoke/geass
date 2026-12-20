@@ -2,8 +2,14 @@ package console
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -40,6 +46,8 @@ type fakeAuth struct {
 	proxiedHeaders http.Header
 	// sessionIP is the X-Forwarded-For of the last session lookup.
 	sessionIP string
+	// deletedOrganization is the body of the last organization delete.
+	deletedOrganization map[string]string
 }
 
 func (f *fakeAuth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -60,6 +68,15 @@ func (f *fakeAuth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"user": map[string]string{"email": "ada@acme.dev"},
 			"session": map[string]any{"activeOrganizationId": org}})
+	case "/auth/api/organization/get-full-organization":
+		_ = json.NewEncoder(w).Encode(map[string]string{"id": testOrg, "name": "Acme"})
+	case "/internal/organizations/delete":
+		if r.Header.Get("Authorization") != "Bearer internal-token" || r.Header.Get("X-Session-Cookie") != "session=owner" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&f.deletedOrganization)
+		_, _ = io.WriteString(w, `{"deleted":true}`)
 	case "/auth/api/organization/get-active-member":
 		if role == "removed" {
 			w.WriteHeader(http.StatusBadRequest)
@@ -97,13 +114,14 @@ func newFixture(t *testing.T) *fixture {
 	require.NoError(t, clientgoscheme.AddToScheme(scheme))
 	require.NoError(t, geassv1alpha1.AddToScheme(scheme))
 	auth := &fakeAuth{}
-	server := httptest.NewServer(auth)
+	server := httptest.NewTLSServer(auth)
 	t.Cleanup(server.Close)
+	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
 	f := &fixture{t: t, auth: auth, now: time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)}
 	f.console = &Console{
 		Client: fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&geassv1alpha1.GeassControlPlane{}).Build(),
 		Config: Config{Host: testHost, Domain: "app.example.com", Address: "203.0.113.9", Namespace: ns,
-			AuthURL: server.URL, AuthToken: "internal-token"},
+			AuthURL: server.URL, AuthCA: ca, AuthToken: "internal-token"},
 		Now: func() time.Time { return f.now },
 	}
 	h, err := f.console.Handler()
@@ -352,6 +370,7 @@ func TestTheOrganizationsOperatorGetsItsKeyCredential(t *testing.T) {
 	require.NoError(t, f.console.Client.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: ControlPlaneName(testOrg) + "-geass-auth"}, secret))
 	require.Equal(t, testOrg, string(secret.Data[EnvAuthOrganization]))
 	require.Equal(t, f.console.Config.AuthURL, string(secret.Data[EnvAuthURL]))
+	require.Equal(t, f.console.Config.AuthCA, string(secret.Data[EnvAuthCA]))
 	require.Equal(t, KeyCredential("internal-token", testOrg), string(secret.Data[EnvAuthCredential]))
 	require.Equal(t, "https://"+testHost+"/auth/api", string(secret.Data[EnvAuthIssuer]))
 	require.Equal(t, "cli-1", string(secret.Data[EnvAuthCLIClientID]))
@@ -363,4 +382,88 @@ func TestTheOrganizationsOperatorGetsItsKeyCredential(t *testing.T) {
 // token, in hex.
 func TestTheKeyCredentialMatchesGeassAuth(t *testing.T) {
 	require.Equal(t, "b77e3b464081966b7bfef3ad82b076905d862de00e619941df46531fda441dd5", KeyCredential("internal", "org1"))
+}
+
+func (f *fixture) deleteOrganization(role, name string, origin bool) *httptest.ResponseRecorder {
+	body := strings.NewReader(`{"organizationId":"` + testOrg + `","confirmName":"` + name + `"}`)
+	req := httptest.NewRequest(http.MethodPost, "/delete-organization", body)
+	req.AddCookie(&http.Cookie{Name: "session", Value: role})
+	if origin {
+		req.Header.Set("Origin", "https://"+testHost)
+	}
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestAnOwnerDeletesTheOrganizationAndItsCluster(t *testing.T) {
+	f := newFixture(t)
+	f.do(http.MethodGet, "/join/"+f.joinToken(), "", false)
+	ctx := context.Background()
+	exists := func() bool {
+		return f.console.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: ControlPlaneName(testOrg)}, &geassv1alpha1.GeassControlPlane{}) == nil
+	}
+	require.True(t, exists())
+	for _, name := range []string{ControlPlaneName(testOrg) + "-dashboard-tls", ControlPlaneName("OtherOrg") + "-dashboard-tls"} {
+		require.NoError(t, f.console.Client.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}))
+	}
+
+	require.Equal(t, http.StatusForbidden, f.deleteOrganization("admin", "Acme", true).Code, "only an owner")
+	require.Equal(t, http.StatusForbidden, f.deleteOrganization("owner", "Acme", false).Code, "not from another site")
+	require.Equal(t, http.StatusBadRequest, f.deleteOrganization("owner", "Acme Inc", true).Code, "the name must match")
+	require.True(t, exists(), "nothing is deleted before the checks pass")
+	require.Nil(t, f.auth.deletedOrganization)
+
+	rec := f.deleteOrganization("owner", "Acme", true)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), "k3s-agent-uninstall.sh")
+	require.False(t, exists(), "the control plane is gone")
+	var left corev1.SecretList
+	require.NoError(t, f.console.Client.List(ctx, &left, client.InNamespace(ns), client.MatchingLabels{LabelOrganization: testOrg}))
+	require.Empty(t, left.Items, "and the console's Secrets for it")
+	require.NoError(t, f.console.Client.List(ctx, &left, client.InNamespace(ns)))
+	names := make([]string, 0, len(left.Items))
+	for _, s := range left.Items {
+		names = append(names, s.Name)
+	}
+	require.NotContains(t, names, ControlPlaneName(testOrg)+"-dashboard-tls", "and the dashboard certificate")
+	require.Contains(t, names, ControlPlaneName("OtherOrg")+"-dashboard-tls", "but not another organization's")
+	require.Equal(t, map[string]string{"organizationId": testOrg, "confirmName": "Acme"}, f.auth.deletedOrganization)
+}
+
+func TestTheConsoleTrustsOnlyGeassAuthsCertificate(t *testing.T) {
+	f := newFixture(t)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	template := &x509.Certificate{SerialNumber: big.NewInt(7), DNSNames: []string{"127.0.0.1"}, NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+	f.console.Config.AuthCA = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	h, err := f.console.Handler()
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodGet, "/auth/sign-in", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusBadGateway, rec.Code, "a server with another certificate is refused")
+
+	f.console.Config.AuthCA = "not a certificate"
+	_, err = f.console.Handler()
+	require.Error(t, err)
+}
+
+func TestTheConsoleUpdatesCustomersAuthSettings(t *testing.T) {
+	f := newFixture(t)
+	f.do(http.MethodGet, "/join/"+f.joinToken(), "", false)
+	ctx := context.Background()
+	settings := map[string][]byte{
+		KeyHost: []byte(testHost), KeyDomain: []byte("app.example.com"), KeyAddress: []byte("203.0.113.9"),
+		KeyAuthURL: []byte("https://geass-auth.new.svc:3000"), KeyAuthCA: []byte(f.console.Config.AuthCA),
+		KeyAuthToken: []byte("internal-token"), KeyNamespace: []byte(ns),
+	}
+	require.NoError(t, f.console.Client.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: SecretName, Namespace: "host"}, Data: settings}))
+	s := &Server{Client: f.console.Client, Namespace: "host"}
+	require.NoError(t, s.refreshAuthSecrets(ctx))
+	secret := &corev1.Secret{}
+	require.NoError(t, f.console.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: ControlPlaneName(testOrg) + "-geass-auth"}, secret))
+	require.Equal(t, "https://geass-auth.new.svc:3000", string(secret.Data[EnvAuthURL]))
 }

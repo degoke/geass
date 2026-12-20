@@ -1,4 +1,5 @@
-import { createServer } from "node:http";
+import { createServer as createHTTPServer } from "node:http";
+import { createServer as createHTTPSServer } from "node:https";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import pg from "pg";
 import { toNodeHandler } from "better-auth/node";
@@ -6,7 +7,7 @@ import { getMigrations } from "better-auth/db/migration";
 import { DEVICE_CODE_GRANT_TYPE } from "@better-auth/oauth-provider";
 import { makeAuth, BASE_PATH, KEY_CONFIGS } from "./auth.js";
 import { makeMailer } from "./mail.js";
-import { appJS, page, pageCSP, pageNames } from "./pages.js";
+import { appJS, assets, page, pageCSP, pageNames } from "./pages.js";
 
 function required(name) {
   const value = process.env[name];
@@ -28,6 +29,9 @@ export async function makeServer(env = process.env) {
   await runMigrations();
   const handleAuth = toNodeHandler(auth);
 
+  // TLS_CERT and TLS_KEY, which the installer makes, keep cookies and the internal token off the pod network.
+  const tls = env.TLS_CERT && env.TLS_KEY ? { cert: env.TLS_CERT, key: env.TLS_KEY } : null;
+  const createServer = tls ? (handler) => createHTTPSServer(tls, handler) : createHTTPServer;
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://geass-auth");
     try {
@@ -39,11 +43,13 @@ export async function makeServer(env = process.env) {
         // The console's proxy removes this header from every request it forwards from the internet.
         if (req.headers["x-geass-internal"] !== "1") return send(res, 404, "text/plain", "Not found");
         if (req.url === "/internal/clients") return await makeClient(req, res, auth, pool, internalToken);
+        if (req.url === "/internal/organizations/delete") return await deleteOrganization(req, res, auth, pool, internalToken);
         const keys = keyRoutes[req.url];
         if (keys) return await keys(req, res, auth, pool, internalToken);
         return send(res, 404, "text/plain", "Not found");
       }
       if (url.pathname === "/auth/assets/app.js") return send(res, 200, "text/javascript; charset=utf-8", appJS);
+      if (Object.hasOwn(assets, url.pathname)) return send(res, 200, "text/javascript; charset=utf-8", assets[url.pathname]);
       const name = url.pathname.slice("/auth/".length);
       if (url.pathname.startsWith("/auth/") && pageNames.includes(name)) {
         res.setHeader("Content-Security-Policy", pageCSP);
@@ -126,6 +132,41 @@ async function makeClient(req, res, auth, pool, token) {
   send(res, 200, "application/json", JSON.stringify({
     clientId: client.client_id, clientSecret: client.client_secret, cliClientId: cli.client_id, resource: origin,
   }));
+}
+
+// deleteOrganization deletes an organization, as its owner, after the console deleted its cluster: its dashboard's
+// clients and resource, its API keys, and then the organization, its members, and invitations through Better Auth.
+// The owner confirms with the organization's name.
+async function deleteOrganization(req, res, auth, pool, token) {
+  if (!authorized(req, token)) return send(res, 401, "text/plain", "Unauthorized");
+  const { organizationId, confirmName } = await readJSON(req);
+  const headers = new Headers({ cookie: req.headers["x-session-cookie"] ?? "" });
+  const session = await auth.api.getSession({ headers });
+  if (!session) return send(res, 401, "text/plain", "Not signed in");
+  const { rows } = await pool.query(
+    'select m.role, o.name from "member" m join "organization" o on o.id = m."organizationId" where m."userId" = $1 and m."organizationId" = $2',
+    [session.user.id, organizationId],
+  );
+  if (rows[0]?.role !== "owner") return send(res, 403, "text/plain", "Only an owner deletes the organization");
+  if (typeof confirmName !== "string" || confirmName.trim() !== rows[0].name) {
+    return send(res, 400, "application/json", JSON.stringify({ message: "Type the organization's name to confirm" }));
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    for (const table of ['"oauthClient"', '"oauthResource"']) {
+      await client.query(`delete from ${table} where coalesce(metadata, '{}')::jsonb ->> 'organizationId' = $1`, [organizationId]);
+    }
+    await client.query('delete from "apikey" where "referenceId" = $1', [organizationId]);
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  } finally {
+    client.release();
+  }
+  await auth.api.deleteOrganization({ headers, body: { organizationId } });
+  send(res, 200, "application/json", JSON.stringify({ deleted: true }));
 }
 
 // keyCredential is what one control plane presents to the key routes. It is made from the internal token and the

@@ -2,9 +2,11 @@ package console
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
+	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	"github.com/degoke/geass/pkg/platform"
 )
 
@@ -29,7 +32,7 @@ h1{font-size:1.4rem}pre{padding:1rem;overflow-x:auto;background:#f1f4f2;border-r
 a.button,button{display:inline-block;padding:.6rem 1rem;border:0;border-radius:6px;background:#2f9e63;color:#fff;font-size:1rem;text-decoration:none;cursor:pointer}
 .muted{opacity:.7}
 </style></head><body>
-<p class="muted">{{.Email}} · <a href="/auth/organization">Organization</a> · <a href="/auth/sign-out">Sign out</a></p>
+<p class="muted">{{.Email}} · <a href="/auth/organization">Organization</a> · <a href="/auth/security">Sign-in security</a> · <a href="/auth/sign-out">Sign out</a></p>
 {{if .Ready}}<h1>Your cluster</h1>
 <p><a class="button" href="{{.DashboardURL}}">Open dashboard</a></p>
 <h2>Connect another server</h2>{{else}}<h1>Connect your first server</h1>{{end}}
@@ -264,4 +267,94 @@ func (c *Console) openTokens(ctx context.Context, organizationID string) (int, e
 		}
 	}
 	return open, nil
+}
+
+// uninstallCommand removes Geass from a customer's server after its organization is deleted.
+const uninstallCommand = "sudo /usr/local/bin/k3s-agent-uninstall.sh"
+
+// deleteOrganization deletes the person's organization: its cluster here, then the organization in geass-auth. Only an
+// owner may, after typing the organization's name.
+func (c *Console) deleteOrganization(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, message string) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]string{"message": message})
+	}
+	if r.Header.Get("Origin") != "https://"+c.Config.Host {
+		fail(http.StatusForbidden, "Forbidden")
+		return
+	}
+	ctx := r.Context()
+	p, err := c.signedIn(ctx, r)
+	if errors.Is(err, errNoSession) {
+		fail(http.StatusUnauthorized, "Sign in first.")
+		return
+	}
+	if err != nil {
+		c.fail(w, r, err)
+		return
+	}
+	var body struct {
+		OrganizationID string `json:"organizationId"`
+		ConfirmName    string `json:"confirmName"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil || body.OrganizationID == "" {
+		fail(http.StatusBadRequest, "Bad request.")
+		return
+	}
+	if body.OrganizationID != p.OrganizationID || p.Role != "owner" {
+		fail(http.StatusForbidden, "Only an owner deletes the organization.")
+		return
+	}
+	var org struct {
+		Name string `json:"name"`
+	}
+	if err := c.authGet(ctx, r, "/auth/api/organization/get-full-organization", &org); err != nil {
+		c.fail(w, r, err)
+		return
+	}
+	if strings.TrimSpace(body.ConfirmName) != org.Name {
+		fail(http.StatusBadRequest, "Type the organization's name to confirm.")
+		return
+	}
+	if err := c.deleteCluster(ctx, body.OrganizationID); err != nil {
+		c.fail(w, r, err)
+		return
+	}
+	if err := c.authDeleteOrganization(ctx, r, body.OrganizationID, body.ConfirmName); err != nil {
+		c.fail(w, r, err)
+		return
+	}
+	logf.FromContext(ctx).Info("Deleted organization and its GeassControlPlane", "organization", body.OrganizationID)
+	writeJSONResponse(w, map[string]any{"deleted": true, "uninstall": uninstallCommand})
+}
+
+// deleteCluster deletes the organization's control plane, the Secrets the console made for it (the dashboard's sign-in
+// client, the operator's geass-auth settings, and the join tokens), and the dashboard certificate, which cert-manager
+// keeps. The host deletes the rest with the control plane, which it owns.
+func (c *Console) deleteCluster(ctx context.Context, organizationID string) error {
+	cp := &geassv1alpha1.GeassControlPlane{ObjectMeta: metav1.ObjectMeta{Name: ControlPlaneName(organizationID), Namespace: c.Config.Namespace}}
+	if err := c.Client.Delete(ctx, cp); client.IgnoreNotFound(err) != nil {
+		return err
+	}
+	var secrets corev1.SecretList
+	if err := c.Client.List(ctx, &secrets, client.InNamespace(c.Config.Namespace)); err != nil {
+		return err
+	}
+	for i := range secrets.Items {
+		s := &secrets.Items[i]
+		if s.Labels[LabelOrganization] != organizationID && !strings.HasPrefix(s.Name, cp.Name+"-") {
+			continue
+		}
+		if err := c.Client.Delete(ctx, s); client.IgnoreNotFound(err) != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeJSONResponse(w http.ResponseWriter, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(body)
 }

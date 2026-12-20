@@ -2,9 +2,10 @@
 const api = "/auth/api";
 const page = document.body.dataset.page;
 const mailOn = document.body.dataset.mail === "on";
-const error = document.querySelector(".error");
-const show = (text) => { error.textContent = text; error.hidden = false; };
-const hideError = () => { error.hidden = true; };
+// The error line of the part of the page that shows.
+const errorLine = () => [...document.querySelectorAll(".error")].find((e) => !e.parentElement.closest("[hidden]"));
+const show = (text) => { const error = errorLine(); if (error) { error.textContent = text; error.hidden = false; } };
+const hideError = () => { for (const error of document.querySelectorAll(".error")) error.hidden = true; };
 
 // next is where to go after signing in or up: a path on this site, such as an invitation. Anything else is ignored.
 function next() {
@@ -49,6 +50,7 @@ const message = (r, fallback) => r.data?.message || fallback;
 const forms = {
   async "sign-in"(form) {
     const r = await post("/sign-in/email", { email: form.elements.email.value, password: form.elements.password.value, oauth_query: oauthQuery() });
+    if (r.ok && r.data.twoFactorRedirect) return askForCode(form);
     if (r.ok) return go(r.data.url || next());
     show(r.status === 403 ? "Confirm your email first. Check your inbox." : "The email or password is not correct.");
   },
@@ -87,6 +89,49 @@ function runForm(form, action) {
     button.disabled = true;
     try { await action(form); } catch { show("Something went wrong. Try again."); } finally { button.disabled = false; }
   });
+}
+
+// askForCode is the second step of signing in, for a person who turned on two-factor sign-in.
+function askForCode(signIn) {
+  const form = document.getElementById("two-factor");
+  signIn.hidden = true;
+  document.getElementById("passkey-sign-in").hidden = true;
+  form.hidden = false;
+  form.elements.code.focus();
+  let backup = false;
+  document.getElementById("use-backup").onclick = (event) => {
+    backup = !backup;
+    form.querySelector("label[for=code]").textContent = backup ? "Backup code" : "Code from your authenticator app";
+    event.target.textContent = backup ? "Use the authenticator app" : "Use a backup code";
+  };
+  runForm(form, async () => {
+    const r = await post(backup ? "/two-factor/verify-backup-code" : "/two-factor/verify-totp",
+      { code: form.elements.code.value.trim(), trustDevice: form.elements.trust.checked, oauth_query: oauthQuery() });
+    if (r.ok) return go(r.data.url || next());
+    show(r.status === 401 && !backup ? "The code is not correct." : message(r, "The code is not correct."));
+  });
+}
+
+// webAuthn loads the passkey library only on the pages that use it.
+async function webAuthn() {
+  await import("/auth/assets/webauthn.js");
+  return globalThis.SimpleWebAuthnBrowser;
+}
+
+async function signInWithPasskey() {
+  hideError();
+  const options = await get("/passkey/generate-authenticate-options");
+  if (!options) return show("Could not start the passkey sign-in.");
+  let response;
+  try {
+    response = await (await webAuthn()).startAuthentication({ optionsJSON: options });
+  } catch {
+    return show("The passkey sign-in was cancelled.");
+  }
+  const { clientExtensionResults, ...body } = response;
+  const r = await post("/passkey/verify-authentication", { response: body, oauth_query: oauthQuery() });
+  if (r.ok) return go(r.data.url || next());
+  show(message(r, "The passkey was not accepted."));
 }
 
 // act runs a button's request, shows what went wrong, and loads the page again when it worked.
@@ -162,11 +207,32 @@ async function organization() {
     }) : [el("tr", {}, el("td", { className: "muted", textContent: "No invitations." }))]));
   }
 
+  document.getElementById("delete-section").hidden = me?.role !== "owner";
+  deleting = full.id;
+
   document.getElementById("leave").onclick = () => confirm("Leave " + full.name + "?") &&
     act(() => post("/organization/leave", { organizationId: full.id }), "Could not leave the organization.", async () => go("/"));
 }
 
+// deleting is the organization the delete form acts on.
+let deleting = "";
+
 if (page === "organization") {
+  // The console deletes the cluster, then has geass-auth delete the organization.
+  runForm(document.getElementById("delete-organization"), async (form) => {
+    const res = await fetch("/delete-organization", {
+      method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
+      body: JSON.stringify({ organizationId: deleting, confirmName: form.elements.confirmName.value }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return show(data.message || "Could not delete the organization.");
+    document.body.replaceChildren(
+      el("h1", { textContent: "Organization deleted" }),
+      el("p", { textContent: "On each of your servers, run:" }),
+      el("pre", { textContent: data.uninstall }),
+      el("p", {}, el("a", { href: "/", textContent: "Back to the console" })),
+    );
+  });
   runForm(document.getElementById("invite"), async (form) => {
     const r = await post("/organization/invite-member", { email: form.elements.email.value, role: form.elements.role.value });
     if (!r.ok) return show(message(r, "Could not send the invitation."));
@@ -228,7 +294,81 @@ async function device() {
   });
 }
 
+// The security page: two-factor sign-in and passkeys.
+async function security() {
+  const session = await get("/get-session");
+  if (!session) return go("/auth/sign-in?next=/auth/security");
+  const on = session.user.twoFactorEnabled === true;
+  document.getElementById("two-factor-status").textContent = on ? "On. Sign-in asks for a code from your authenticator app." : "Off.";
+  const enable = document.getElementById("two-factor-enable");
+  const disable = document.getElementById("two-factor-disable");
+  enable.hidden = on;
+  disable.hidden = !on;
+
+  runForm(enable, async () => {
+    const r = await post("/two-factor/enable", { password: enable.elements.password.value });
+    if (!r.ok) return show(message(r, "The password is not correct."));
+    enable.hidden = true;
+    const { default: qrcode } = await import("/auth/assets/qrcode.js");
+    const qr = qrcode(0, "M");
+    qr.addData(r.data.totpURI);
+    qr.make();
+    const svg = new DOMParser().parseFromString(qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true }), "image/svg+xml").documentElement;
+    svg.setAttribute("width", "200");
+    svg.setAttribute("height", "200");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Authenticator app code");
+    document.getElementById("qr").replaceChildren(svg);
+    document.getElementById("totp-key").textContent = new URL(r.data.totpURI).searchParams.get("secret");
+    document.getElementById("backup-list").textContent = r.data.backupCodes.join("\n");
+    document.getElementById("two-factor-setup").hidden = false;
+  });
+  const confirm = document.getElementById("two-factor-confirm");
+  runForm(confirm, async () => {
+    const r = await post("/two-factor/verify-totp", { code: confirm.elements.totp.value.trim() });
+    if (!r.ok) return show("The code is not correct.");
+    document.getElementById("two-factor-setup").hidden = true;
+    document.getElementById("backup-codes").hidden = false;
+    document.getElementById("two-factor-status").textContent = "On. Sign-in asks for a code from your authenticator app.";
+  });
+  runForm(disable, async () => {
+    const r = await post("/two-factor/disable", { password: disable.elements.password.value });
+    if (!r.ok) return show(message(r, "The password is not correct."));
+    location.reload();
+  });
+
+  const keys = (await get("/passkey/list-user-passkeys")) || [];
+  document.getElementById("passkeys").replaceChildren(...(keys.length ? keys.map((key) => el("tr", {},
+    el("td", { textContent: key.name || "Passkey" }),
+    el("td", { className: "muted", textContent: "Added " + new Date(key.createdAt).toLocaleDateString() }),
+    el("td", { className: "actions" }, el("button", {
+      type: "button", className: "small quiet", textContent: "Remove",
+      onclick: () => window.confirm("Remove the passkey " + (key.name || "") + "?") &&
+        act(() => post("/passkey/delete-passkey", { id: key.id }), "Could not remove the passkey.", () => location.reload()),
+    })),
+  )) : [el("tr", {}, el("td", { className: "muted", textContent: "No passkeys." }))]));
+
+  const add = document.getElementById("passkey-add");
+  runForm(add, async () => {
+    const name = add.elements["passkey-name"].value.trim();
+    const options = await get("/passkey/generate-register-options?name=" + encodeURIComponent(name));
+    if (!options) return show("Could not start adding the passkey.");
+    let response;
+    try {
+      response = await (await webAuthn()).startRegistration({ optionsJSON: options });
+    } catch {
+      return show("Adding the passkey was cancelled.");
+    }
+    const { clientExtensionResults, ...body } = response;
+    const r = await post("/passkey/verify-registration", { response: body, name });
+    if (!r.ok) return show(message(r, "Could not add the passkey."));
+    location.reload();
+  });
+}
+
 if (page === "device") device().catch(() => show("Something went wrong. Try again."));
+if (page === "sign-in") document.getElementById("passkey-sign-in").onclick = () => signInWithPasskey().catch(() => show("Something went wrong. Try again."));
+if (page === "security") security().catch(() => show("Something went wrong. Try again."));
 if (page === "sign-out") post("/sign-out", {}).finally(() => go("/auth/sign-in"));
-const form = document.querySelector("body > form");
+const form = document.getElementById("main");
 if (form && forms[page]) runForm(form, forms[page]);

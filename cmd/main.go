@@ -21,13 +21,16 @@ import (
 	// to ensure that exec-entrypoint and run can make use of them.
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
@@ -747,6 +750,10 @@ func runControlPlanes(ctx context.Context, restConfig *rest.Config, o controlPla
 			return fmt.Errorf("find the image for customers' operators (set --operator-image): %w", err)
 		}
 	}
+	namespace, err := os.ReadFile(serviceAccountNamespaceFile)
+	if err != nil {
+		return fmt.Errorf("read this pod's namespace: %w", err)
+	}
 	mgr, err := ctrl.NewManager(restConfig, ctrl.Options{
 		Scheme:                        scheme,
 		Metrics:                       metricsserver.Options{BindAddress: "0"},
@@ -754,13 +761,10 @@ func runControlPlanes(ctx context.Context, restConfig *rest.Config, o controlPla
 		LeaderElection:                o.leaderElect,
 		LeaderElectionID:              controlPlanesLeaderElectionID,
 		LeaderElectionReleaseOnCancel: true,
+		Cache:                         controlPlaneHostCache(strings.TrimSpace(string(namespace))),
 	})
 	if err != nil {
 		return err
-	}
-	namespace, err := os.ReadFile(serviceAccountNamespaceFile)
-	if err != nil {
-		return fmt.Errorf("read this pod's namespace: %w", err)
 	}
 	if err := (&controller.GeassControlPlaneReconciler{
 		Client:            mgr.GetClient(),
@@ -858,4 +862,29 @@ func addMetricsShipper(mgr ctrl.Manager, restConfig *rest.Config, m mode) error 
 		Store:    m.metricsStore,
 		Tenant:   m.metricsTenant,
 	})
+}
+
+// controlPlaneHostCache watches each kind only where config/control-plane-host/rbac.yaml lets the host read it: its own
+// namespace, the customers', and geass-system. A watch anywhere else is refused, and its kind never syncs.
+func controlPlaneHostCache(own string) cache.Options {
+	in := func(namespaces ...string) cache.ByObject {
+		byNamespace := map[string]cache.Config{}
+		for _, ns := range namespaces {
+			byNamespace[ns] = cache.Config{}
+		}
+		return cache.ByObject{Namespaces: byNamespace}
+	}
+	customers := in(controller.CustomersNamespace)
+	return cache.Options{
+		DefaultNamespaces: map[string]cache.Config{controller.CustomersNamespace: {}},
+		ByObject: map[client.Object]cache.ByObject{
+			&corev1.Secret{}:                   in(own, controller.CustomersNamespace, platform.SystemNamespace),
+			&networkingv1.Ingress{}:            in(own, controller.CustomersNamespace),
+			&geassv1alpha1.GeassCluster{}:      in(platform.SystemNamespace),
+			&geassv1alpha1.GeassControlPlane{}: customers,
+			&appsv1.StatefulSet{}:              customers,
+			&appsv1.Deployment{}:               customers,
+			&corev1.Service{}:                  customers,
+		},
+	}
 }

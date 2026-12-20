@@ -3,6 +3,7 @@ package installer
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -90,6 +91,10 @@ func (s *ConsoleDeploy) Run() error {
 	if err != nil {
 		return err
 	}
+	certPEM, keyPEM, err := authTLS(s.Name())
+	if err != nil {
+		return err
+	}
 
 	manifest, err := authManifests(host, s.Backups)
 	if err != nil {
@@ -101,7 +106,7 @@ func (s *ConsoleDeploy) Run() error {
 	if err := waitForNamespace(s.Name(), authNamespace, authNamespaceWait); err != nil {
 		return err
 	}
-	env := map[string]string{"BETTER_AUTH_SECRET": authSecret, "INTERNAL_TOKEN": authToken}
+	env := map[string]string{"BETTER_AUTH_SECRET": authSecret, "INTERNAL_TOKEN": authToken, authTLSCertKey: certPEM, authTLSKeyKey: keyPEM}
 	maps.Copy(env, mail)
 	if len(mail) == 0 {
 		// geass-auth refuses to run in production without email unless told so.
@@ -113,7 +118,7 @@ func (s *ConsoleDeploy) Run() error {
 		secretManifest(authNamespace, authEnvSecret, env),
 		secretManifest(controlPlaneHostNamespace, consoleSecret, map[string]string{
 			"host": host, "domain": domain, "address": ip, "auth-token": authToken,
-			"auth-url": fmt.Sprintf("http://%s.%s.svc:%d", authApp, authNamespace, authPort),
+			consoleAuthURL: authURL(), consoleAuthCA: certPEM,
 		}),
 	)
 	if err != nil {
@@ -156,9 +161,36 @@ func (s *UpgradeConsole) Run() error {
 	if _, err := kubectl(s.Name(), strings.NewReader(policy), "apply", "-f", "-"); err != nil {
 		return err
 	}
+	if err := addAuthTLS(s.Name()); err != nil {
+		return err
+	}
 	patch := fmt.Sprintf(`{"spec":{"source":{"image":{"image":%q}}}}`, AuthImage())
 	_, err = kubectl(s.Name(), nil, "-n", platform.SystemNamespace, "patch", "geassapp", authApp, "--type", "merge", "-p", patch)
 	return err
+}
+
+// addAuthTLS moves geass-auth of an earlier release to HTTPS: it gets a certificate, and the console its address and a
+// copy. The image patch that follows restarts geass-auth with it.
+func addAuthTLS(step string) error {
+	if strings.Contains(secretValue(step, authNamespace, authEnvSecret, authTLSCertKey), "CERTIFICATE") {
+		return nil
+	}
+	certPEM, keyPEM, err := authCertificate()
+	if err != nil {
+		return err
+	}
+	patch := func(namespace, name string, data map[string]string) error {
+		body, err := json.Marshal(map[string]any{"stringData": data})
+		if err != nil {
+			return err
+		}
+		_, err = kubectl(step, nil, "-n", namespace, "patch", "secret", name, "--type", "merge", "-p", string(body))
+		return err
+	}
+	if err := patch(authNamespace, authEnvSecret, map[string]string{authTLSCertKey: certPEM, authTLSKeyKey: keyPEM}); err != nil {
+		return err
+	}
+	return patch(controlPlaneHostNamespace, consoleSecret, map[string]string{consoleAuthURL: authURL(), consoleAuthCA: certPEM})
 }
 
 func importAuthImage(step string) error {

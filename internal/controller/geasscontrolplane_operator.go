@@ -2,10 +2,15 @@ package controller
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
+	"slices"
+	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -14,10 +19,12 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
@@ -178,8 +185,12 @@ func customerOperatorLabels(cp *geassv1alpha1.GeassControlPlane) map[string]stri
 // ensureCustomerOperator runs the customer's Geass operator on the management cluster, connected to their K3s server
 // through its service IP.
 func (r *GeassControlPlaneReconciler) ensureCustomerOperator(ctx context.Context, cp *geassv1alpha1.GeassControlPlane) (*appsv1.Deployment, error) {
+	authSettings, err := r.authSettingsHash(ctx, cp)
+	if err != nil {
+		return nil, err
+	}
 	deploy := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: customerOperatorName(cp), Namespace: cp.Namespace}}
-	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, deploy, func() error {
+	_, err = controllerutil.CreateOrUpdate(ctx, r.Client, deploy, func() error {
 		labels := customerOperatorLabels(cp)
 		deploy.Labels = labels
 		if deploy.CreationTimestamp.IsZero() {
@@ -190,6 +201,8 @@ func (r *GeassControlPlaneReconciler) ensureCustomerOperator(ctx context.Context
 		// One operator at a time: two would both migrate data when the release changes.
 		deploy.Spec.Strategy = appsv1.DeploymentStrategy{Type: appsv1.RecreateDeploymentStrategyType}
 		deploy.Spec.Template.Labels = labels
+		// The operator reads its geass-auth settings at start, so a change restarts it.
+		deploy.Spec.Template.Annotations = map[string]string{authSettingsAnnotation: authSettings}
 		deploy.Spec.Template.Spec = customerOperatorPodSpec(cp, r.OperatorImage, r.secretsAgentImage())
 		if r.MetricsStore != "" {
 			manager := &deploy.Spec.Template.Spec.Containers[0]
@@ -282,3 +295,37 @@ func controlPlaneTenant(cp *geassv1alpha1.GeassControlPlane) string {
 // CustomerAuthSecretName is the Secret beside a control plane that tells its customer's operator where geass-auth keeps
 // the organization's API keys. The console writes it.
 func CustomerAuthSecretName(controlPlane string) string { return controlPlane + "-geass-auth" }
+
+// CustomersNamespace is where a management server keeps customers' control planes.
+const CustomersNamespace = "geass-customers"
+
+// authSettingsAnnotation is a hash of the operator's geass-auth settings on its pod template.
+const authSettingsAnnotation = "geass.dev/auth-settings"
+
+// authSettingsHash is a hash of the control plane's geass-auth settings, or "" when it has none.
+func (r *GeassControlPlaneReconciler) authSettingsHash(ctx context.Context, cp *geassv1alpha1.GeassControlPlane) (string, error) {
+	secret := &corev1.Secret{}
+	err := r.Get(ctx, client.ObjectKey{Namespace: cp.Namespace, Name: CustomerAuthSecretName(cp.Name)}, secret)
+	if apierrors.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.New()
+	for _, key := range slices.Sorted(maps.Keys(secret.Data)) {
+		sum.Write([]byte(key + "\x00"))
+		sum.Write(secret.Data[key])
+		sum.Write([]byte{0})
+	}
+	return hex.EncodeToString(sum.Sum(nil))[:16], nil
+}
+
+// controlPlaneOfAuthSecret wakes the control plane whose geass-auth settings changed.
+func controlPlaneOfAuthSecret(_ context.Context, obj client.Object) []reconcile.Request {
+	name, ok := strings.CutSuffix(obj.GetName(), "-geass-auth")
+	if !ok || obj.GetNamespace() != CustomersNamespace {
+		return nil
+	}
+	return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: name}}}
+}

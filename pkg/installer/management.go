@@ -159,6 +159,12 @@ func (s *UpgradeControlPlaneHost) Run() error {
 			return err
 		}
 	}
+	// Earlier releases let the host read and write Secrets in every namespace. The Roles above replace that.
+	for _, obj := range []string{"clusterrolebinding/geass-control-planes", "clusterrole/geass-control-planes"} {
+		if _, err := kubectl(s.Name(), nil, "delete", obj, "--ignore-not-found"); err != nil {
+			return err
+		}
+	}
 	return applyFleetAlertsReceiver(s.Name(), strings.TrimSpace(os.Getenv(alertsSlackWebhookEnv)))
 }
 

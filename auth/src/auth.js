@@ -1,10 +1,11 @@
 import { betterAuth } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
-import { jwt, organization } from "better-auth/plugins";
+import { jwt, organization, twoFactor } from "better-auth/plugins";
 import { createAccessControl } from "better-auth/plugins/access";
 import { adminAc, defaultStatements, memberAc, ownerAc } from "better-auth/plugins/organization/access";
 import { oauthDeviceAuthorization, oauthProvider } from "@better-auth/oauth-provider";
 import { apiKey } from "@better-auth/api-key";
+import { passkey } from "@better-auth/passkey";
 
 // The claims a customer's dashboard checks: the organization the dashboard belongs to, and the person's role there.
 export const CLAIM_ORGANIZATION = "organization_id";
@@ -156,6 +157,9 @@ export function makeAuth({ baseURL, secret, pool, mailer }) {
       }),
       // The command line signs in with a code that the person approves on /auth/device.
       oauthDeviceAuthorization({ verificationUri: "/auth/device" }),
+      // A code from an authenticator app after the password, once the person turns it on, and passkeys.
+      twoFactor({ issuer: "Geass" }),
+      passkey({ rpName: "Geass", rpID: new URL(baseURL).hostname, origin: new URL(baseURL).origin }),
     ],
   });
 }

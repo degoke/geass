@@ -646,9 +646,9 @@ These also hold:
 
 What is left:
 
-- The control plane host reads and writes Secrets in every namespace, as it did before the console. Limiting its cache to its own namespaces would narrow this.
 - A console on sslip.io is for tests only. sslip.io is not a public suffix, so a page on any other sslip.io name can set a cookie for the console's host. Use a domain of your own in production.
-- Inside the cluster, the console sends the person's session cookie to `geass-auth` over plain HTTP. The pod network is not encrypted.
+
+Two items that were left here are fixed. The section "Organization deletion, narrower access, and two-factor sign-in" says how.
 
 ### EC2 test
 
@@ -750,6 +750,64 @@ The test found two problems:
 
 - `v0.96.0`: the dashboard could not reach `geass-auth`. A customer's operator sends the `*.svc` names of Go's default HTTP transport through the customer's API server. `v0.96.1` dials `geass-auth` with its own transport.
 - The first `geass login` failed with a plain HTTP 429 from Better Auth's rate limiter while it polled. The second one passed, and the cause was not found. The command line now takes a 429 as `slow_down`, and polls less often.
+
+## Organization deletion, narrower access, and two-factor sign-in (2026-12-20)
+
+### Delete an organization
+
+An owner deletes the organization on its **Organization** page, and types its name to confirm. The console (`POST /delete-organization`) does it in this order:
+
+1. It checks the session, the `Origin`, the owner role, and the name.
+2. It deletes the control plane, and the Secrets it made with the organization's label: join tokens, the dashboard's sign-in client, and the operator's `geass-auth` settings. The host deletes the rest with the control plane, which owns it.
+3. It asks `geass-auth` (`/internal/organizations/delete`) to delete the organization. `geass-auth` checks the owner and the name again, deletes the organization's OAuth clients, its OAuth resource, and its API keys, and then calls Better Auth's `deleteOrganization`, which deletes the members and invitations.
+4. It shows the command that removes the K3s agent from each server.
+
+Better Auth's own `/organization/delete` stays closed over HTTP, because it would leave the cluster behind.
+
+### The host reads only three namespaces
+
+The ClusterRole of the control plane host is gone. Roles give it what it needs in three namespaces: its own, `geass-customers`, and `geass-system`, where it reads the etcd snapshot settings. Its cache watches only those three, so it no longer reads or keeps every Secret of the cluster. `geass --upgrade` deletes the old ClusterRole and its binding after it applies the Roles.
+
+### TLS between the console and `geass-auth`
+
+`geass-auth` serves HTTPS inside the cluster. Before, the console sent session cookies and the internal token to it over plain HTTP, and a customer's operator sent its key credential.
+
+- The installer makes a self-signed P-256 certificate for the Service names, valid for 20 years. It puts the certificate and key in `geass-auth-env` (`TLS_CERT`, `TLS_KEY`) and a copy of the certificate in the console Secret (`auth-ca`). A `GeassApp` takes env from Secrets but cannot mount files, so the certificate is in env, and a renewal would need a restart. That is why it does not expire for 20 years.
+- The console and each customer's operator trust only that certificate (`GEASS_AUTH_CA`). A certificate that does not parse makes every call fail, and does not fall back to the cluster's own tokens.
+- On an upgrade, the installer adds the certificate, the console updates each organization's `geass-auth` settings, and the host restarts an operator when a hash of its settings changes (the `geass.dev/auth-settings` annotation).
+
+### Two-factor sign-in and passkeys
+
+Both are Better Auth plugins: `twoFactor` (TOTP with backup codes) and `@better-auth/passkey` 1.7.31. A person turns them on at `/auth/security`. The OAuth provider continues a dashboard sign-in after any request that sets the session cookie and carries `oauth_query`, so the sign-in page sends `oauth_query` with the code and with the passkey. The pages load SimpleWebAuthn and a QR code library from `geass-auth` itself, under the same CSP.
+
+### Tests
+
+- `geass-auth`: deleting an organization, its clients, its resource, and its keys. A two-factor sign-in, a backup code that works once, a trusted device, and a dashboard sign-in that continues after the code. The passkey options for the console's host. HTTPS with `TLS_CERT`, and no plain HTTP.
+- Go: the console's delete checks and what it deletes, the console over TLS to a fake `geass-auth`, a refused certificate, the settings refresh, the operator restart on changed settings, and a TLS handshake with the installer's certificate. A test reads `config/control-plane-host/rbac.yaml` and checks that the Roles allow every watch of the host's cache.
+- Browser, against a local `geass-auth`: the security page shows the QR code and key, a code turns two-factor sign-in on, the sign-in page asks for the code, a wrong code shows its error, and the passkey button loads SimpleWebAuthn under the CSP.
+
+### EC2 test
+
+The test used one t3.large management server and one t3.small customer server. The management server was installed with `v0.96.1`, the last release, and then upgraded to `v0.97.0` and `v0.97.1`. All AWS resources were deleted after the test.
+
+| Check | Result |
+|---|---|
+| Upgrade | The ClusterRole and its binding were deleted. The host can list Secrets in `geass-customers`, and not in `kube-system` or across the cluster |
+| `geass-auth` after the upgrade | Plain HTTP got an empty reply. HTTPS without the certificate failed. The console and the customer's operator use HTTPS |
+| Customer's operator | Restarted with the new settings and the `geass.dev/auth-settings` annotation |
+| API key made on `v0.96.1` | Still worked after the upgrade. A made-up key got 401. A new key worked |
+| Two-factor sign-in | Turned on with the code of a standard TOTP. The password alone set no session. A wrong code got 401. The right code signed in, and the dashboard took that session as admin |
+| Passkey options | The relying party is the console's host |
+| Organization deletion | A wrong ID, a wrong name, and a request without `Origin` were refused. The delete removed the control plane, its pods and Secrets, and in `geass-auth` the organization, members, OAuth clients, resource, and keys. The person's account stayed. The uninstall command removed K3s from the customer server |
+| Release rehearsal | The manual run of the release workflow built every file for amd64 and arm64, made the draft release, and deleted it |
+
+The test found three problems:
+
+- The release rehearsal failed: the arm64 `geass-auth` image ran `npm ci` in an arm64 container on an amd64 runner. npm now runs on the build platform, because the packages are JavaScript only.
+- `v0.97.0`: the host's cache watched every kind in all three namespaces. The Roles refuse most of those watches, so the cache never synced, and the host stopped reconciling. The customer's operator kept the old release. `v0.97.1` watches each kind only where the Roles allow it.
+- The dashboard's TLS Secret stayed after the deletion, because cert-manager does not delete it. The console now deletes every Secret whose name starts with the control plane's name.
+
+Not checked live: a real passkey ceremony, which needs an authenticator, and the third fix, which only the unit test covers.
 
 ## Next steps
 

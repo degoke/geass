@@ -61,7 +61,10 @@ These measures protect the sign-in:
   `Secure`. Geass signs it with a key of your cluster. The `__Host-` prefix stops a sibling subdomain from planting a
   cookie.
 - **Leaving.** When a person signs out, Geass ends every session of that person, in every browser. A token that the
-  person made stays valid until it expires or someone revokes it.
+  person made stays valid until it expires or someone revokes it. When a person leaves the organization or is removed,
+  Geass revokes the tokens that the person made.
+- **Two-factor sign-in and passkeys.** Each person can turn on a code from an authenticator app after the password, and
+  add passkeys. See [Protect your account](/docs/getting-started/sign-in/#protect-your-account).
 
 Geass checks open streams and terminals again about every 15 seconds. A person who signed out, or a token that was
 revoked, loses what they had open within about 20 seconds. A terminal says `Your session ended` before it closes.
