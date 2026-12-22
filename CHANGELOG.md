@@ -36,8 +36,29 @@ new version.
   organization, made and revoked in **Settings** → **Tokens** as before. A person's keys are revoked when they leave or
   are removed. `geass login` signs in with OAuth device authorization at the Geass account, acts with the person's role,
   and renews itself.
+- **Create the first server in your AWS account.** On **Add your first server**, click **Create on AWS**. A
+  CloudFormation stack makes a role that Geass assumes with your organization's external ID, and Geass creates one EC2
+  instance. Geass keeps no key of your account. An AWS connection for machines can now hold only `roleArn`. A management
+  server gets Geass's own AWS key from `GEASS_AWS_ACCESS_KEY_ID`, `GEASS_AWS_SECRET_ACCESS_KEY_FILE`, and
+  `GEASS_AWS_TEMPLATE_URL`.
+- **Servers in Lagos and other AWS Local Zones.** **Create on AWS** offers Africa (Lagos), Local Zone. An EC2 server or
+  pool with the new **Zone** setting goes to that zone. Geass turns the zone on, makes a subnet there, and uses `gp2`
+  disks, because Local Zones do not sell `gp3`. If the Africa (Cape Town) Region is off in the AWS account, **Create on
+  AWS** turns it on and shows the progress. A key of an IAM user needs the extra policy in the AWS connector
+  documentation.
+- **Copy the join command.** The command on **Add your first server** has a **Copy** button.
+- **Sign in without a password.** Geass has no passwords. To create an account, enter a name and an email, and then
+  the 6-digit code from the email. To sign in, enter your email and the code. You can also continue with Google or
+  GitHub, or use a passkey. With two-factor sign-in on, Geass asks for the code from your authenticator app after the
+  code by email.
+- **A management server needs email.** `geass --management` stops when `GEASS_SMTP_PASSWORD_FILE` and
+  `GEASS_MAIL_FROM` are not set, and `geass-auth` does not start without SMTP.
+- **The sign-in pages look like the console.** They use the console's theme, fonts, and light or dark setting.
+- **Emails in the Geass design.** The sign-in code and the invitation emails have an HTML part, in light or dark, and a
+  plain-text part.
 - **Two-factor sign-in and passkeys.** On **Sign-in security** in the account menu, each person can turn on a code
-  from an authenticator app, with backup codes, and add passkeys.
+  from an authenticator app, with backup codes, and add passkeys. To turn two-factor sign-in on or off, the person must
+  have signed in during the last 10 minutes.
 - **Delete an organization.** An owner deletes the organization on the **People** page. Geass deletes its cluster and
   its API tokens, and shows the command that removes Geass from each server.
 - **Invitations and roles.** Owners and admins invite people by email, change roles, and remove people on the
@@ -98,6 +119,8 @@ new version.
 
 ### Fixed
 
+- **A cloud connection that fails its first check now says why.** Before, the connection showed as not available with
+  no reason, because the status could not be saved.
 - **Customers can connect GitHub.** A customer's dashboard refused to register a GitHub App until it verified a domain
   of its own, which a dashboard behind the console does not have.
 - **GitHub App names fit.** The default name of a new GitHub App is at most 34 characters, the most that GitHub takes.

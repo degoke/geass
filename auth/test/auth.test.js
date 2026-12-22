@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { request } from "node:http";
 import pg from "pg";
+import { memoryMailer, signUpWithCode, signInWithCode, lastCode } from "./codes.js";
+const mailer = memoryMailer();
 
 const databaseURL = process.env.TEST_DATABASE_URL;
 const port = 3990 + Math.floor(Math.random() * 9);
@@ -18,7 +20,7 @@ before(async () => {
   await admin.end();
   Object.assign(process.env, { BASE_URL: U, INTERNAL_TOKEN: "internal", BETTER_AUTH_SECRET: randomBytes(32).toString("hex"), DATABASE_URL: databaseURL });
   const { makeServer } = await import("../src/server.js");
-  ({ server } = await makeServer());
+  ({ server } = await makeServer(process.env, { mailer }));
   await new Promise((resolve) => server.listen(port, resolve));
 });
 after(() => server?.close());
@@ -29,9 +31,9 @@ async function post(path, body, cookie = "") {
   return { res, data: await res.json().catch(() => null) };
 }
 async function signUp(email) {
-  const { res } = await post("/auth/api/sign-up/email", { name: email, email, password: "correct horse battery" });
-  assert.equal(res.status, 200);
-  return cookieOf(res);
+  const up = await signUpWithCode(U, mailer, email, email);
+  assert.equal(up.status, 200);
+  return up.cookie;
 }
 test("a new session opens the person's organization, and the internal API needs the console's token", { skip: !databaseURL }, async () => {
   const owner = await signUp("ada@acme.dev");
@@ -84,8 +86,10 @@ test("the pages are served with a strict policy and the internal API is not unde
   }
 });
 
-test("in production geass-auth does not start without email unless told to", { skip: !databaseURL }, async () => {
+test("geass-auth does not start without email, and has no passwords", { skip: !databaseURL }, async () => {
   const { makeServer } = await import("../src/server.js");
-  const env = { ...process.env, NODE_ENV: "production", SMTP_HOST: "" };
-  await assert.rejects(makeServer(env), /SMTP_HOST/);
+  await assert.rejects(makeServer({ ...process.env, SMTP_HOST: "" }), /SMTP_HOST/);
+  for (const path of ["/sign-up/email", "/sign-in/email", "/request-password-reset", "/reset-password", "/change-password"]) {
+    assert.equal((await post("/auth/api" + path, { email: "ada@acme.dev", password: "correct horse battery" })).res.status, 404, `${path} is closed`);
+  }
 });

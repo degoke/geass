@@ -37,6 +37,8 @@ func (e *ConnectionError) Error() string { return e.Message }
 type ConnectionComputeFactory struct {
 	Reader client.Reader
 	HTTP   *http.Client
+	// AssumeRole gets credentials for a connection that names a role. Only a hosted customer's operator has it.
+	AssumeRole compute.AssumeRoleFunc
 
 	mu    sync.Mutex
 	cache map[string]cachedProvider
@@ -76,7 +78,7 @@ func (f *ConnectionComputeFactory) Provider(ctx context.Context, name string) (c
 	if cached, ok := f.cache[name]; ok && cached.version == version {
 		return cached.provider, connection, nil
 	}
-	provider, err := compute.New(string(connection.Spec.Provider), CredentialsOf(secret), compute.Options{HTTP: f.HTTP, Region: connection.Spec.Region})
+	provider, err := compute.New(string(connection.Spec.Provider), CredentialsOf(secret), compute.Options{HTTP: f.HTTP, Region: connection.Spec.Region, AssumeRole: f.AssumeRole})
 	if err != nil {
 		return nil, connection, &ConnectionError{Message: fmt.Sprintf("cloud connection %q: %v", name, err)}
 	}

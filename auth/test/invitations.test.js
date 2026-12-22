@@ -37,24 +37,25 @@ const post = async (path, body, cookie = "") => {
   return { status: res.status, data: await res.json().catch(() => null), res };
 };
 
-async function linkIn(to, subject) {
+// textIn waits for a message to the address with the subject, and returns its text.
+async function textIn(to, subject) {
   for (let i = 0; i < 50; i++) {
     const found = await (await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${to}" subject:"${subject}"`)}`)).json();
-    if (found.messages?.length) {
-      const message = await (await fetch(`${mailpit}/api/v1/message/${found.messages[0].ID}`)).json();
-      return message.Text.match(/https?:\/\/\S+/)[0];
-    }
+    if (found.messages?.length) return (await (await fetch(`${mailpit}/api/v1/message/${found.messages[0].ID}`)).json()).Text;
     await new Promise((r) => setTimeout(r, 200));
   }
   throw new Error(`no "${subject}" mail to ${to}`);
 }
+const linkIn = async (to, subject) => (await textIn(to, subject)).match(/https?:\/\/\S+/)[0];
 
-// person signs up, confirms the address from the email, and returns a session cookie.
+// person creates an account with the code from the email, and returns a session cookie.
 async function person(name) {
   const email = `${name}-${run}@mail.test`;
-  await post("/sign-up/email", { name, email, password: "correct horse battery" });
-  await fetch(await linkIn(email, "Confirm your Geass email"), { redirect: "manual" });
-  const signIn = await post("/sign-in/email", { email, password: "correct horse battery" });
+  await fetch(U + "/auth/api/email-otp/send-verification-otp", {
+    method: "POST", headers: { "content-type": "application/json", origin: U, "x-geass-sign-up": "1" }, body: JSON.stringify({ email, type: "sign-in" }),
+  });
+  const otp = (await textIn(email, "is your Geass code")).match(/\b\d{6}\b/)[0];
+  const signIn = await post("/sign-in/email-otp", { email, name, otp });
   assert.equal(signIn.status, 200);
   return { email, cookie: cookieOf(signIn.res) };
 }

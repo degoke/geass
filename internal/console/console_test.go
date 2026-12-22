@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
+	"github.com/degoke/geass/internal/controller"
 	"github.com/degoke/geass/pkg/frontdoor"
 )
 
@@ -64,7 +65,7 @@ func (f *fakeAuth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		org := testOrg
-		if role == "none" {
+		if role == "none" || f.deletedOrganization != nil {
 			org = ""
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"user": map[string]string{"id": "u-ada", "email": "ada@acme.dev"},
@@ -256,6 +257,24 @@ func TestOnlyOwnersAndAdminsGetAJoinCommand(t *testing.T) {
 	f.joinToken()
 	require.Equal(t, http.StatusForbidden, f.do(http.MethodPost, "/console/join-tokens", "member", true).Code)
 	require.Equal(t, http.StatusForbidden, f.do(http.MethodPost, "/console/join-tokens", "owner", false).Code, "a post from another site is refused")
+}
+
+func TestAnOwnerStartsTheClusterBeforeAnyServerSoGeassCanCreateOne(t *testing.T) {
+	f := newFixture(t)
+	require.Equal(t, http.StatusForbidden, f.do(http.MethodPost, "/console/cluster", "member", true).Code)
+	require.Equal(t, http.StatusForbidden, f.do(http.MethodPost, "/console/cluster", "owner", false).Code, "a post from another site is refused")
+
+	rec := f.do(http.MethodPost, "/console/cluster", "owner", true)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.JSONEq(t, `{"cluster":"starting"}`, rec.Body.String())
+	cp, err := f.console.controlPlane(context.Background(), testOrg)
+	require.NoError(t, err)
+	require.NotNil(t, cp)
+	auth := &corev1.Secret{}
+	require.NoError(t, f.console.Client.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: controller.CustomerAuthSecretName(cp.Name)}, auth), "the operator can reach geass-auth to assume the AWS role")
+
+	f.markReady()
+	require.JSONEq(t, `{"cluster":"ready"}`, f.do(http.MethodPost, "/console/cluster", "owner", true).Body.String(), "a second call changes nothing")
 }
 
 func TestTheFirstJoinMakesTheControlPlaneAndWaitsForIt(t *testing.T) {
@@ -613,6 +632,8 @@ func TestAnOwnerDeletesTheOrganizationAndItsCluster(t *testing.T) {
 	require.NotContains(t, names, ControlPlaneName(testOrg)+"-dashboard-tls", "and the dashboard certificate")
 	require.Contains(t, names, ControlPlaneName("OtherOrg")+"-dashboard-tls", "but not another organization's")
 	require.Equal(t, map[string]string{"organizationId": testOrg, "confirmName": "Acme"}, f.auth.deletedOrganization)
+	me := f.do(http.MethodGet, "/console/me", "owner", false)
+	require.Contains(t, me.Body.String(), `"organization":""`, "the console does not answer from its cache after the delete")
 }
 
 func TestTheConsoleTrustsOnlyGeassAuthsCertificate(t *testing.T) {

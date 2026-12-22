@@ -49,16 +49,41 @@ The server needs no inbound port for the control plane. Its agent opens an outbo
 ## Connect your first server
 
 Before your organization has a server, the console shows **Add your first server**. Only an owner or an admin can add a
-server.
+server. You can run a command on a server that you have, or let Geass create the server in your AWS account.
+
+### Run a command on a server that you have
 
 1. Open the console.
-2. Click **Show the command**.
-3. Copy the command. It works one time, for one hour.
+2. Click **Run a command**, and then click **Show the command**.
+3. Click **Copy**. The command works one time, for one hour.
 4. On the server, run the command as root.
 5. Wait until the console shows your projects. The first server takes a few minutes, because Geass also starts your
    cluster.
 
 To add more servers, open **Cluster**, and click **Add server** under **Nodes**. Then do steps 3 to 5 again.
+
+### Create the server in your AWS account
+
+Geass creates an EC2 instance in your account, through a role that you make with a CloudFormation stack. Geass keeps no
+key of your account. The role lets Geass launch, tag, and terminate only instances tagged `geass-managed=true`. The
+instance is billed to your AWS account until you remove the server.
+
+1. Open the console.
+2. Click **Create on AWS**.
+3. Click **Launch stack**. The AWS console opens in a new tab, with the Geass template and your external ID.
+4. In the AWS console, select **I acknowledge that AWS CloudFormation might create IAM resources**, and click
+   **Create stack**.
+5. When the stack shows `CREATE_COMPLETE`, open its **Outputs** tab, and copy the value of **RoleArn**.
+6. In the Geass console, paste the value into **Role ARN**.
+7. Select the **Region** and the **Size** of the server.
+8. Click **Create server**. Geass checks the role, starts your cluster, and then creates the server.
+
+To put the server in Lagos, select **Africa (Lagos), Local Zone** in step 7. Lagos sells fewer sizes than a region, at
+higher prices. If the Africa (Cape Town) Region is off in your AWS account, Geass turns it on first. This can take a few
+minutes. See [Local Zones](/docs/guides/connectors/clouds/#local-zones).
+
+The connection is named `aws` in **Settings** → **Connectors**. To add more servers to the same account, use it in
+**Add server**. To stop Geass from using your account, remove your servers, and then delete the `geass` stack.
 
 ## Add a server from the dashboard or the command line
 

@@ -1,6 +1,6 @@
 import nodemailer from "nodemailer";
 
-/** @typedef {{send: (to: string, subject: string, text: string) => Promise<void>}} Mailer */
+/** @typedef {{send: (to: string, subject: string, text: string, html?: string) => Promise<void>}} Mailer */
 
 // security: "tls" connects with TLS (port 465), "starttls" upgrades a plain connection and refuses one that cannot
 // (port 587), and "none" sends in the clear, which only a local test server such as Mailpit should get.
@@ -28,8 +28,8 @@ export function makeMailer(env) {
     tls: { minVersion: "TLSv1.2" },
   });
   return {
-    async send(to, subject, text) {
-      await transport.sendMail({ from: env.MAIL_FROM, to, subject, text });
+    async send(to, subject, text, html) {
+      await transport.sendMail({ from: env.MAIL_FROM, to, subject, text, ...(html && { html }) });
     },
   };
 }

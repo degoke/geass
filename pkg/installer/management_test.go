@@ -36,7 +36,17 @@ func useHostManifests(t *testing.T) {
 }
 
 func TestTheManagementOptionsGoTogether(t *testing.T) {
-	env := func(vars map[string]string) func(string) string { return func(k string) string { return vars[k] } }
+	token := filepath.Join(t.TempDir(), "token")
+	require.NoError(t, os.WriteFile(token, []byte("Zoho-enczapikey abc"), 0o600))
+	mail := map[string]string{"GEASS_SMTP_PASSWORD_FILE": token, "GEASS_MAIL_FROM": "Geass <no-reply@example.com>"}
+	env := func(vars map[string]string) func(string) string {
+		return func(k string) string {
+			if v, ok := vars[k]; ok {
+				return v
+			}
+			return mail[k]
+		}
+	}
 
 	opts, err := ParseOptions([]string{"--management", "--domain", "app.example.com"}, env(nil))
 	require.NoError(t, err)
@@ -55,6 +65,8 @@ func TestTheManagementOptionsGoTogether(t *testing.T) {
 		"not a domain":                  {[]string{"--management", "--domain", "https://app.example.com"}, nil, "not a domain name"},
 		"with an update":                {[]string{"--management", "upgrade"}, nil, "cannot be combined"},
 		"with a server that joins":      {[]string{"--management", "--join-server", "https://10.0.0.1:6443"}, map[string]string{"GEASS_JOIN_TOKEN": "K10abc::server:x"}, "cannot be combined"},
+		"without email":                 {[]string{"--management"}, map[string]string{"GEASS_SMTP_PASSWORD_FILE": ""}, "needs email"},
+		"with half a Google app":        {[]string{"--management"}, map[string]string{"GEASS_GOOGLE_CLIENT_ID": "id"}, "GOOGLE"},
 	} {
 		_, err := ParseOptions(c.args, env(c.env))
 		require.Error(t, err, name)

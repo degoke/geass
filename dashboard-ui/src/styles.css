@@ -4313,6 +4313,22 @@ code,
   cursor: not-allowed;
 }
 
+.rw-top-signout {
+  padding: 0 20px;
+  border: 0;
+  border-left: 1px solid var(--geass-line);
+  background: transparent;
+  color: var(--geass-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.rw-top-signout:hover {
+  background: var(--geass-hover);
+}
+
 .rw-top-avatar {
   width: var(--rw-top-h);
   border: 0;
@@ -4661,6 +4677,16 @@ code,
 
   .rw-top-end {
     order: 2;
+  }
+
+  .rw-top.is-console {
+    flex-wrap: nowrap;
+  }
+
+  .rw-top.is-console .rw-top-project {
+    order: 0;
+    min-width: 0;
+    border-top: 0;
   }
 
   .rw-top-project {

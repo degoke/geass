@@ -4,7 +4,7 @@ description: "Create your Geass account, open the console, manage the people of 
 ---
 
 You use Geass from the cloud, in one app: the Geass console. You create a Geass account, and you sign in to the console
-with that account. The console has no passwords of its own.
+with that account. Geass has no passwords. You sign in with a code by email, Google, GitHub, or a passkey.
 
 ## Create your account
 
@@ -15,10 +15,30 @@ with that account. The console has no passwords of its own.
 An organization holds your servers, your projects, and the people who work on them. Everyone in the organization uses
 the same console, at the same address. Keep that address. The command line and your scripts use it.
 
+To create the account with your email:
+
+1. Enter your name and your email.
+2. Click **Email me a code**.
+3. Enter the 6-digit code from the email, and click **Create account**.
+
+To create the account with the email of your Google or GitHub account, click **Continue with Google** or **Continue
+with GitHub**.
+
 ## Open the console
 
 1. Open the address of the console, for example `https://console.example.com`.
 2. If the console asks, sign in with your Geass account.
+
+### Ways to sign in
+
+- **Code by email.** Enter your email, and click **Email me a code**. Enter the 6-digit code from the email, and click
+  **Sign in**. The code works for 5 minutes. On the sign-in page, Geass sends a code only to an email that has an
+  account.
+- **Google or GitHub.** Click **Continue with Google** or **Continue with GitHub**.
+- **Passkey.** Click **Sign in with a passkey**. To add a passkey, see [Add a passkey](#add-a-passkey).
+
+If you turn on two-factor sign-in, sign in with a code by email or a passkey. Google and GitHub do not ask for the code
+from your authenticator app, so Geass does not accept them for your account.
 
 Before your organization has a server, the console shows **Add your first server**. To connect it, see
 [Connect a server](/docs/getting-started/add-servers/).
@@ -87,21 +107,25 @@ To change how you sign in, open the account menu at the top right, and select **
 
 ### Turn on two-factor sign-in
 
-With two-factor sign-in, Geass asks for a code from an authenticator app after your password.
+With two-factor sign-in, Geass asks for a code from an authenticator app after the code by email.
 
-1. Under **Two-factor sign-in**, enter your password, and click **Turn on**.
+1. Under **Two-factor sign-in**, click **Turn on**.
 2. Scan the QR code with your authenticator app. Or, enter the key under the QR code in the app.
 3. Enter the code that the app shows, and click **Verify**.
 4. Save the backup codes in a safe place. Each backup code signs you in one time, without the app.
 
-To sign in, enter your email and password, and then the code from the app. To sign in without the app, click **Use a
-backup code**. To skip the code on your own computer for 30 days, select **Trust this device for 30 days**.
+To sign in, enter the code from the email, and then the code from the app. To sign in without the app, click **Use a
+backup code**. To skip the code from the app on your own computer for 30 days, select **Trust this device for 30
+days**.
 
-To turn off two-factor sign-in, enter your password under **Two-factor sign-in**, and click **Turn off**.
+To turn off two-factor sign-in, click **Turn off** under **Two-factor sign-in**.
+
+To turn two-factor sign-in on or off, you must have signed in during the last 10 minutes. If Geass asks you to sign in
+again, sign out, and sign in.
 
 ### Add a passkey
 
-A passkey signs you in with your fingerprint, your face, a device PIN, or a security key, without a password.
+A passkey signs you in with your fingerprint, your face, a device PIN, or a security key.
 
 1. Under **Passkeys**, enter a name for the passkey, such as `Work laptop`.
 2. Click **Add a passkey**, and follow the steps of your browser.
@@ -115,7 +139,7 @@ To sign out, open the account menu at the top right, and select **Sign out**.
 
 ## Sign in from the command line
 
-The `geass` command line has no password. It signs in with a code that you approve in the console. To install the
+The `geass` command line signs in with a code that you approve in the console. To install the
 command line, see [Command line](/docs/guides/command-line/#install).
 
 1. Run `geass login` with the address of the console:
@@ -136,6 +160,9 @@ The command line acts with your role, in your first organization. To work in ano
 [Command line](/docs/guides/command-line/#sign-in) and [People and API tokens](/docs/guides/users-and-tokens/).
 
 ## Troubleshooting
+
+**The code does not arrive.** On the sign-in page, Geass sends a code only to an email that has an account. To create
+an account, click **Create an account**. Look in your spam folder. To get a new code, click **Send a new code**.
 
 **The console shows Choose an organization.** You are not a member of an organization now. Select one of your
 organizations, or click **New organization**. If someone removed you, ask an owner to invite you again.

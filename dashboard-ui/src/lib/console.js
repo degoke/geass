@@ -65,3 +65,53 @@ export async function switchOrganization(organizationId) {
 }
 
 export const signOutOfConsole = () => window.location.assign("/auth/sign-out");
+
+/** Starts the organization's cluster before it has a server. */
+export async function startCluster() {
+  const response = await fetch("/console/cluster", { method: "POST", credentials: "same-origin", headers: { Accept: "application/json" } });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(data?.error || "Could not start the cluster.");
+  return data.cluster;
+}
+
+/** What the organization's AWS account needs to let Geass create servers. */
+export async function awsSetup() {
+  const response = await fetch("/auth/aws/setup", { credentials: "same-origin", headers: { Accept: "application/json" } });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(data?.message || "Could not read the AWS settings.");
+  return data;
+}
+
+const PENDING_SERVER = "geass.pendingAwsServer";
+
+/** The AWS server to create once the cluster runs, kept across reloads of the tab. */
+export function readPendingServer() {
+  try {
+    return JSON.parse(window.sessionStorage.getItem(PENDING_SERVER)) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function savePendingServer(value) {
+  if (value) window.sessionStorage.setItem(PENDING_SERVER, JSON.stringify(value));
+  else window.sessionStorage.removeItem(PENDING_SERVER);
+}
+
+/** Checks that Geass can assume the role, and turns on the Region if the account has it off. */
+export async function awsCheck(roleArn, region) {
+  const response = await fetch("/auth/aws/check", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ roleArn, region }),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = new Error(data?.message || "Could not check the role.");
+    error.status = response.status;
+    error.link = data?.link;
+    throw error;
+  }
+  return data;
+}

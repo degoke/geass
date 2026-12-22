@@ -2,11 +2,13 @@ package compute
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Field is one credential a provider needs. The dashboard builds its form from the fields, and the operator reads
@@ -48,7 +50,19 @@ type Options struct {
 	BaseURL string
 	// Region is the connection's default region, for providers whose API is per region.
 	Region string
+	// AssumeRole gets temporary credentials for a role in the customer's cloud account. Only hosted Geass has it: it
+	// asks geass-auth, which holds Geass's own key.
+	AssumeRole AssumeRoleFunc
 }
+
+// TemporaryCredentials are what assuming a role gives.
+type TemporaryCredentials struct {
+	AccessKeyID, SecretAccessKey, SessionToken string
+	Expires                                    time.Time
+}
+
+// AssumeRoleFunc gets temporary credentials for a role.
+type AssumeRoleFunc func(ctx context.Context, role string) (TemporaryCredentials, error)
 
 // Descriptor describes one provider: what it is called, what it needs and how to build it.
 type Descriptor struct {
@@ -67,7 +81,9 @@ type Descriptor struct {
 	RegionHelp string
 	// Experimental means the provider has run only against a fake of its API.
 	Experimental bool
-	New          func(creds Credentials, options Options) (Provider, error)
+	// Missing, when set, lists what else the credentials lack, for a provider that takes one of several sets.
+	Missing func(creds Credentials) []string
+	New     func(creds Credentials, options Options) (Provider, error)
 }
 
 var (
@@ -138,6 +154,9 @@ func (d Descriptor) MissingFields(creds Credentials) []string {
 		if !f.Optional && creds.Get(f.Key) == "" {
 			missing = append(missing, f.Label)
 		}
+	}
+	if d.Missing != nil {
+		missing = append(missing, d.Missing(creds)...)
 	}
 	return missing
 }

@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/degoke/geass/internal/controller"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
@@ -20,8 +22,8 @@ import (
 
 // The host's cache watches each kind in some namespaces. A watch the Roles do not allow never syncs, and the host stops
 // reconciling, which only a live management server shows. This keeps controlPlaneHostCache and the Roles together.
-func TestTheControlPlaneHostOnlyWatchesWhatItsRolesAllow(t *testing.T) {
-	const own = "geass-control-planes"
+func TestTheControlPlaneHostsRolesAllowWhatItDoes(t *testing.T) {
+	const own, customers = "geass-control-planes", controller.CustomersNamespace
 	raw, err := os.ReadFile(filepath.Join("..", "config", "control-plane-host", "rbac.yaml"))
 	require.NoError(t, err)
 	rules := map[string][]rbacv1.PolicyRule{}
@@ -68,6 +70,19 @@ func TestTheControlPlaneHostOnlyWatchesWhatItsRolesAllow(t *testing.T) {
 				require.True(t, allows(ns, resource[0], resource[1], verb), "the host watches %s in %s, which its Roles do not allow", kind, ns)
 			}
 		}
+	}
+
+	// What the console writes: its own and each organization's webhook Ingress and certificate, join tokens, the
+	// customers' geass-auth settings, and the control planes it makes, labels, and deletes.
+	writes := []struct{ ns, group, resource, verb string }{
+		{own, "networking.k8s.io", "ingresses", "create"}, {own, "networking.k8s.io", "ingresses", "update"},
+		{own, "networking.k8s.io", "ingresses", "delete"}, {own, "", "secrets", "delete"},
+		{customers, "", "secrets", "create"}, {customers, "", "secrets", "update"}, {customers, "", "secrets", "delete"},
+		{customers, "geass.geass.dev", "geasscontrolplanes", "create"}, {customers, "geass.geass.dev", "geasscontrolplanes", "patch"},
+		{customers, "geass.geass.dev", "geasscontrolplanes", "delete"},
+	}
+	for _, w := range writes {
+		require.True(t, allows(w.ns, w.group, w.resource, w.verb), "the console needs to %s %s in %s", w.verb, w.resource, w.ns)
 	}
 }
 

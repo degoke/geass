@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request } from "node:https";
 import { randomBytes } from "node:crypto";
+import { memoryMailer } from "./codes.js";
 
 const databaseURL = process.env.TEST_DATABASE_URL;
 
@@ -22,7 +23,7 @@ test("geass-auth serves HTTPS with TLS_CERT and TLS_KEY", { skip: !databaseURL }
     DATABASE_URL: databaseURL, SMTP_HOST: "", TLS_CERT: cert, TLS_KEY: readFileSync(join(dir, "key.pem"), "utf8"),
   };
   Object.assign(process.env, env);
-  const { server } = await makeServer(env);
+  const { server } = await makeServer(env, { mailer: memoryMailer() });
   await new Promise((resolve) => server.listen(port, resolve));
   try {
     const status = await new Promise((resolve, reject) => {

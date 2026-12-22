@@ -5,9 +5,10 @@ import pg from "pg";
 import { toNodeHandler } from "better-auth/node";
 import { getMigrations } from "better-auth/db/migration";
 import { DEVICE_CODE_GRANT_TYPE } from "@better-auth/oauth-provider";
-import { makeAuth, BASE_PATH, KEY_CONFIGS } from "./auth.js";
+import { makeAuth, socialFrom, BASE_PATH, KEY_CONFIGS } from "./auth.js";
 import { makeMailer } from "./mail.js";
-import { appJS, assets, page, pageCSP, pageNames } from "./pages.js";
+import { accountOf, assumeRole, awsFrom, enableRegion, externalIdFor, isOptInRegion, isRoleARN, launchURL, regionStatus, roleTemplate } from "./aws.js";
+import { appJS, assets, fonts, page, pageCSP, pageNames } from "./pages.js";
 
 function required(name) {
   const value = process.env[name];
@@ -16,15 +17,16 @@ function required(name) {
 }
 
 /** makeServer is geass-auth's HTTP server: Better Auth, its pages, and the internal API the console calls. */
-export async function makeServer(env = process.env) {
+export async function makeServer(env = process.env, { mailer: given } = {}) {
   const baseURL = required("BASE_URL").replace(/\/$/, "");
   const internalToken = required("INTERNAL_TOKEN");
   const pool = new pg.Pool({ connectionString: required("DATABASE_URL") });
-  const mailer = makeMailer(env);
-  if (!mailer && env.NODE_ENV === "production" && env.SIGNUP_WITHOUT_EMAIL !== "true") {
-    throw new Error("geass-auth: set SMTP_HOST, so that sign-up confirms email addresses, or SIGNUP_WITHOUT_EMAIL=true for a test");
-  }
-  const auth = makeAuth({ baseURL, secret: required("BETTER_AUTH_SECRET"), pool, mailer });
+  // People sign in with a code by email, so geass-auth does not start without a way to send it. Tests pass their own.
+  const mailer = given ?? makeMailer(env);
+  if (!mailer) throw new Error("geass-auth: set SMTP_HOST and MAIL_FROM. People sign in with a code by email");
+  const social = socialFrom(env);
+  const aws = awsFrom(env);
+  const auth = makeAuth({ baseURL, secret: required("BETTER_AUTH_SECRET"), pool, mailer, social });
   const { runMigrations } = await getMigrations(auth.options);
   await runMigrations();
   const handleAuth = toNodeHandler(auth);
@@ -47,17 +49,25 @@ export async function makeServer(env = process.env) {
         if (req.url === "/internal/api-keys/organization") return await keyOrganization(req, res, auth, pool, internalToken);
         if (req.url === "/internal/organizations/slug") return await organizationSlug(req, res, pool, internalToken);
         if (req.url === "/internal/organizations/delete") return await deleteOrganization(req, res, auth, pool, internalToken);
+        if (req.url === "/internal/aws/assume-role") return await awsAssumeRole(req, res, aws, internalToken);
         const keys = keyRoutes[req.url];
         if (keys) return await keys(req, res, auth, pool, internalToken);
         return send(res, 404, "text/plain", "Not found");
       }
+      if (url.pathname === "/auth/aws/setup" && req.method === "GET") return await awsSetup(req, res, auth, pool, aws, internalToken);
+      if (url.pathname === "/auth/aws/check" && req.method === "POST") return await awsCheck(req, res, auth, pool, aws, internalToken, baseURL);
+      if (url.pathname === "/auth/aws/geass-role.yaml") return send(res, 200, "text/yaml; charset=utf-8", roleTemplate);
       if (url.pathname === "/auth/assets/app.js") return send(res, 200, "text/javascript; charset=utf-8", appJS);
       if (Object.hasOwn(assets, url.pathname)) return send(res, 200, "text/javascript; charset=utf-8", assets[url.pathname]);
+      if (Object.hasOwn(fonts, url.pathname)) {
+        res.setHeader("Cache-Control", "public, max-age=604800");
+        return send(res, 200, "font/woff2", fonts[url.pathname]);
+      }
       const name = url.pathname.slice("/auth/".length);
       if (url.pathname.startsWith("/auth/") && pageNames.includes(name)) {
         res.setHeader("Content-Security-Policy", pageCSP);
         res.setHeader("Cache-Control", "no-store");
-        return send(res, 200, "text/html; charset=utf-8", page(name, { mail: Boolean(mailer) }));
+        return send(res, 200, "text/html; charset=utf-8", page(name, { social: Object.keys(social) }));
       }
       send(res, 404, "text/plain", "Not found");
     } catch (error) {
@@ -181,6 +191,108 @@ async function deleteOrganization(req, res, auth, pool, token) {
   }
   await auth.api.deleteOrganization({ headers, body: { organizationId } });
   send(res, 200, "application/json", JSON.stringify({ deleted: true }));
+}
+
+// awsAssumeRole gives a customer's operator credentials for its organization's role, with the organization's external
+// ID. The operator cannot name another organization's external ID, so it cannot use another customer's role.
+async function awsAssumeRole(req, res, aws, token) {
+  const organizationId = keyCaller(req, token);
+  if (!organizationId) return send(res, 401, "text/plain", "Unauthorized");
+  const fail = (status, message) => send(res, status, "application/json", JSON.stringify({ message }));
+  if (!aws) return fail(503, "Geass cannot connect AWS accounts yet");
+  const { roleArn } = await readJSON(req);
+  if (!isRoleARN(roleArn)) return fail(400, "That is not a role ARN, such as arn:aws:iam::123456789012:role/geass-GeassRole-ABC");
+  try {
+    const creds = await assumeRole(aws, {
+      roleArn, externalId: externalIdFor(token, organizationId), sessionName: "geass-" + organizationId.replace(/[^\w+=,.@-]/g, "").slice(0, 50),
+    });
+    send(res, 200, "application/json", JSON.stringify(creds));
+  } catch (error) {
+    if (error.code === "AccessDenied") {
+      return fail(403, "Geass could not assume the role. Make the role with the Geass stack in your AWS account, and paste the role ARN from its outputs");
+    }
+    console.error("geass-auth: could not assume an AWS role", error.code, error.message);
+    fail(502, "AWS did not answer. Try again in a minute");
+  }
+}
+
+// awsAdmin is the active organization of a signed-in owner or admin, or null after it answered the request.
+async function awsAdmin(req, res, auth, pool) {
+  const session = await auth.api.getSession({ headers: new Headers({ cookie: req.headers.cookie ?? "" }) });
+  const organizationId = session?.session?.activeOrganizationId;
+  if (!organizationId) {
+    send(res, 401, "application/json", JSON.stringify({ message: "Sign in first" }));
+    return null;
+  }
+  const { rows } = await pool.query('select role from "member" where "organizationId" = $1 and "userId" = $2', [organizationId, session.user.id]);
+  if (!["owner", "admin"].includes(rows[0]?.role)) {
+    send(res, 403, "application/json", JSON.stringify({ message: "An owner or admin connects AWS" }));
+    return null;
+  }
+  return organizationId;
+}
+
+const REGIONS_PAGE = "https://console.aws.amazon.com/billing/home#/account";
+
+// awsCheck tries the role an owner or admin pasted, before Geass starts their cluster.
+async function awsCheck(req, res, auth, pool, aws, token, baseURL) {
+  if (req.headers.origin !== new URL(baseURL).origin) return send(res, 403, "text/plain", "Forbidden");
+  const organizationId = await awsAdmin(req, res, auth, pool);
+  if (!organizationId) return;
+  const fail = (status, message) => send(res, status, "application/json", JSON.stringify({ message }));
+  if (!aws) return fail(503, "Geass cannot connect AWS accounts yet");
+  const { roleArn, region } = await readJSON(req);
+  if (!isRoleARN(roleArn)) return fail(400, "That is not a role ARN, such as arn:aws:iam::123456789012:role/geass-GeassRole-ABC");
+  if (region !== undefined && !/^[a-z]{2}(-[a-z]+)+-\d$/.test(region)) return fail(400, "That is not an AWS Region");
+  const ok = (body) => send(res, 200, "application/json", JSON.stringify({ ok: true, ...body }));
+  let credentials;
+  try {
+    credentials = await assumeRole(aws, { roleArn, externalId: externalIdFor(token, organizationId), sessionName: "geass-check" });
+  } catch (error) {
+    if (error.code === "AccessDenied") return fail(400, "Geass could not assume that role. Use the role ARN from the outputs of the Geass stack");
+    console.error("geass-auth: could not check an AWS role", error.code, error.message);
+    return fail(502, "AWS did not answer. Try again in a minute");
+  }
+  if (!isOptInRegion(region)) return ok({ region: "on" });
+  try {
+    let status = await regionStatus(aws, credentials, region);
+    if (status === "DISABLED") {
+      await enableRegion(aws, credentials, region);
+      status = "ENABLING";
+    }
+    if (status === "DISABLING") return fail(409, `AWS is turning off ${region} in your account. Try again when it is off`);
+    ok({ region: status === "ENABLING" ? "enabling" : "on" });
+  } catch (error) {
+    if (error.code === "AccessDeniedException") {
+      return send(res, 400, "application/json", JSON.stringify({
+        message: `Geass cannot turn on ${region} in your AWS account. Turn it on in AWS Regions, then try again`,
+        link: REGIONS_PAGE,
+      }));
+    }
+    if (error.code === "ConflictException") return fail(409, `AWS is turning off ${region} in your account. Try again when it is off`);
+    console.error("geass-auth: could not turn on an AWS Region", region, error.code, error.message);
+    fail(502, "AWS did not answer. Try again in a minute");
+  }
+}
+
+// awsSetup tells an owner or admin what their AWS account needs: Geass's account, the organization's external ID, and
+// the link that makes the role.
+async function awsSetup(req, res, auth, pool, aws, token) {
+  const organizationId = await awsAdmin(req, res, auth, pool);
+  if (!organizationId) return;
+  res.setHeader("Cache-Control", "no-store");
+  if (!aws) return send(res, 200, "application/json", JSON.stringify({ configured: false }));
+  const externalId = externalIdFor(token, organizationId);
+  let accountId;
+  try {
+    accountId = await accountOf(aws);
+  } catch (error) {
+    console.error("geass-auth: could not read Geass's AWS account", error.code, error.message);
+    return send(res, 502, "application/json", JSON.stringify({ message: "AWS did not answer. Try again in a minute" }));
+  }
+  send(res, 200, "application/json", JSON.stringify({
+    configured: true, accountId, externalId, templateURL: aws.templateURL || null, launchURL: launchURL(aws.templateURL, accountId, externalId),
+  }));
 }
 
 // keyCredential is what one control plane presents to the key routes. It is made from the internal token and the

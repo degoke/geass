@@ -573,7 +573,7 @@ The test found one problem: after the removal, Bob's console answered 500, becau
 
 ### Email
 
-Geass sends email through ZeptoMail, Zoho's transactional email service, over SMTP. To turn it on, give these to `geass install --management`:
+Geass sends email through ZeptoMail, Zoho's transactional email service, over SMTP. People sign in with a code by email, so `geass --management` needs these settings:
 
 | Setting | Value |
 |---|---|
@@ -583,7 +583,24 @@ Geass sends email through ZeptoMail, Zoho's transactional email service, over SM
 | `GEASS_SMTP_PORT` and `GEASS_SMTP_USER` | Optional. The defaults are `465` (TLS) and `emailapikey` |
 | `GEASS_SMTP_SECURITY` | Optional. `tls` for port 465, `starttls` for 587, or `none` for a test server such as Mailpit |
 
-With email, sign-up needs a verified address, and people can reset a password. Without it, nothing is verified, and the ID token does not say that the email is verified. Local tests send to Mailpit on ports 1025 and 8025.
+### Google and GitHub sign-in
+
+The sign-in and sign-up pages always show **Continue with Google** and **Continue with GitHub**. A button is turned off until its OAuth app is set. To set one, give these to `geass install --management`, or to `geass --upgrade` to a newer release:
+
+| Setting | Value |
+|---|---|
+| `GEASS_GOOGLE_CLIENT_ID` and `GEASS_GOOGLE_CLIENT_SECRET_FILE` | The client ID, and a file with the client secret, of a Google OAuth client of the type **Web application** |
+| `GEASS_GITHUB_CLIENT_ID` and `GEASS_GITHUB_CLIENT_SECRET_FILE` | The client ID, and a file with the client secret, of a GitHub OAuth app |
+
+The callback URL of each app is `https://console.<domain>/auth/api/callback/google` or `.../callback/github`. Not tested with real apps yet.
+
+### No passwords (decided 2026-12-20)
+
+People sign in with a 6-digit code by email (the `emailOTP` plugin), Google, GitHub, or a passkey. `emailAndPassword` is off, and the password and email-link routes are in `CLOSED_PATHS`, so they answer 404. So email is required: the installer refuses `--management` without `GEASS_SMTP_PASSWORD_FILE` and `GEASS_MAIL_FROM`, and `geass-auth` does not start without `SMTP_HOST`.
+
+The plugin's own sign-up switch is global, so geass-auth sends a code to an email without an account only when the request has the header `X-Geass-Sign-Up: 1`, which only the create-account page sends. An account made with a code must have a name (`NAME_REQUIRED`). The code confirms the email, so only confirmed addresses make an organization or accept an invitation. Local tests use an in-memory mailer, and the invitation and mail tests send to Mailpit on ports 1025 and 8025.
+
+Better Auth's two-factor plugin checks only its own sign-in paths (`/sign-in/email` and two others). `codeThenTwoFactor` in `auth/src/auth.js` adds `/sign-in/email-otp` to the plugin's after-hook matcher, so after an email code the plugin deletes the new session and answers `twoFactorRedirect`, as it does after a password. `geass-auth` refuses to start if the plugin no longer has one after-hook. `allowPasswordless` lets a person without a password turn two-factor sign-in on and off. Instead of the password, both need a session from the last 10 minutes (`SIGN_IN_AGAIN`). A Google or GitHub callback cannot ask for the code, so geass-auth refuses that session for a person with two-factor sign-in on (`WITHOUT_TWO_FACTOR`). A passkey signs in without the code.
 
 ### Security
 
@@ -591,7 +608,7 @@ An independent review on 2026-12-20 found these problems. All are fixed.
 
 | Problem | Fix |
 |---|---|
-| Anyone could sign up again and again, and make a control plane for each new organization | Each person makes one organization. With email on, only a confirmed address makes one. The console stops at 200 control planes, and at 20 new ones in an hour (`max-control-planes` and `max-new-per-hour` in the Secret `console`). An organization has at most 10 unused join commands. In production, `geass-auth` does not start without email unless `SIGNUP_WITHOUT_EMAIL=true`, which the installer sets only when no email is given |
+| Anyone could sign up again and again, and make a control plane for each new organization | Each person makes one organization. Only a confirmed address makes one. The console stops at 200 control planes, and at 20 new ones in an hour (`max-control-planes` and `max-new-per-hour` in the Secret `console`). An organization has at most 10 unused join commands. `geass-auth` does not start without email |
 | Every visitor shared one rate-limit bucket: the console's proxy sent two addresses, and Better Auth trusts only one | The console sends one address: the visitor, as Traefik saw them. Traefik replaces any address a visitor sends. On a management server, Traefik's Service has `externalTrafficPolicy: Local`, so it sees the visitor and not K3s's load balancer |
 | The routes that change an OAuth client were open, and a client belonged to the person who made it. A removed admin could redirect the organization's sign-ins | Better Auth's client routes and organization deletion are closed over HTTP (`CLOSED_PATHS` in `auth/src/auth.js`). `geass-auth` makes clients itself |
 | `/auth/%2e%2e/internal/clients` reached the internal API through the console | The console refuses encoded dots, slashes, and backslashes. `geass-auth` refuses them too, and answers the internal API only with the header `X-Geass-Internal`, which the console removes from every request it forwards |
@@ -861,5 +878,47 @@ The two pieces of work were built at the same time and merged on 2026-12-20. The
 - Both pieces of work restarted the customer's operator when its settings changed. The merge keeps one: the annotation `geass.dev/auth-settings` and the watch on `*-geass-auth` Secrets.
 - The front door forwards to dashboards with the default transport. Only calls to `geass-auth` use the pinned certificate.
 
-Not tested on EC2 after the merge.
+### EC2 test after the merge
 
+The test used one t3.large management server, one t3.small customer server, and the installers `v0.99.0` and `v0.99.1`, built on a temporary c7i.xlarge. Email went to Mailpit in the management cluster. All AWS resources were deleted after the test.
+
+| Check | Result |
+|---|---|
+| `geass install --management` | Done in 142 s. `geass-auth` was ready after 274 s. Three Roles, no ClusterRole, and 0 `forbidden` errors |
+| Sign-up | Sign-in refused until the email was confirmed. The confirmation link from Mailpit worked |
+| Organization, before a server | `/console/me` showed `owner` and `cluster: none`. The API answered 409 |
+| App bundle | Served by the console, with **Delete the organization** and **Sign-in security** |
+| Two-factor sign-in | Turned on with a TOTP code. With the password only, the console answered 401. A wrong code got 401, and the right code gave a session that the console accepted |
+| Passkey options | The relying party is the console's host |
+| Join | 78 s from **Show the command** to `cluster: ready` |
+| API through the console | `/api/v1/me` gave admin. The server list showed the customer's server |
+| API key and command line | A `gsw_` key from the console. `geass whoami`, then `geass apps create web --image nginx:alpine --deploy`. The app was ready after 10 s, with its pod on the customer's server. `geass logs` streamed through the console |
+| Management server objects | `<cp>-geass-auth` had `GEASS_AUTH_CA`, `GEASS_FRONT_DOOR_KEY`, and `GEASS_WEBHOOK_URL`. The operator had one annotation, `geass.dev/auth-settings`. The webhook Ingress `org-<cp>` and its certificate existed |
+| A second person, invited | Member: viewer in the dashboard, read 200, project 403, join command 403, delete 403. Made admin: admin after 17 s, delete still 403 |
+| `geass login --org` | Device approval, then `whoami`, `apps list`, and `nodes list` |
+| Organization deletion | Without `Origin` 403, wrong name 400, another organization 403, Better Auth's own route 404. The delete removed the control plane and its Secrets, and in `geass-auth` the organization, members, and keys. The shared command line client and resource stayed. The old API key got 401. The uninstall command removed K3s from the customer's server |
+| `geass --upgrade` to `v0.99.1` | The host removed the webhook Ingress and certificate left by the first delete, with 0 `forbidden` errors |
+| A second organization on `v0.99.1` | Joined in 61 s. After the delete, `/console/me` showed no organization at once. The webhook Ingress, its certificate, the control plane, and its Secrets were gone within one minute. 0 errors in the host's log |
+
+The test found two problems, fixed in `v0.99.1`:
+
+| Problem | Fix |
+|---|---|
+| The host could not delete an organization's webhook Ingress. The Role in its own namespace did not allow `delete` on Ingresses, which the old ClusterRole had. The error stopped the console's whole `tend` pass, so the certificate also stayed | The Role allows `delete` on Ingresses. The RBAC test now also checks what the console writes |
+| For up to 15 s after the delete, `/console/me` still showed the deleted organization and its cluster, from the console's cache | The delete clears the cached answer for that session |
+
+The host logged one error at start: it sent metrics before VictoriaMetrics was ready.
+
+
+## Create the first server in the customer's AWS account (2026-12-20)
+
+Decided: a role that the customer makes with a CloudFormation stack, and one server. Geass never holds a customer's key.
+
+- **The broker is `geass-auth`.** It holds Geass's own AWS key (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) and signs STS calls itself in `auth/src/aws.js`, without the AWS SDK. The external ID is `HMAC(INTERNAL_TOKEN, "aws-external-id:"+orgId)`, so it needs no table, and a caller can never give one.
+- **Routes.** `GET /auth/aws/setup` gives an owner or admin Geass's account, the external ID, and the CloudFormation quick-create link. `POST /auth/aws/check` tries the role before the cluster starts. `GET /auth/aws/geass-role.yaml` is the template. `POST /internal/aws/assume-role` gives a customer's operator one hour of credentials for its own organization: `keyCaller` ties the credential to the organization, so an operator cannot use another organization's external ID.
+- **The quick-create link needs the template in S3** (`AWS_TEMPLATE_URL`). CloudFormation reads it as the customer, so the object must be readable by anyone. Without it, the console offers the template as a download and shows the account and the external ID.
+- **The driver.** An AWS connection with `roleArn` and no key builds its provider with `compute.Options.AssumeRole`. The provider asks for credentials on its first call and renews them 10 minutes before they end. `controller.AssumeRoleFromEnv` calls geass-auth with the `GEASS_AUTH_*` settings that the console gives each operator, so only a hosted operator can use a role.
+- **The order.** The console's `POST /console/cluster` starts the control plane before any server exists. The dashboard keeps the choice in `sessionStorage`, and when the cluster is ready it makes the connection `aws` (with `purposes=Compute`, because a plain `aws` connection is for buckets) and the server through the organization's own API. It tries again for 3 minutes while the operator starts.
+- **Geass's own IAM user** needs only `sts:AssumeRole` on `arn:aws:iam::*:role/geass-*`. The stack is named `geass`, so CloudFormation names the role `geass-GeassRole-…`.
+- **Local Zones (2026-12-21).** The EC2 setting `zone` places a machine in an Availability Zone or a Local Zone (`pkg/compute/aws/zone.go`): Geass turns on the zone group, finds or makes a tagged `/20` subnet there in the default VPC, and uses `gp2` in a Local Zone. The console offers Lagos (`af-south-1-los-1a`), with the sizes that the AWS price list shows for it. geass-auth calls STS at `sts.us-east-1.amazonaws.com`, because credentials from the global endpoint do not work in a region that an account turns on, such as `af-south-1`. Not verified on AWS: the goke account does not have `af-south-1` turned on, so the facts about Lagos come from the AWS price list.
+- **Turning on the Region (2026-12-21).** `POST /auth/aws/check` takes the Region. For an opt-in Region it reads `account:GetRegionOptStatus` with the customer's role and calls `account:EnableRegion` if the Region is off, then answers `region: "enabling"` until AWS reports it on. The console polls every 15 s while it starts the cluster. The role template allows both calls only with `account:TargetRegion` `af-south-1`. A refusal (an old stack, or an organization policy) answers 400 with a link to AWS Regions. Checked on AWS: the signed Account call reaches AWS and a refusal parses as `AccessDeniedException` (the goke organization refuses the call itself, so turning a Region on is not verified).

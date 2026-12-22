@@ -27,10 +27,10 @@ rules:
 - apiGroups: [""]
   resources: [secrets]
   verbs: [get, list, watch, delete]
-# The console's Ingress.
+# The console's Ingress, and each organization's webhook Ingress.
 - apiGroups: [networking.k8s.io]
   resources: [ingresses]
-  verbs: [get, list, watch, create, update, patch]
+  verbs: [get, list, watch, create, update, patch, delete]
 - apiGroups: [""]
   resources: [events]
   verbs: [create, patch]

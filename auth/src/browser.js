@@ -1,7 +1,6 @@
 // geass-auth's pages in the browser. Everything that shows a name or an address is built with text nodes.
 const api = "/auth/api";
 const page = document.body.dataset.page;
-const mailOn = document.body.dataset.mail === "on";
 // The error line of the part of the page that shows.
 const errorLine = () => [...document.querySelectorAll(".error")].find((e) => !e.parentElement.closest("[hidden]"));
 const show = (text) => { const error = errorLine(); if (error) { error.textContent = text; error.hidden = false; } };
@@ -26,8 +25,8 @@ function oauthQuery() {
   return signed.toString();
 }
 
-async function post(path, body) {
-  const res = await fetch(api + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), credentials: "same-origin" });
+async function post(path, body, headers = {}) {
+  const res = await fetch(api + path, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), credentials: "same-origin" });
   const data = await res.json().catch(() => ({}));
   return { ok: res.ok, status: res.status, data };
 }
@@ -48,20 +47,6 @@ const message = (r, fallback) => r.data?.message || fallback;
 
 // The form pages: one form, one endpoint.
 const forms = {
-  async "sign-in"(form) {
-    const r = await post("/sign-in/email", { email: form.elements.email.value, password: form.elements.password.value, oauth_query: oauthQuery() });
-    if (r.ok && r.data.twoFactorRedirect) return askForCode(form);
-    if (r.ok) return go(r.data.url || next());
-    show(r.status === 403 ? "Confirm your email first. Check your inbox." : "The email or password is not correct.");
-  },
-  async "sign-up"(form) {
-    const r = await post("/sign-up/email", {
-      name: form.elements.name.value, email: form.elements.email.value, password: form.elements.password.value, callbackURL: next() || "/",
-    });
-    if (!r.ok) return show(r.status === 400 ? message(r, "Check the details and try again.") : "Could not create the account. If you have one, sign in.");
-    if (r.data.token) return go(next());
-    form.replaceChildren(el("p", { textContent: "Check your email to confirm your account." }));
-  },
   async "new-organization"(form) {
     const name = form.elements.name.value;
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) + "-" + Math.random().toString(36).slice(2, 8);
@@ -69,47 +54,95 @@ const forms = {
     if (r.ok) return go("/");
     show(message(r, "Could not create the organization."));
   },
-  async "forgot-password"(form) {
-    await post("/request-password-reset", { email: form.elements.email.value, redirectTo: "/auth/reset-password" });
-    form.replaceChildren(el("p", { textContent: "If the email has an account, a reset link is on its way." }));
-  },
-  async "reset-password"(form) {
-    const token = new URLSearchParams(location.search).get("token");
-    const r = await post("/reset-password", { newPassword: form.elements.password.value, token });
-    if (r.ok) return go("/auth/sign-in");
-    show("The link has expired. Ask for a new one.");
-  },
 };
 
 function runForm(form, action) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     hideError();
-    const button = form.querySelector("button");
+    const button = form.querySelector("button[type=submit]");
     button.disabled = true;
     try { await action(form); } catch { show("Something went wrong. Try again."); } finally { button.disabled = false; }
   });
 }
 
-// askForCode is the second step of signing in, for a person who turned on two-factor sign-in.
-function askForCode(signIn) {
-  const form = document.getElementById("two-factor");
-  signIn.hidden = true;
-  document.getElementById("passkey-sign-in").hidden = true;
-  form.hidden = false;
-  form.elements.code.focus();
+// What Better Auth sends back after a sign-in that did not finish, such as a refused Google sign-in.
+const ERRORS = {
+  TWO_FACTOR_REQUIRED: "This account uses two-factor sign-in. Sign in with a code by email.",
+  account_not_linked: "An account with this email exists. Sign in with a code by email.",
+};
+
+// codeSignIn runs the sign-in and create-account pages: the email (and a name, to create an account), then the code from
+// the email, then the authenticator code for a person who turned on two-factor sign-in.
+function codeSignIn(signUp) {
+  const $ = (id) => document.getElementById(id);
+  const steps = ["start", "code-step", "two-factor"].filter((id) => $(id));
+  let email = "";
+  let name = "";
+  const step = (id) => {
+    hideError();
+    for (const s of steps) $(s).hidden = s !== id;
+    $("who").hidden = id === "start";
+    $("who").firstElementChild.textContent = email;
+    $(id).querySelector("input")?.focus();
+  };
+  $("code-note").textContent = signUp
+    ? "Enter the 6-digit code from the email. It works for 5 minutes."
+    : "If this email has an account, a 6-digit code is on its way. It works for 5 minutes.";
+  $("code-submit").textContent = signUp ? "Create account" : "Sign in";
+  if (!signUp) {
+    $("code-note").append(" No account? ", el("a", { href: "/auth/sign-up" + location.search, textContent: "Create one" }), ".");
+  }
+  const failure = new URLSearchParams(location.search).get("error");
+  if (failure) show(ERRORS[failure] || "The sign-in did not finish. Try again.");
+
+  const send = async () => {
+    const r = await post("/email-otp/send-verification-otp", { email, type: "sign-in" }, signUp ? { "X-Geass-Sign-Up": "1" } : {});
+    if (!r.ok) return show(r.status === 429 ? "Too many codes. Wait a minute and try again." : message(r, "Could not send the code."));
+    step("code-step");
+  };
+  runForm($("email-step"), async (form) => {
+    email = form.elements.email.value.trim();
+    if (signUp) name = form.elements.name.value.trim();
+    await send();
+  });
+  $("resend").onclick = () => send().catch(() => show("Something went wrong. Try again."));
+  $("change").onclick = () => step("start");
+  runForm($("code-step"), async (form) => {
+    const r = await post("/sign-in/email-otp", { email, otp: form.elements.otp.value.trim(), oauth_query: oauthQuery(), ...(signUp && { name }) });
+    if (r.ok && r.data.twoFactorRedirect && $("two-factor")) return step("two-factor");
+    if (r.ok && r.data.twoFactorRedirect) return go("/auth/sign-in" + location.search);
+    if (r.ok) return go(r.data.url || next());
+    show(r.status === 429 ? "Too many tries. Wait a minute and try again." : "The code is not correct, or has expired.");
+  });
+
+  if (!$("two-factor")) return;
+  const twoFactor = $("two-factor");
   let backup = false;
-  document.getElementById("use-backup").onclick = (event) => {
+  $("use-backup").onclick = (event) => {
     backup = !backup;
-    form.querySelector("label[for=code]").textContent = backup ? "Backup code" : "Code from your authenticator app";
+    twoFactor.querySelector("label[for=code]").textContent = backup ? "Backup code" : "Code from your authenticator app";
     event.target.textContent = backup ? "Use the authenticator app" : "Use a backup code";
   };
-  runForm(form, async () => {
+  runForm(twoFactor, async () => {
     const r = await post(backup ? "/two-factor/verify-backup-code" : "/two-factor/verify-totp",
-      { code: form.elements.code.value.trim(), trustDevice: form.elements.trust.checked, oauth_query: oauthQuery() });
+      { code: twoFactor.elements.code.value.trim(), trustDevice: twoFactor.elements.trust.checked, oauth_query: oauthQuery() });
     if (r.ok) return go(r.data.url || next());
-    show(r.status === 401 && !backup ? "The code is not correct." : message(r, "The code is not correct."));
+    show("The code is not correct.");
   });
+  $("passkey-sign-in").onclick = () => signInWithPasskey().catch(() => show("Something went wrong. Try again."));
+}
+
+// Google and GitHub: Better Auth sends the browser to the provider, and back to next or to the sign-in page with an error.
+for (const button of document.querySelectorAll("button[data-social]")) {
+  button.onclick = async () => {
+    hideError();
+    const r = await post("/sign-in/social", {
+      provider: button.dataset.social, callbackURL: next() || "/", errorCallbackURL: "/auth/sign-in",
+    }).catch(() => ({ ok: false, data: {} }));
+    if (r.ok && r.data.url) return go(r.data.url);
+    show(message(r, "Could not start the sign-in."));
+  };
 }
 
 // webAuthn loads the passkey library only on the pages that use it.
@@ -158,9 +191,7 @@ async function invitation() {
   }
   const invite = await get("/organization/get-invitation?id=" + encodeURIComponent(id));
   if (!invite) {
-    text.textContent = mailOn
-      ? "This invitation is not for " + session.user.email + ", has expired, or needs a confirmed email address."
-      : "This invitation is not for " + session.user.email + ", or has expired.";
+    text.textContent = "This invitation is not for " + session.user.email + ", or has expired.";
     return;
   }
   text.textContent = (invite.inviterEmail || "Someone") + " invited you to " + invite.organizationName + " as " + invite.role + ".";
@@ -207,10 +238,11 @@ async function security() {
   const disable = document.getElementById("two-factor-disable");
   enable.hidden = on;
   disable.hidden = !on;
+  const recent = (r, fallback) => r.data?.code === "SIGN_IN_AGAIN" ? "Sign out and sign in again to change two-factor sign-in." : message(r, fallback);
 
-  runForm(enable, async () => {
-    const r = await post("/two-factor/enable", { password: enable.elements.password.value });
-    if (!r.ok) return show(message(r, "The password is not correct."));
+  enable.onclick = () => act(async () => {
+    const r = await post("/two-factor/enable", {});
+    if (!r.ok) return { ok: false, data: { message: recent(r, "Could not turn on two-factor sign-in.") } };
     enable.hidden = true;
     const { default: qrcode } = await import("/auth/assets/qrcode.js");
     const qr = qrcode(0, "M");
@@ -225,7 +257,8 @@ async function security() {
     document.getElementById("totp-key").textContent = new URL(r.data.totpURI).searchParams.get("secret");
     document.getElementById("backup-list").textContent = r.data.backupCodes.join("\n");
     document.getElementById("two-factor-setup").hidden = false;
-  });
+    return r;
+  }, "Could not turn on two-factor sign-in.", async () => {});
   const confirm = document.getElementById("two-factor-confirm");
   runForm(confirm, async () => {
     const r = await post("/two-factor/verify-totp", { code: confirm.elements.totp.value.trim() });
@@ -234,18 +267,17 @@ async function security() {
     document.getElementById("backup-codes").hidden = false;
     document.getElementById("two-factor-status").textContent = "On. Sign-in asks for a code from your authenticator app.";
   });
-  runForm(disable, async () => {
-    const r = await post("/two-factor/disable", { password: disable.elements.password.value });
-    if (!r.ok) return show(message(r, "The password is not correct."));
-    location.reload();
-  });
+  disable.onclick = () => act(async () => {
+    const r = await post("/two-factor/disable", {});
+    return r.ok ? r : { ok: false, data: { message: recent(r, "Could not turn off two-factor sign-in.") } };
+  }, "Could not turn off two-factor sign-in.", async () => location.reload());
 
   const keys = (await get("/passkey/list-user-passkeys")) || [];
   document.getElementById("passkeys").replaceChildren(...(keys.length ? keys.map((key) => el("tr", {},
     el("td", { textContent: key.name || "Passkey" }),
     el("td", { className: "muted", textContent: "Added " + new Date(key.createdAt).toLocaleDateString() }),
     el("td", { className: "actions" }, el("button", {
-      type: "button", className: "small quiet", textContent: "Remove",
+      type: "button", className: "small default", textContent: "Remove",
       onclick: () => window.confirm("Remove the passkey " + (key.name || "") + "?") &&
         act(() => post("/passkey/delete-passkey", { id: key.id }), "Could not remove the passkey.", () => location.reload()),
     })),
@@ -270,7 +302,7 @@ async function security() {
 }
 
 if (page === "device") device().catch(() => show("Something went wrong. Try again."));
-if (page === "sign-in") document.getElementById("passkey-sign-in").onclick = () => signInWithPasskey().catch(() => show("Something went wrong. Try again."));
+if (page === "sign-in" || page === "sign-up") codeSignIn(page === "sign-up");
 if (page === "security") security().catch(() => show("Something went wrong. Try again."));
 if (page === "sign-out") post("/sign-out", {}).finally(() => go("/auth/sign-in"));
 const form = document.getElementById("main");

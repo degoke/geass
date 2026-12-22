@@ -70,6 +70,50 @@ func TestOnlyTheConsoleIsLetInToTheSignUpService(t *testing.T) {
 	require.Equal(t, map[string]any{"app.kubernetes.io/name": "geass-operator"}, operators, "not the customers' K3s servers")
 }
 
+func TestSocialSignInNeedsAnIDAndASecret(t *testing.T) {
+	none, err := socialSettings(func(string) string { return "" })
+	require.NoError(t, err)
+	require.Empty(t, none)
+
+	file := filepath.Join(t.TempDir(), "secret")
+	require.NoError(t, os.WriteFile(file, []byte("gh-secret\n"), 0o600))
+	env := map[string]string{"GEASS_GITHUB_CLIENT_ID": "Iv1.abc"}
+	_, err = socialSettings(func(k string) string { return env[k] })
+	require.ErrorContains(t, err, "GEASS_GITHUB_CLIENT_SECRET_FILE")
+
+	env["GEASS_GITHUB_CLIENT_SECRET_FILE"] = file
+	got, err := socialSettings(func(k string) string { return env[k] })
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"GITHUB_CLIENT_ID": "Iv1.abc", "GITHUB_CLIENT_SECRET": "gh-secret"}, got, "Google stays off")
+}
+
+func TestAWSNeedsAKeyAndAnHTTPSTemplate(t *testing.T) {
+	none, err := awsSettings(func(string) string { return "" })
+	require.NoError(t, err)
+	require.Empty(t, none)
+
+	file := filepath.Join(t.TempDir(), "secret")
+	require.NoError(t, os.WriteFile(file, []byte("aws-secret\n"), 0o600))
+	env := map[string]string{"GEASS_AWS_ACCESS_KEY_ID": "AKIAGEASS"}
+	_, err = awsSettings(func(k string) string { return env[k] })
+	require.ErrorContains(t, err, "GEASS_AWS_SECRET_ACCESS_KEY_FILE")
+
+	env["GEASS_AWS_SECRET_ACCESS_KEY_FILE"] = file
+	env["GEASS_AWS_TEMPLATE_URL"] = "http://bucket.s3.amazonaws.com/geass-role.yaml"
+	_, err = awsSettings(func(k string) string { return env[k] })
+	require.ErrorContains(t, err, "https://")
+
+	env["GEASS_AWS_TEMPLATE_URL"] = "https://bucket.s3.amazonaws.com/geass-role.yaml"
+	got, err := awsSettings(func(k string) string { return env[k] })
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{
+		"AWS_ACCESS_KEY_ID": "AKIAGEASS", "AWS_SECRET_ACCESS_KEY": "aws-secret", "AWS_TEMPLATE_URL": "https://bucket.s3.amazonaws.com/geass-role.yaml",
+	}, got)
+
+	_, err = awsSettings(func(k string) string { return map[string]string{"GEASS_AWS_TEMPLATE_URL": "https://x"}[k] })
+	require.ErrorContains(t, err, "needs GEASS_AWS_ACCESS_KEY_ID")
+}
+
 func TestMailDefaultsToZeptoMail(t *testing.T) {
 	none, err := smtpSettings(func(string) string { return "" })
 	require.NoError(t, err)

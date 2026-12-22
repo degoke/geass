@@ -388,7 +388,9 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 	}
 	// Creates machines at the cloud providers that connections stand for. Every provider is registered by importing
 	// pkg/compute/all.
-	computeFactory := &controller.ConnectionComputeFactory{Reader: mgr.GetClient()}
+	computeFactory := &controller.ConnectionComputeFactory{
+		Reader: mgr.GetClient(), AssumeRole: controller.AssumeRoleFromEnv(),
+	}
 	if err := (&controller.GeassNodeReconciler{
 		Client:        mgr.GetClient(),
 		Scheme:        mgr.GetScheme(),
@@ -556,7 +558,9 @@ func addDashboard(mgr ctrl.Manager, restConfig *rest.Config, addr string, shared
 		shared.webhooks = webhooks.NewDispatcher(mgr.GetClient())
 	}
 	if shared.compute == nil {
-		shared.compute = &controller.ConnectionComputeFactory{Reader: mgr.GetClient()}
+		shared.compute = &controller.ConnectionComputeFactory{
+			Reader: mgr.GetClient(), AssumeRole: controller.AssumeRoleFromEnv(),
+		}
 	}
 	if !m.controllers {
 		// The dashboard must not be on data of another level than it writes. The check at the start covers a process that

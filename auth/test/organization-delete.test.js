@@ -4,6 +4,8 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import pg from "pg";
+import { memoryMailer, signUpWithCode, signInWithCode, lastCode } from "./codes.js";
+const mailer = memoryMailer();
 
 const databaseURL = process.env.TEST_DATABASE_URL;
 const port = 3940 + Math.floor(Math.random() * 9);
@@ -22,7 +24,7 @@ before(async () => {
   Object.assign(process.env, env);
   const mod = await import("../src/server.js");
   keyCredential = mod.keyCredential;
-  ({ server, pool } = await mod.makeServer(env));
+  ({ server, pool } = await mod.makeServer(env, { mailer }));
   await new Promise((resolve) => server.listen(port, resolve));
 });
 after(() => server?.close());
@@ -39,8 +41,8 @@ const internal = (path, body, cookie) => fetch(U + path, {
 const count = async (sql, args) => Number((await pool.query(sql, args)).rows[0].n);
 
 test("an owner deletes the organization and its keys, and the shared command line client stays", { skip: !databaseURL }, async () => {
-  const up = await post("/sign-up/email", { name: "Ada", email: "ada@delete.test", password: "correct horse battery" });
-  const ada = cookieOf(up.res);
+  const up = await signUpWithCode(U, mailer, "Ada", "ada@delete.test");
+  const ada = up.cookie;
   const org = (await post("/organization/create", { name: "Acme", slug: "acme" }, ada)).data;
   assert.equal((await internal("/internal/cli-client", {}, ada)).status, 200);
   // Releases before the front door made a client and a resource for each organization's dashboard.
@@ -57,7 +59,7 @@ test("an owner deletes the organization and its keys, and the shared command lin
   });
   assert.equal(key.status, 200);
 
-  const bob = cookieOf((await post("/sign-up/email", { name: "Bob", email: "bob@delete.test", password: "correct horse battery" })).res);
+  const bob = (await signUpWithCode(U, mailer, "Bob", "bob@delete.test")).cookie;
   const invitation = await post("/organization/invite-member", { email: "bob@delete.test", role: "admin" }, ada);
   await post("/organization/accept-invitation", { invitationId: invitation.data.id }, bob);
   assert.equal((await internal("/internal/organizations/delete", { organizationId: org.id, confirmName: "Acme" }, bob)).status, 403, "an admin cannot");

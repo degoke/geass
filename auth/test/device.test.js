@@ -4,6 +4,8 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import pg from "pg";
+import { memoryMailer, signUpWithCode, signInWithCode, lastCode } from "./codes.js";
+const mailer = memoryMailer();
 
 const databaseURL = process.env.TEST_DATABASE_URL;
 const port = 3950 + Math.floor(Math.random() * 9);
@@ -19,7 +21,7 @@ before(async () => {
   const env = { BASE_URL: U, INTERNAL_TOKEN: "internal", BETTER_AUTH_SECRET: randomBytes(32).toString("hex"), DATABASE_URL: databaseURL, SMTP_HOST: "" };
   Object.assign(process.env, env);
   const { makeServer } = await import("../src/server.js");
-  ({ server } = await makeServer(env));
+  ({ server } = await makeServer(env, { mailer }));
   await new Promise((resolve) => server.listen(port, resolve));
 });
 after(() => server?.close());
@@ -41,8 +43,7 @@ test("the command line gets an access token for the console, and refreshes it", 
     body: JSON.stringify(body ?? {}),
   });
   assert.equal((await internal("/internal/cli-client")).status, 401, "no client before anyone signs in");
-  const up = await post("/sign-up/email", { name: "Ada", email: "ada@device.test", password: "correct horse battery" });
-  const ada = cookieOf(up.res);
+  const ada = (await signUpWithCode(U, mailer, "Ada", "ada@device.test")).cookie;
   const made = await internal("/internal/cli-client", {}, ada);
   assert.equal(made.status, 200);
   const { clientId, resource } = await made.json();

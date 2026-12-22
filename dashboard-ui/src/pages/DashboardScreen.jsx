@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Button, Center, Loader, Stack, Text, Title } from "@mantine/core";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { list, resourceName } from "@/lib/api";
@@ -22,14 +23,17 @@ import { PoolDetailPage } from "@/pages/platform/PoolDetailPage";
 import { PlatformSettingsLayout } from "@/layout/PlatformSettingsLayout";
 import { ConsoleScreen } from "@/pages/ConsoleScreen";
 import { OrganizationPage } from "@/pages/OrganizationPage";
-import { useConsole } from "@/lib/console";
+import { readPendingServer, useConsole } from "@/lib/console";
 
 export function DashboardScreen({ mode }) {
   const { embedded } = useDashboardOptions();
   const console = useConsole(!embedded);
+  const [pending, setPending] = useState(readPendingServer);
   if (!embedded && console.isPending) return <Loading fill="100vh" />;
   const info = console.data;
-  if (info && (!info.organization || info.cluster !== "ready")) return <ConsoleScreen info={info} mode={mode} />;
+  if (info && (!info.organization || info.cluster !== "ready" || pending)) {
+    return <ConsoleScreen info={info} mode={mode} pending={pending} setPending={setPending} />;
+  }
   return <ClusterScreen mode={mode} info={info} />;
 }
 

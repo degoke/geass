@@ -91,6 +91,14 @@ func (s *ConsoleDeploy) Run() error {
 	if err != nil {
 		return err
 	}
+	social, err := socialSettings(os.Getenv)
+	if err != nil {
+		return err
+	}
+	aws, err := awsSettings(os.Getenv)
+	if err != nil {
+		return err
+	}
 	certPEM, keyPEM, err := authTLS(s.Name())
 	if err != nil {
 		return err
@@ -108,10 +116,8 @@ func (s *ConsoleDeploy) Run() error {
 	}
 	env := map[string]string{"BETTER_AUTH_SECRET": authSecret, "INTERNAL_TOKEN": authToken, authTLSCertKey: certPEM, authTLSKeyKey: keyPEM}
 	maps.Copy(env, mail)
-	if len(mail) == 0 {
-		// geass-auth refuses to run in production without email unless told so.
-		env["SIGNUP_WITHOUT_EMAIL"] = "true"
-	}
+	maps.Copy(env, social)
+	maps.Copy(env, aws)
 	secrets, err := secretManifests(
 		traefikClientAddresses(),
 		consolePolicy(),
@@ -163,6 +169,24 @@ func (s *UpgradeConsole) Run() error {
 	}
 	if err := addAuthTLS(s.Name()); err != nil {
 		return err
+	}
+	social, err := socialSettings(os.Getenv)
+	if err != nil {
+		return err
+	}
+	aws, err := awsSettings(os.Getenv)
+	if err != nil {
+		return err
+	}
+	maps.Copy(social, aws)
+	if len(social) > 0 {
+		body, err := json.Marshal(map[string]any{"stringData": social})
+		if err != nil {
+			return err
+		}
+		if _, err := kubectl(s.Name(), nil, "-n", authNamespace, "patch", "secret", authEnvSecret, "--type", "merge", "-p", string(body)); err != nil {
+			return err
+		}
 	}
 	patch := fmt.Sprintf(`{"spec":{"source":{"image":{"image":%q}}}}`, AuthImage())
 	_, err = kubectl(s.Name(), nil, "-n", platform.SystemNamespace, "patch", "geassapp", authApp, "--type", "merge", "-p", patch)
@@ -395,6 +419,87 @@ func smtpSettings(getenv func(string) string) (map[string]string, error) {
 	// tls, starttls, or none; none is for a test server such as Mailpit.
 	if security := strings.TrimSpace(getenv("GEASS_SMTP_SECURITY")); security != "" {
 		settings["SMTP_SECURITY"] = security
+	}
+	return settings, nil
+}
+
+// checkSignIn stops a management install that has no email, because people sign in with a code by email.
+func checkSignIn(o ManagementOptions, getenv func(string) string) error {
+	if !o.Enable {
+		return nil
+	}
+	mail, err := smtpSettings(getenv)
+	if err != nil {
+		return err
+	}
+	if len(mail) == 0 {
+		return errors.New("--management needs email, because people sign in with a code by email: give the SMTP token in the file " +
+			smtpPasswordEnv + " and the sender in " + mailFromEnv)
+	}
+	if _, err := socialSettings(getenv); err != nil {
+		return err
+	}
+	_, err = awsSettings(getenv)
+	return err
+}
+
+// awsSettings are Geass's own AWS key, which geass-auth uses to assume the role a customer makes for Geass, and the
+// address of the role's template in S3: GEASS_AWS_ACCESS_KEY_ID, a file with the secret in
+// GEASS_AWS_SECRET_ACCESS_KEY_FILE, and GEASS_AWS_TEMPLATE_URL.
+func awsSettings(getenv func(string) string) (map[string]string, error) {
+	id := strings.TrimSpace(getenv("GEASS_AWS_ACCESS_KEY_ID"))
+	file := strings.TrimSpace(getenv("GEASS_AWS_SECRET_ACCESS_KEY_FILE"))
+	template := strings.TrimSpace(getenv("GEASS_AWS_TEMPLATE_URL"))
+	if id == "" && file == "" {
+		if template != "" {
+			return nil, errors.New("GEASS_AWS_TEMPLATE_URL needs GEASS_AWS_ACCESS_KEY_ID and GEASS_AWS_SECRET_ACCESS_KEY_FILE")
+		}
+		return map[string]string{}, nil
+	}
+	if id == "" || file == "" {
+		return nil, errors.New("set both GEASS_AWS_ACCESS_KEY_ID and GEASS_AWS_SECRET_ACCESS_KEY_FILE")
+	}
+	if template != "" && !strings.HasPrefix(template, "https://") {
+		return nil, errors.New("GEASS_AWS_TEMPLATE_URL is an https:// address of the template in S3")
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return nil, fmt.Errorf("read GEASS_AWS_SECRET_ACCESS_KEY_FILE: %w", err)
+	}
+	secret := strings.TrimSpace(string(raw))
+	if secret == "" {
+		return nil, fmt.Errorf("%s is empty", file)
+	}
+	settings := map[string]string{"AWS_ACCESS_KEY_ID": id, "AWS_SECRET_ACCESS_KEY": secret}
+	if template != "" {
+		settings["AWS_TEMPLATE_URL"] = template
+	}
+	return settings, nil
+}
+
+// socialSettings are the OAuth apps for signing in with Google and GitHub: each needs GEASS_<NAME>_CLIENT_ID and a file
+// with the secret in GEASS_<NAME>_CLIENT_SECRET_FILE.
+func socialSettings(getenv func(string) string) (map[string]string, error) {
+	settings := map[string]string{}
+	for _, name := range []string{"GOOGLE", "GITHUB"} {
+		id := strings.TrimSpace(getenv("GEASS_" + name + "_CLIENT_ID"))
+		file := strings.TrimSpace(getenv("GEASS_" + name + "_CLIENT_SECRET_FILE"))
+		if id == "" && file == "" {
+			continue
+		}
+		if id == "" || file == "" {
+			return nil, fmt.Errorf("set both GEASS_%[1]s_CLIENT_ID and GEASS_%[1]s_CLIENT_SECRET_FILE", name)
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			return nil, fmt.Errorf("read GEASS_%s_CLIENT_SECRET_FILE: %w", name, err)
+		}
+		secret := strings.TrimSpace(string(raw))
+		if secret == "" {
+			return nil, fmt.Errorf("%s is empty", file)
+		}
+		settings[name+"_CLIENT_ID"] = id
+		settings[name+"_CLIENT_SECRET"] = secret
 	}
 	return settings, nil
 }

@@ -19,8 +19,10 @@ const (
 
 	SecretKeyAccessKeyID     = "accessKeyId"
 	SecretKeySecretAccessKey = "secretAccessKey"
-	SecretKeyRegion          = "region"
-	SecretKeyOrganization    = "organization"
+	// SecretKeyRoleARN is the role that hosted Geass assumes in the customer's AWS account, instead of a key.
+	SecretKeyRoleARN      = "roleArn"
+	SecretKeyRegion       = "region"
+	SecretKeyOrganization = "organization"
 	// SecretKeySessionToken is the third part of temporary AWS credentials (from sts:AssumeRole). Only a connection for
 	// machines reads it: the Amazon EC2 driver sends and signs it with every request. It is optional.
 	SecretKeySessionToken = "sessionToken"

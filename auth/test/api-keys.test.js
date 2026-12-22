@@ -4,6 +4,8 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import pg from "pg";
+import { memoryMailer, signUpWithCode, signInWithCode, lastCode } from "./codes.js";
+const mailer = memoryMailer();
 
 const databaseURL = process.env.TEST_DATABASE_URL;
 const port = 3960 + Math.floor(Math.random() * 9);
@@ -21,7 +23,7 @@ before(async () => {
   Object.assign(process.env, env);
   const mod = await import("../src/server.js");
   keyCredential = mod.keyCredential;
-  ({ server } = await mod.makeServer(env));
+  ({ server } = await mod.makeServer(env, { mailer }));
   await new Promise((resolve) => server.listen(port, resolve));
 });
 after(() => server?.close());
@@ -32,9 +34,9 @@ async function post(path, body, cookie = "") {
   return { status: res.status, data: await res.json().catch(() => null), res };
 }
 async function person(name) {
-  const r = await post("/sign-up/email", { name, email: `${name}@keys.test`, password: "correct horse battery" });
+  const r = await signUpWithCode(U, mailer, name, `${name}@keys.test`);
   assert.equal(r.status, 200);
-  return { cookie: cookieOf(r.res), id: r.data.user.id };
+  return { cookie: r.cookie, id: r.data.user.id };
 }
 // keys calls an internal key route as the control plane of organizationId.
 async function keys(route, organizationId, body, credential = keyCredential("internal", organizationId)) {

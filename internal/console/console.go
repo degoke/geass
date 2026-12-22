@@ -212,6 +212,7 @@ func (c *Console) Handler() (http.Handler, error) {
 	mux.HandleFunc("GET "+joinPrefix+"{token}", c.join)
 	mux.HandleFunc("GET /console/me", c.me)
 	mux.HandleFunc("POST /console/join-tokens", c.newToken)
+	mux.HandleFunc("POST /console/cluster", c.startCluster)
 	mux.HandleFunc("POST /console/delete-organization", c.deleteOrganization)
 	mux.HandleFunc("POST /api/v1/auth/device", c.deviceProvider)
 	forward := refuseEncodedPaths(http.HandlerFunc(c.forward))

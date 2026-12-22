@@ -31,25 +31,62 @@ func (c *Console) fail(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // newToken makes a join token for the person's organization and answers with the command that uses it.
-func (c *Console) newToken(w http.ResponseWriter, r *http.Request) {
+// serverAdder is the signed-in owner or admin who may add servers, or false after it answered the request.
+func (c *Console) serverAdder(w http.ResponseWriter, r *http.Request) (person, bool) {
 	if origin := r.Header.Get("Origin"); origin != "https://"+c.Config.Host {
 		writeError(w, http.StatusForbidden, "forbidden")
+		return person{}, false
+	}
+	p, err := c.signedIn(r.Context(), r)
+	if errors.Is(err, errNoSession) {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return p, false
+	}
+	if err != nil {
+		c.fail(w, r, err)
+		return p, false
+	}
+	if p.OrganizationID == "" || !p.canConnectServers() {
+		writeError(w, http.StatusForbidden, "only an owner or admin adds servers")
+		return p, false
+	}
+	return p, true
+}
+
+// startCluster makes the organization's control plane before it has a server, so that Geass can create the first
+// server at the organization's cloud.
+func (c *Console) startCluster(w http.ResponseWriter, r *http.Request) {
+	p, ok := c.serverAdder(w, r)
+	if !ok {
 		return
 	}
 	ctx := r.Context()
-	p, err := c.signedIn(ctx, r)
-	if errors.Is(err, errNoSession) {
-		writeError(w, http.StatusUnauthorized, "authentication required")
+	cp, err := c.ensureControlPlane(ctx, p.OrganizationID)
+	if errors.Is(err, errFull) {
+		logf.FromContext(ctx).Info("Refused new GeassControlPlane", "reason", err.Error())
+		writeError(w, http.StatusServiceUnavailable, "Geass takes no new clusters right now. Try again in an hour")
 		return
+	}
+	if err == nil {
+		err = c.ensureAuthSecret(ctx, cp)
 	}
 	if err != nil {
 		c.fail(w, r, err)
 		return
 	}
-	if p.OrganizationID == "" || !p.canConnectServers() {
-		writeError(w, http.StatusForbidden, "only an owner or admin adds servers")
+	cluster := "starting"
+	if controlPlaneReady(cp) {
+		cluster = "ready"
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"cluster": cluster})
+}
+
+func (c *Console) newToken(w http.ResponseWriter, r *http.Request) {
+	p, ok := c.serverAdder(w, r)
+	if !ok {
 		return
 	}
+	ctx := r.Context()
 	if open, err := c.openTokens(ctx, p.OrganizationID); err != nil {
 		c.fail(w, r, err)
 		return
@@ -244,6 +281,7 @@ func (c *Console) deleteOrganization(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, r, err)
 		return
 	}
+	c.cache.forget("cookie:" + hashOf(r.Header.Get("Cookie")))
 	logf.FromContext(ctx).Info("Deleted organization and its GeassControlPlane", "organization", body.OrganizationID)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "uninstall": uninstallCommand})

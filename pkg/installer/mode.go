@@ -91,9 +91,13 @@ updates the Geass that is already here, keeping everything it holds. It never re
                          *.<domain> at this server.
                          With --management or --upgrade, GEASS_ALERTS_SLACK_WEBHOOK_FILE names a file with the Slack
                          webhook that gets the fleet alerts. With --management, customers sign up at console.<domain>,
-                         or console.<IP with dashes>.sslip.io without a domain. For email checks and password resets, give
+                         or console.<IP with dashes>.sslip.io without a domain. People sign in with a code by email, so give
                          the ZeptoMail SMTP token in the file GEASS_SMTP_PASSWORD_FILE and the sender in GEASS_MAIL_FROM
-                         (GEASS_SMTP_HOST, _PORT, and _USER change the server)
+                         (GEASS_SMTP_HOST, _PORT, and _USER change the server). For Google and GitHub sign-in, give
+                         GEASS_GOOGLE_CLIENT_ID and GEASS_GITHUB_CLIENT_ID, with each secret in a file named by
+                         GEASS_GOOGLE_CLIENT_SECRET_FILE and GEASS_GITHUB_CLIENT_SECRET_FILE. To create servers in
+                         customers' AWS accounts, give Geass's key in GEASS_AWS_ACCESS_KEY_ID and the file
+                         GEASS_AWS_SECRET_ACCESS_KEY_FILE, and the role template's S3 address in GEASS_AWS_TEMPLATE_URL
   --yes                  do not ask for confirmation of --reinstall
   --version              print the release this installer is
   --help                 print this
@@ -238,6 +242,9 @@ func ParseOptions(args []string, getenv func(string) string) (Options, error) {
 	}
 	opts.Management.AlertsSlackWebhookFile = strings.TrimSpace(getenv(alertsSlackWebhookEnv))
 	if err := opts.Management.validate(opts.Mode); err != nil {
+		return Options{}, err
+	}
+	if err := checkSignIn(opts.Management, getenv); err != nil {
 		return Options{}, err
 	}
 	if opts.K3sVersion != "" && !release.ValidK3s(opts.K3sVersion) {

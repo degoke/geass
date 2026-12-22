@@ -68,7 +68,7 @@ The section of each cloud names the boundary and what the driver calls. Grant ex
 
 | Cloud | ID | Credentials (a secret is marked) | What `region` means | Pool settings |
 | --- | --- | --- | --- | --- |
-| [Amazon EC2](#amazon-ec2) | `AWS` | `accessKeyId`, `secretAccessKey` (secret), `region` (optional), `sessionToken` (secret, optional), `expiresAt` (optional) | A region: `eu-north-1` | `subnetId`, `securityGroupId`, `diskGb` |
+| [Amazon EC2](#amazon-ec2) | `AWS` | `roleArn`, or `accessKeyId` and `secretAccessKey` (secret), `region` (optional), `sessionToken` (secret, optional), `expiresAt` (optional) | A region: `eu-north-1` | `subnetId`, `securityGroupId`, `diskGb`, `zone` |
 | [DigitalOcean](#digitalocean) | `DigitalOcean` | `token` (secret) | A region slug: `fra1`. Empty lets DigitalOcean choose | `firewallId`, `vpcUuid` |
 | [Hetzner Cloud](#hetzner-cloud) | `Hetzner` | `token` (secret) | A location: `fsn1`. Empty lets Hetzner choose | `firewallId`, `networkId` |
 | [Your own service](#your-own-service-webhook) | `Webhook` | `url`, `token` (secret, optional) | What your service takes | Any |
@@ -159,6 +159,8 @@ creates buckets and IAM users must not also launch instances.
 - `TerminateInstances`.
 - `CreateSecurityGroup`, `AuthorizeSecurityGroupIngress`, and `RevokeSecurityGroupIngress`, for the security group
   that it makes.
+- `DescribeAvailabilityZones`, `DescribeVpcs`, `ModifyAvailabilityZoneGroup`, and `CreateSubnet`, only for a machine
+  with the **Zone** setting. See [Local Zones](#local-zones).
 
 A launch tags the instance and its volume with `geass-managed=true`, `geass-cluster`, `geass-pool`, and `geass-node`.
 
@@ -278,6 +280,79 @@ gives no prices, so the list shows the smallest size first.
   more than the hourly price.
 - The image is the newest Canonical Ubuntu 24.04 for the architecture of the instance type.
 - EC2 deletes the root volume and the public address with the instance.
+
+### Local Zones
+
+A Local Zone puts a machine in a city away from the region, such as Lagos (`af-south-1-los-1a`) for the Africa (Cape
+Town) Region. To use one, set **Zone** on the server or the pool. Geass then does these things:
+
+1. It turns on the zone group, if the zone is off.
+2. It makes a `/20` subnet in the zone in the default VPC, tagged `geass-managed=true`. It uses that subnet for later
+   machines in the zone. Geass does not delete the subnet. A subnet costs nothing.
+3. It gives the machine a `gp2` disk, because Local Zones do not sell `gp3`.
+
+A Local Zone sells fewer instance types than its region. Lagos sells `t3.medium`, `t3.xlarge`, `m5.xlarge`,
+`c5.2xlarge`, and larger `m5`, `r5`, `c5`, and `g4dn` sizes. Prices are higher than in the region.
+
+Lagos belongs to the Africa (Cape Town) Region, which an AWS account must turn on before use. **Create on AWS** turns it
+on with the role from the Geass stack, if it is off. This takes a few minutes, and sometimes several hours. The page
+shows the progress and then creates the server.
+
+Geass cannot turn on the Region in these cases:
+
+- The role comes from a Geass stack made before Geass turned on Regions. Update the stack with the new template.
+- A policy of your AWS organization prevents it.
+
+In these cases, turn on the Region yourself:
+
+1. In the AWS console, click your account name, and then click **Account**.
+2. In **AWS Regions**, select **Africa (Cape Town)**, and then click **Enable**.
+3. When the status is **Enabled**, click **Create server** in Geass again.
+
+A key of an IAM user does not turn on Regions. Turn on the Region yourself before you add a server there.
+
+A key of an IAM user needs one more policy for a Local Zone. Attach it as a managed policy, because the inline policies
+of a user can hold only 2,048 characters:
+
+```json title="geass-local-zone-policy.json"
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadZones",
+      "Effect": "Allow",
+      "Action": ["ec2:DescribeAvailabilityZones", "ec2:DescribeVpcs"],
+      "Resource": "*"
+    },
+    { "Sid": "TurnOnLocalZones", "Effect": "Allow", "Action": "ec2:ModifyAvailabilityZoneGroup", "Resource": "*" },
+    { "Sid": "MakeSubnetsInTheDefaultVPC", "Effect": "Allow", "Action": "ec2:CreateSubnet", "Resource": "arn:aws:ec2:*:*:vpc/*" },
+    {
+      "Sid": "MakeOnlySubnetsTaggedGeassManaged",
+      "Effect": "Allow",
+      "Action": "ec2:CreateSubnet",
+      "Resource": "arn:aws:ec2:*:*:subnet/*",
+      "Condition": { "StringEquals": { "aws:RequestTag/geass-managed": "true" } }
+    },
+    {
+      "Sid": "TagTheSubnet",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": "arn:aws:ec2:*:*:subnet/*",
+      "Condition": { "StringEquals": { "ec2:CreateAction": "CreateSubnet" } }
+    }
+  ]
+}
+```
+
+The role that the Geass stack makes already has these permissions. It can also turn on the Africa (Cape Town) Region,
+and no other Region.
+
+### A role that Geass assumes
+
+The connection can hold only `roleArn`, the ARN of a role in your account. Geass then gets credentials for the role
+when it needs them, and renews them before they expire. The role must trust the AWS account of Geass, with your
+organization's external ID. The **Create on AWS** step in the console makes such a role. See
+[Create the server in your AWS account](/docs/getting-started/add-servers/#create-the-server-in-your-aws-account).
 
 ### Temporary credentials
 

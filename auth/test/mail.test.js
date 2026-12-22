@@ -1,5 +1,5 @@
-// Email checks and password resets against a local Mailpit (SMTP on 1025, API on 8025). Needs TEST_DATABASE_URL, which
-// the test empties. It reads only the messages sent to its own addresses, and deletes none.
+// Codes by email against a local Mailpit (SMTP on 1025, API on 8025). Needs TEST_DATABASE_URL, which the test empties. It
+// reads only the messages sent to its own addresses, and deletes none.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -32,49 +32,68 @@ before(async () => {
 after(() => server?.close());
 
 const cookieOf = (res) => res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
-const post = (path, body, cookie = "") =>
-  fetch(U + path, { method: "POST", redirect: "manual", headers: { "content-type": "application/json", origin: U, cookie }, body: JSON.stringify(body) });
+const hasSession = (res) => res.headers.getSetCookie().some((c) => c.startsWith("better-auth.session_token=") && !c.includes("Max-Age=0"));
+const post = (path, body, headers = {}) =>
+  fetch(U + "/auth/api" + path, { method: "POST", redirect: "manual", headers: { "content-type": "application/json", origin: U, ...headers }, body: JSON.stringify(body) });
+const signUp = { "x-geass-sign-up": "1" };
+const address = (name) => `${name}-${randomBytes(4).toString("hex")}@mail.test`;
 
-// linkIn waits for a message to the address with the subject, and returns the first link in it.
-async function linkIn(to, subject) {
-  for (let i = 0; i < 50; i++) {
+// messageTo waits for the newest message to the address with the subject, and returns it.
+async function messageTo(to, subject, tries = 50) {
+  for (let i = 0; i < tries; i++) {
     const found = await (await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${to}" subject:"${subject}"`)}`)).json();
-    if (found.messages?.length) {
-      const message = await (await fetch(`${mailpit}/api/v1/message/${found.messages[0].ID}`)).json();
-      return message.Text.match(/https?:\/\/\S+/)[0];
-    }
+    if (found.messages?.length) return (await fetch(`${mailpit}/api/v1/message/${found.messages[0].ID}`)).json();
     await new Promise((r) => setTimeout(r, 200));
   }
   throw new Error(`no "${subject}" mail to ${to}`);
 }
+const mailTo = async (to, subject, tries) => (await messageTo(to, subject, tries)).Text;
+const codeTo = async (to) => (await mailTo(to, "is your Geass code")).match(/\b\d{6}\b/)[0];
 
-test("a new account signs in only after its email is confirmed", { skip }, async () => {
-  const email = `ada-${randomBytes(4).toString("hex")}@mail.test`;
-  const up = await post("/auth/api/sign-up/email", { name: "Ada", email, password: "correct horse battery" });
-  assert.equal(up.status, 200);
-  assert.equal((await up.json()).token, null, "no session before the email is confirmed");
-  assert.equal((await post("/auth/api/sign-in/email", { email, password: "correct horse battery" })).status, 403);
+test("the create-account page makes an account with a name and a code by email", { skip }, async () => {
+  const email = address("eve");
+  assert.equal((await post("/email-otp/send-verification-otp", { email, type: "sign-in" }, signUp)).status, 200);
+  const first = await messageTo(email, "is your Geass code");
+  assert.match(first.Text, /create your Geass account/);
+  assert.match(first.HTML, new RegExp(`>${first.Text.match(/\b\d{6}\b/)[0]}<`), "the HTML part has the code");
 
-  const verify = await fetch(await linkIn(email, "Confirm your Geass email"), { redirect: "manual" });
-  assert.ok(verify.status === 302 || verify.status === 200, `verify answered ${verify.status}`);
-  const session = await (await fetch(U + "/auth/api/get-session", { headers: { cookie: cookieOf(verify) } })).json();
-  assert.equal(session.user.emailVerified, true);
-  assert.equal((await post("/auth/api/sign-in/email", { email, password: "correct horse battery" })).status, 200);
+  const nameless = await post("/sign-in/email-otp", { email, otp: await codeTo(email) });
+  assert.equal(nameless.status, 400, "an account needs the name from the create-account page");
+  assert.equal((await nameless.json()).code, "NAME_REQUIRED");
+
+  await post("/email-otp/send-verification-otp", { email, type: "sign-in" }, signUp);
+  await new Promise((r) => setTimeout(r, 300));
+  const made = await post("/sign-in/email-otp", { email, name: "Eve", otp: await codeTo(email) });
+  assert.equal(made.status, 200);
+  assert.equal(hasSession(made), true);
+  const session = await (await fetch(U + "/auth/api/get-session", { headers: { cookie: cookieOf(made) } })).json();
+  assert.equal(session.user.name, "Eve");
+  assert.equal(session.user.emailVerified, true, "the code confirmed the email");
+  assert.equal((await post("/organization/create", { name: "Eve Co", slug: `eve-${randomBytes(3).toString("hex")}` }, { cookie: cookieOf(made) })).status, 200);
 });
 
-test("a password is reset through the emailed link", { skip }, async () => {
-  const email = `bob-${randomBytes(4).toString("hex")}@mail.test`;
-  await post("/auth/api/sign-up/email", { name: "Bob", email, password: "correct horse battery" });
-  await fetch(await linkIn(email, "Confirm your Geass email"), { redirect: "manual" });
+test("the sign-in page sends a code only to an account, and a code works once", { skip }, async () => {
+  const email = address("cy");
+  await post("/email-otp/send-verification-otp", { email, type: "sign-in" }, signUp);
+  await post("/sign-in/email-otp", { email, name: "Cy", otp: await codeTo(email) });
+  await new Promise((r) => setTimeout(r, 300));
 
-  assert.equal((await post("/auth/api/request-password-reset", { email, redirectTo: "/auth/reset-password" })).status, 200);
-  const reset = await fetch(await linkIn(email, "Reset your Geass password"), { redirect: "manual" });
-  const target = new URL(reset.headers.get("location"), U);
-  assert.equal(target.pathname, "/auth/reset-password");
-  const token = target.searchParams.get("token");
-  assert.ok(token);
-  assert.equal((await post("/auth/api/reset-password", { newPassword: "a brand new password", token })).status, 200);
-  assert.equal((await post("/auth/api/sign-in/email", { email, password: "correct horse battery" })).status, 401);
-  assert.equal((await post("/auth/api/sign-in/email", { email, password: "a brand new password" })).status, 200);
-  assert.equal((await post("/auth/api/reset-password", { newPassword: "another one entirely", token })).status, 400, "a link works once");
+  assert.equal((await post("/email-otp/send-verification-otp", { email, type: "sign-in" })).status, 200);
+  assert.match(await mailTo(email, "is your Geass code"), /sign in to Geass/);
+  const code = await codeTo(email);
+  const wrong = await post("/sign-in/email-otp", { email, otp: code === "000000" ? "111111" : "000000" });
+  assert.notEqual(wrong.status, 200);
+  assert.equal(hasSession(wrong), false);
+  const right = await post("/sign-in/email-otp", { email, otp: code });
+  assert.equal(right.status, 200);
+  assert.equal(hasSession(right), true);
+  assert.equal((await post("/sign-in/email-otp", { email, otp: code })).status, 400, "a code works once");
+
+  const stranger = address("nobody");
+  assert.equal((await post("/email-otp/send-verification-otp", { email: stranger, type: "sign-in" })).status, 200, "the answer does not tell who has an account");
+  await assert.rejects(mailTo(stranger, "is your Geass code", 15), "no code to an email without an account");
+
+  for (const path of ["/email-otp/verify-email", "/forget-password/email-otp", "/email-otp/reset-password", "/email-otp/change-email"]) {
+    assert.equal((await post(path, { email, otp: code })).status, 404, `${path} is closed`);
+  }
 });
