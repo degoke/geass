@@ -944,12 +944,6 @@ spec:
                         type: string
                     type: object
                     x-kubernetes-map-type: atomic
-                  retentionHours:
-                    description: RetentionHours bounds archived application and deployment
-                      logs.
-                    format: int32
-                    minimum: 1
-                    type: integer
                 type: object
               metrics:
                 description: Metrics configures optional Prometheus scraping.

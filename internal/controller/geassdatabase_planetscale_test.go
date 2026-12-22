@@ -399,6 +399,11 @@ func TestPlanetScaleGivesUpOnADatabaseThatNeverBecomesReady(t *testing.T) {
 	for range platform.ReconcileFailureThreshold - 1 {
 		require.Contains(t, env.reconcile(t), messagePlanetScaleTimedOut)
 	}
+	var streak geassv1alpha1.GeassDatabase
+	require.NoError(t, env.r.Get(context.Background(), client.ObjectKeyFromObject(env.db), &streak))
+	started := metav1.NewTime(time.Now().Add(-platform.ReconcileFailureMinDuration))
+	streak.Status.ReconcileRetry.ReconcileFailureStarted = &started
+	require.NoError(t, env.r.Status().Update(context.Background(), &streak))
 	require.Contains(t, env.reconcile(t), "Provisioning failed after repeated errors")
 	var failed geassv1alpha1.GeassDatabase
 	require.NoError(t, env.r.Get(context.Background(), client.ObjectKeyFromObject(env.db), &failed))

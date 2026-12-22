@@ -14,8 +14,8 @@ This page tells you where to find each one, how long Geass keeps the data, and w
 
 ## Before you start
 
-- Metrics need the monitoring add-on. The installer turns it on.
-- Log history needs the logging add-on. The installer also turns it on. Live logs need no add-on.
+- Metrics need the monitoring add-on. It is off on a new cluster. To turn it on, see [Change the add-ons](#change-the-add-ons).
+- Log history needs the logging add-on. A new cluster has it on. Live logs need no add-on.
 - Every signed-in user can see metrics. Logs and the terminal need an admin. See [Who can see what](#who-can-see-what).
 
 ## Metrics
@@ -55,7 +55,7 @@ A service can publish its own Prometheus metrics on `/metrics`. To collect them,
 2. Open **Deploy**.
 3. Under **Metrics**, turn on **Enable metrics**.
 
-The change applies immediately. Geass collects the metrics, but the dashboard does not chart them. To query them, use Prometheus itself. See [Under the hood](#under-the-hood).
+The change applies immediately. Geass collects the metrics, but the dashboard does not chart them. You cannot query them yet.
 
 If the monitoring add-on is off, a service with **Enable metrics** on cannot become ready. Its status says "metrics are enabled but Prometheus Operator is not installed in this cluster".
 
@@ -66,7 +66,7 @@ geass metrics web --window 6h
 geass metrics orders --kind databases
 ```
 
-From a script, call `GET /api/apps/<service>/metrics?window=1h`. The `window` is `15m`, `1h`, `6h`, or `24h`. Projects, databases, and the cluster have the same endpoints. See the [REST API](/docs/reference/rest-api/) and [CLI commands](/docs/reference/cli/).
+From a script, call `GET /api/v1/apps/<service>/metrics?window=1h`. The `window` is `15m`, `1h`, `6h`, or `24h`. Projects, databases, and the cluster have the same endpoints. See the [REST API](/docs/reference/rest-api/) and [CLI commands](/docs/reference/cli/).
 
 ## Logs
 
@@ -121,7 +121,7 @@ History shows 500 lines by default, and 3,000 at most. The **Level** filter look
 geass logs web -f --level error --since 15m
 ```
 
-A script can read logs with a workspace token that has the admin or observer role. The endpoints are `/api/projects/<project>/logs` and `/api/projects/<project>/logs/history`. See the [REST API](/docs/reference/rest-api/).
+A script can read logs with a workspace token that has the admin or observer role. The endpoints are `GET /api/v1/projects/<project>/logs` and `GET /api/v1/projects/<project>/logs/history`. See the [REST API](/docs/reference/rest-api/).
 
 ### Build and deploy logs
 
@@ -158,13 +158,13 @@ Geass runs the statement and shows the output. For Redis, a command cannot have 
 | Project logs and history | No | Yes | The logs of its own services only | Admin and observer |
 | Terminal and database console | No | Yes | No | Admin only |
 
-An observer token can read everything that a viewer can read, and also logs. It cannot change anything. Use it for a monitoring script. See [Users and tokens](/docs/guides/users-and-tokens/).
+An observer token can read everything that a viewer can read, and also logs. It cannot change anything. Use it for a monitoring script. See [People and API tokens](/docs/guides/users-and-tokens/).
 
 A project cannot read the metrics or logs of another project. Geass builds every query from the project that you open, never from the request. The services of a project also cannot reach the metrics store or the log store. See [Network isolation](/docs/guides/network-isolation/).
 
 ## Metrics and alerts for the operator
 
-The **Geass health** section of the **Usage** page charts Geass itself. Look at it when the platform is slow, for example when a deploy is slow to start.
+The **Geass health** section of the **Usage** page charts Geass itself. The charts need the monitoring add-on. Look at it when the platform is slow, for example when a deploy is slow to start.
 
 | Chart | Shows |
 | --- | --- |
@@ -183,13 +183,13 @@ When the monitoring add-on is on, Geass also watches itself. It sends these aler
 | `GeassReconcileErrors` | Geass fails more than 0.05 changes per second. | 15 minutes |
 | `GeassSlowReconciles` | The slowest 1% of changes take more than 30 seconds. | 15 minutes |
 | `GeassWorkqueueBacklog` | More than 25 changes wait. | 15 minutes |
-| `GeassOperatorMemoryHigh` | Geass uses more than 700 MiB of its 1 GiB. See [Cluster size](/docs/operations/sizing/). | 15 minutes |
+| `GeassOperatorMemoryHigh` | Geass uses more than 700 MiB of its 1 GiB. | 15 minutes |
 | `GeassAPIServerSlow` | The slowest 1% of answers from the cluster take more than one second. | 10 minutes |
 | `GeassAPIServerErrors` | More than 1 in 20 requests to the cluster fail. | 10 minutes |
 
 ## Change the add-ons
 
-Both add-ons are on by default. To change them, you must be an admin.
+On a new cluster, **Logs** is on and **Metrics** is off. To change them, you must be an admin.
 
 1. Open **Settings** → **Add-ons**.
 2. Find **Metrics** or **Logs**.
@@ -225,41 +225,6 @@ geass addons disable logging
 geass addons retry monitoring
 ```
 
-## Send metrics and logs outside the cluster
-
-Geass can also send metrics and logs to stores outside the cluster. Then the dashboard reads from those stores. Use this setting in these cases:
-
-- You run many clusters and keep their data in one place.
-- The [dashboard runs outside the cluster](/docs/operations/dashboard-only/) and cannot reach the stores inside it.
-
-The dashboard and the command line have no screen for this setting yet. See [Send to outside stores on the server](#send-to-outside-stores-on-the-server) under Under the hood.
-
-Know these requirements:
-
-- The metrics store must accept Prometheus remote write and answer Prometheus queries. Examples are Mimir, Cortex, and VictoriaMetrics.
-- The log store must be VictoriaLogs, or speak its API. Loki is not supported.
-
-Know these limits:
-
-- The stores in the cluster continue to keep their own copy.
-- The **Alerts** page still reads the alert sender in the cluster.
-- Metrics of projects that require compliance tags are sent. Their logs are not.
-- The store must have a certificate that is trusted by default. You cannot add your own certificate authority.
-- You can name one metrics store and one log store.
-- The dashboard does not fall back to the stores in the cluster when an outside store fails.
-
-:::caution
-Change this setting one step at a time, and wait about two minutes after each change. Three fast changes once stopped the monitoring add-on for five minutes. During that time, no new service could start. See [Troubleshooting](#troubleshooting).
-:::
-
-:::note
-Geass was tested against VictoriaMetrics and VictoriaLogs. Mimir, Cortex, Thanos, and a multi-tenant VictoriaMetrics were not tested.
-:::
-
-## Clusters at more than one provider
-
-In a [cluster at more than one provider](/docs/operations/multi-provider/), the service, project, and database charts cover every server. This needs TCP port 10250 open between the servers. Live logs need the same port. The **Machines busy (CPU)** and **Machines memory in use** charts cover only the server that runs monitoring.
-
 ## Troubleshooting
 
 **Charts say "Metrics are not available yet".**
@@ -289,78 +254,8 @@ The five-minute session ended, or the service stopped. Connect again. If you run
 **The terminal says "pod is not running" or "a running pod and container are required".**
 The copy stopped before you connected. Select a running copy in the **Pod** menu.
 
-**Charts or history say that the store outside the cluster "cannot be used", "refused Geass's credentials", or "is not answering".**
-These messages are about the store in [Send metrics and logs outside the cluster](#send-metrics-and-logs-outside-the-cluster):
-
-- "Cannot be used" means that the address, the tenant header, or the secret is not correct. The Geass log says which.
-- "Refused" means that the store answered 401 or 403. Check the token or the password, and the tenant.
-- "Not answering" means that the dashboard could not reach the store.
-
-**Every project says "Referenced GeassCluster is not ready" after you changed the outside stores.**
+**Every project says that the cluster is not ready after you changed an add-on.**
 The installation of the monitoring add-on stopped. Open **Settings** → **Add-ons**. If **Metrics** says **Failed**, click **Retry install**.
-
-## Under the hood
-
-These commands show the add-ons and the terminal sessions:
-
-```bash
-kubectl -n monitoring get pods
-kubectl -n geass-logging get pods,pvc
-kubectl -n geass-system get geassconsolesessions
-kubectl -n geass-system logs deploy/geass-controller-manager -c manager | grep -i external
-```
-
-- Metrics are in Prometheus at `http://geass-kube-prometheus-stac-prometheus.monitoring.svc:9090`. Prometheus has a 5 GiB volume.
-- Log history is in VictoriaLogs at `http://geass-victorialogs.geass-logging.svc:9428`. Fluent Bit on each server sends the logs.
-- **Enable metrics** creates a `ServiceMonitor` named `<service>-metrics`. A manifest can change the path and the port with `spec.metrics.path` and `spec.metrics.port`.
-- The alerts on Geass itself are in the `PrometheusRule` `geass-operator` in `monitoring`.
-- On servers that Geass installs, K3s keeps five log files of 50 MiB for each container. A server that you joined yourself keeps the default of 10 MiB.
-- The **Copy kubectl command** button on the **Console** tab copies a `kubectl exec` command for the same copy.
-- To set a Prometheus or log store at another address, set `spec.prometheusURL` on the platform configuration, or `GEASS_PROMETHEUS_URL` and `GEASS_LOGS_URL` on Geass.
-
-### The add-on settings
-
-The **Add-ons** page changes the fields under `spec.addons` of the `GeassCluster` named `default`. The operator writes the state of each add-on to `status.addons`.
-
-| Setting | Values |
-| --- | --- |
-| `spec.addons.monitoring.enabled` | `true` (the default) or `false`. |
-| `spec.addons.monitoring.profile` | `lite` (the default) or `full`. |
-| `spec.addons.logging.enabled` | `true` or `false`. |
-| `spec.addons.logging.retentionDays` | 1 to 90. The default is 7. |
-
-**Retry install** deletes the suspended install job of the chart, for example `helm-install-geass-kube-prometheus-stack` in `kube-system`. K3s then makes a new job, which finishes in about one minute.
-
-### Send to outside stores on the server
-
-With access to the cluster, set `spec.observability.external` on the platform configuration:
-
-```yaml title="platform.yaml (the observability part)"
-spec:
-  observability:
-    external:
-      metrics:
-        remoteWriteURL: https://metrics.example.com/api/v1/push
-        queryURL: https://metrics.example.com/prometheus
-        tenant: acme
-        credentialRef:
-          name: observability-credentials
-      logs:
-        pushURL: https://logs.example.com
-        queryURL: https://logs.example.com
-        accountID: 42
-        projectID: 0
-        retentionDays: 30
-        credentialRef:
-          name: observability-credentials
-```
-
-```bash
-sudo k3s kubectl -n geass-system create secret generic observability-credentials --from-literal=token="$TOKEN"
-sudo k3s kubectl -n geass-system edit geassplatformconfig platform
-```
-
-The secret holds a `token`, or a `username` and a `password`. Every field is optional. For each field, see [GeassPlatformConfig](/docs/reference/resources/geass-platform-config/).
 
 ## Related
 
@@ -368,5 +263,5 @@ The secret holds a `token`, or a `username` and a `password`. Every field is opt
 - [Alerts](/docs/guides/alerts/)
 - [Network isolation](/docs/guides/network-isolation/)
 - [Compliance node tags](/docs/guides/compliance-tags/)
-- [Users and tokens](/docs/guides/users-and-tokens/)
+- [People and API tokens](/docs/guides/users-and-tokens/)
 - [Troubleshooting](/docs/operations/troubleshooting/)

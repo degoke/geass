@@ -15,11 +15,12 @@ and connect an agent, read [MCP server for AI agents](/docs/guides/mcp-server/).
   command line, or `dev` when the build did not set one.
 - **Instructions.** When an agent connects, the server sends it a short briefing. See [Instructions](#instructions).
 - **Transports.** Standard input and output, or Streamable HTTP with `--listen`.
-- **40 tools in all**, or 38 without the two that delete (`delete_resource` and `delete_node_pool`). The tools that an
+- **44 tools in all**, or 42 without the two that delete (`delete_resource` and `delete_node_pool`). The tools that an
   agent sees depend on its token. See [Which tools an agent sees](#which-tools-an-agent-sees).
 
 Each tool takes a JSON object. The server rejects an argument that is not in the schema of the tool. The result of a
-tool is one block of text. The text is indented JSON for all tools except `get_logs`, which returns plain lines. If a
+tool is one block of text. The text is indented JSON for all tools except `get_logs` and `run_logs`, which return
+plain lines. If a
 result is longer than 60,000 characters, the server cuts it. The result then ends with
 `... (cut: the result was too long; narrow it with the tool's options)`.
 
@@ -61,6 +62,9 @@ A deploy that fails while the agent waits for it is not an error. It is a result
 | [`get_logs`](#get_logs) | Recent log lines of a service | Read only, with logs | read-only |
 | [`deployment_logs`](#deployment_logs) | Build and deploy logs of one deployment | Read only, with logs | read-only |
 | [`list_variables`](#list_variables) | Names of the variables of a service | Read only, with logs | read-only |
+| [`resource_events`](#resource_events) | What the cluster reported about a service, database, bucket, or logical database | Read only, with logs | read-only |
+| [`list_runs`](#list_runs) | The runs of a function's schedules, a database's backups and restores, or a logical database | Read only, with logs | read-only |
+| [`run_logs`](#run_logs) | The output of one run | Read only, with logs | read-only |
 | [`list_databases`](#list_databases) | Lists databases | Any workspace token | read-only |
 | [`get_database`](#get_database) | The settings and status of one database | Any workspace token | read-only |
 | [`database_connection`](#database_connection) | Host, port, database, and user | Full access | read-only |
@@ -73,6 +77,7 @@ A deploy that fails while the agent waits for it is not an error. It is a result
 | [`deploy_app`](#deploy_app) | Deploys the pending changes of a service | Full access or project token | |
 | [`rebuild_app`](#rebuild_app) | Runs the build of a repository service again, and rolls it out | Full access or project token | |
 | [`rollback_app`](#rollback_app) | Returns a service to an earlier deployment | Full access or project token | |
+| [`update_app`](#update_app) | Changes the host, routes, start command, or commit of a service | Full access or project token | idempotent |
 | [`scale_app`](#scale_app) | Sets the number of copies | Full access or project token | idempotent |
 | [`set_sleep_when_idle`](#set_sleep_when_idle) | Makes a service sleep when idle, or stay running | Full access or project token | idempotent |
 | [`set_variable`](#set_variable) | Sets a variable or secret | Full access or project token | idempotent |
@@ -101,7 +106,8 @@ A deploy that fails while the agent waits for it is not an error. It is a result
 
 If a row says **Any token**, a project token can use the tool for services in its own environment.
 **Any workspace token** means that a project token cannot use the tool. **Read only, with logs** also covers
-**Full access** and a project token. See [Users and API tokens](/docs/guides/users-and-tokens/).
+**Full access** and a project token. A project token can read events and runs only for the services of its
+environment. See [People and API tokens](/docs/guides/users-and-tokens/).
 
 ## Which tools an agent sees
 
@@ -115,12 +121,12 @@ The server does not register a tool that a token cannot use. Thus, the agent nev
 | Token | Tools |
 | --- | --- |
 | **Read only** (`viewer`) | `whoami`, `list_projects`, `list_apps`, `get_app`, `app_status`, `app_deployments`, `app_metrics`, `list_databases`, `get_database`, `list_buckets`, `list_nodes`, `project_compliance`, `project_network`, `project_quota`, `compute_providers`, `cloud_connections`, `node_pools`, `node_pool` (18) |
-| **Read only, with logs** (`observer`) | The 18 above, plus `get_logs`, `deployment_logs`, and `list_variables` (21) |
-| **Full access** (`admin`) | All except the two that delete (38), and `delete_resource` and `delete_node_pool` with `--allow-delete` (40) |
-| **Full access** with `--read-only` | The 21 of an `observer`, plus `database_connection` and `cloud_sizes` (23). |
-| Project token | `whoami`, `list_apps`, `get_app`, `app_status`, `app_deployments`, `app_metrics`, `get_logs`, `deployment_logs`, `list_variables`, `deploy_app`, `rebuild_app`, `rollback_app`, `scale_app`, `set_sleep_when_idle`, `set_variable`, `unset_variable`, `set_function_trigger`, `remove_function_trigger`, `invoke_function` (19) |
+| **Read only, with logs** (`observer`) | The 18 above, plus `get_logs`, `deployment_logs`, `list_variables`, `resource_events`, `list_runs`, and `run_logs` (24) |
+| **Full access** (`admin`) | All except the two that delete (42), and `delete_resource` and `delete_node_pool` with `--allow-delete` (44) |
+| **Full access** with `--read-only` | The 24 of an `observer`, plus `database_connection` and `cloud_sizes` (26). |
+| Project token | `whoami`, `list_apps`, `get_app`, `app_status`, `app_deployments`, `app_metrics`, `get_logs`, `deployment_logs`, `list_variables`, `resource_events`, `list_runs`, `run_logs`, `deploy_app`, `rebuild_app`, `rollback_app`, `update_app`, `scale_app`, `set_sleep_when_idle`, `set_variable`, `unset_variable`, `set_function_trigger`, `remove_function_trigger`, `invoke_function` (23) |
 
-A project token with `--read-only` gets the first nine tools in its list. The server hides tools only for
+A project token with `--read-only` gets the first twelve tools in its list. The server hides tools only for
 convenience. The API checks the token on each call. Thus, a tool that the agent sees can still fail with a `403` for
 something that the token cannot reach. An example is `app_metrics` with `kind` set to `databases` for a project
 token.
@@ -248,7 +254,7 @@ Shows whether a service is up and what its last deploy did. To learn whether a d
 | `url` | Its public address, when it has one. |
 | `ready` | `true` when `state` is `ready`. |
 | `pendingChanges` | How many changes wait for a deploy. |
-| `replicas` | `desired`, `ready`, and `available` copies. Present after the service has a Deployment. |
+| `replicas` | `desired`, `ready`, and `available` copies. Present after the first deploy. |
 | `sleeping` | `true` for a service that sleeps when idle and has stopped. It is waiting for a request, not down. |
 | `scaleToZero` | For a service that asked to sleep when idle: `idleSeconds` and `maxReplicas`. Also `active` and `message`, after the operator has said whether the service sleeps, and why not. |
 | `build` | The latest build: `name`, `phase` (`Pending`, `WaitingForCI`, `Running`, `Succeeded`, `Failed`, or `Cancelled`), `failureReason`, `sourceRevision`, `ciState`, `startedAt`, and `completedAt`. |
@@ -307,9 +313,9 @@ Shows CPU, memory, network, and request use over time for a service, a database,
 { "name": "web", "window": "1h" }
 ```
 
-## Logs and variables
+## Logs, events, and variables
 
-These three tools need a token that can read more than a **Read only** token. That is **Read only, with logs**,
+These six tools need a token that can read more than a **Read only** token. That is **Read only, with logs**,
 **Full access**, or a project token.
 
 ### `get_logs`
@@ -388,6 +394,74 @@ data as a secret.
   "env": [],
   "config": { "LOG_LEVEL": "info" }
 }
+```
+
+### `resource_events`
+
+Returns what the cluster reported about a service, database, bucket, or logical database, newest first. The events
+tell why a copy waits for a server, cannot pull its image, is over a limit, or crashed. Read them when something does
+not start.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `kind` | string | no | `apps` (the default), `databases`, `object-stores`, or `logical-databases`. |
+| `name` | string | yes | The name of the resource. |
+
+- **Needs:** Read only, with logs, Full access, or a project token (for its own services). **Calls:**
+  `GET /{kind}/{name}/events`.
+- **Returns:** a list of events, each with `time`, `type` (`Normal` or `Warning`), `reason`, `message`, `object`, and
+  `count`. The cluster keeps events for about an hour, and the list has at most 100 events.
+
+```json title="Example call"
+{ "kind": "apps", "name": "web" }
+```
+
+### `list_runs`
+
+Lists the runs of a resource, newest first, with why a run failed. A run is one scheduled call of a function, one
+backup or restore of a database, or the creation or removal of a logical database.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `kind` | string | no | `apps` (the default), `databases`, `object-stores`, or `logical-databases`. |
+| `name` | string | yes | The name of the resource. |
+
+- **Needs:** Read only, with logs, Full access, or a project token (for its own services). **Calls:**
+  `GET /{kind}/{name}/runs`.
+- **Returns:** a list of at most 50 runs, each with `name`, `what`, `status`, `message`, `startedAt`, and
+  `finishedAt`. `status` is `Pending`, `Running`, `Succeeded`, or `Failed`. `what` says what the run did, for example
+  `Schedule nightly`, `Backup`, or `Restore`. The `name` is what `run_logs` takes.
+
+```json title="Example result"
+[
+  {
+    "name": "report-nightly-2941530",
+    "what": "Schedule nightly",
+    "status": "Succeeded",
+    "startedAt": "2026-10-12T03:00:04Z",
+    "finishedAt": "2026-10-12T03:00:09Z"
+  }
+]
+```
+
+### `run_logs`
+
+Returns the output of one run that `list_runs` names.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `kind` | string | no | `apps` (the default), `databases`, or `logical-databases`. |
+| `name` | string | yes | The name of the resource. |
+| `run` | string | yes | The run, as `list_runs` names it. |
+
+- **Needs:** Read only, with logs, Full access, or a project token (for its own services). **Calls:**
+  `GET /{kind}/{name}/runs/{run}/logs`.
+- **Returns:** plain text, one line for each output line, oldest first, as `<time in RFC 3339> <text>`. The tool keeps
+  only the last 500 lines. The cluster keeps the output only until it removes the run. When nothing is left, the tool
+  returns `The run has no output left on the server.`
+
+```text title="Example result"
+2026-10-12T03:00:05Z Sent 42 reports
 ```
 
 ## Databases, buckets and nodes
@@ -630,6 +704,35 @@ Returns a service to an earlier deployment.
   a function, because you cannot roll back a function.
 - A rollback records its own deployment. Thus, a second call with no `deployment` goes to the entry before that one.
   To select the deployment, pass `deployment`.
+
+### `update_app`
+
+Changes the main host of a service, its routes beside the main host, its start command and arguments, or the commit
+that it builds. Name only what changes. The host and the routes take effect immediately. The other settings apply at
+the next deploy, or now with `deploy`.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `app` | string | yes | The service. |
+| `host` | string | no | The main public hostname. |
+| `routes` | list of strings | no | The routes beside the main host, each `host` or `host/path`. An empty list removes them. |
+| `command` | string | no | The start command, split as a shell splits words. |
+| `args` | string | no | The arguments of the start command, split the same way. Quote an argument that holds a space. |
+| `commit` | string | no | For a service built from a repository: build only this commit. An empty string follows the branch again. |
+| `deploy` | boolean | no | Deploy now, so that every setting applies. |
+
+- **Calls:** `PATCH /apps/{app}` with `host`, `routes` (one route on each line), `command`, `args`, `commit`, and
+  `deploy`, for the arguments that you give.
+- **Returns:** the pending state that `PATCH /apps/{app}` answers. See
+  [Service settings](/docs/reference/rest-api/#service-settings).
+- If you name nothing to change, the call fails with `name something to change: host, routes, command, args or
+  commit`.
+- The tool never takes a registry login. To give a service a login to its registry, use the dashboard or
+  [`geass apps update`](/docs/reference/cli/#geass-apps-update).
+
+```json title="Example call"
+{ "app": "web", "routes": ["www.example.com", "example.com/docs"] }
+```
 
 ### `set_project_quota`
 
@@ -1021,5 +1124,5 @@ data.
 - [MCP server for AI agents](/docs/guides/mcp-server/)
 - [CLI commands](/docs/reference/cli/)
 - [Command line](/docs/guides/command-line/)
-- [Users and API tokens](/docs/guides/users-and-tokens/)
+- [People and API tokens](/docs/guides/users-and-tokens/)
 - [REST API](/docs/reference/rest-api/)

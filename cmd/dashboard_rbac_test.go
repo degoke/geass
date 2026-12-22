@@ -1,17 +1,5 @@
 /*
-Copyright 2026 Adegoke Adewoye.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Copyright 2026 Adegoke Adewoye. All rights reserved.
 */
 
 package main
@@ -59,6 +47,9 @@ func grants(role rbacv1.ClusterRole, group, resource, verb string) bool {
 	return false
 }
 
+// managementOnlyKinds run only on a Geass management cluster, which has no dashboard.
+var managementOnlyKinds = map[string]bool{"geasscontrolplanes": true}
+
 func TestTheDashboardRoleCoversEveryKindOfTheAPI(t *testing.T) {
 	role := dashboardRole(t)
 	crds, err := filepath.Glob(filepath.Join("..", "config", "crd", "bases", "geass.geass.dev_*.yaml"))
@@ -75,6 +66,9 @@ func TestTheDashboardRoleCoversEveryKindOfTheAPI(t *testing.T) {
 			} `json:"spec"`
 		}
 		require.NoError(t, yaml.Unmarshal(raw, &crd))
+		if managementOnlyKinds[crd.Spec.Names.Plural] {
+			continue
+		}
 		for _, verb := range []string{"get", "list", "watch"} {
 			require.True(t, grants(role, "geass.geass.dev", crd.Spec.Names.Plural, verb),
 				"the dashboard role cannot %s %s: add the kind to config/dashboard-only/rbac.yaml", verb, crd.Spec.Names.Plural)

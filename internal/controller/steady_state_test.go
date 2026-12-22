@@ -46,7 +46,7 @@ func steadyStateReconciler(t *testing.T) (*GeassAppReconciler, *geassv1alpha1.Ge
 	ready := []metav1.Condition{{Type: platform.ConditionReady, Status: metav1.ConditionTrue}}
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: "default"}, Environments: []string{"production"}},
+		Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{"production"}},
 		Status:     geassv1alpha1.GeassProjectStatus{Conditions: ready},
 	}
 	cluster := &geassv1alpha1.GeassCluster{

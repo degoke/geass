@@ -334,8 +334,7 @@ func (s *Server) ensureRecoveredProject(ctx context.Context, name, displayName s
 	if !apierrors.IsNotFound(err) {
 		return false, err
 	}
-	cluster, err := s.defaultCluster(ctx)
-	if err != nil {
+	if _, err := s.defaultCluster(ctx); err != nil {
 		return false, err
 	}
 	for _, environment := range environments {
@@ -346,7 +345,7 @@ func (s *Server) ensureRecoveredProject(ctx context.Context, name, displayName s
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: systemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
-			DisplayName: firstNonEmptyString(displayName, name), ClusterRef: corev1.LocalObjectReference{Name: cluster},
+			DisplayName:  firstNonEmptyString(displayName, name),
 			Environments: environments, Network: geassv1alpha1.NewProjectNetwork(),
 		},
 	}

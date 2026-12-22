@@ -7,12 +7,10 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
-	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	"github.com/degoke/geass/pkg/platform"
@@ -79,9 +77,8 @@ func (r *GeassOrganizationReconciler) deleteBuildNamespace(ctx context.Context, 
 	return nil
 }
 
-// reconcileBuildNamespace writes the policy of the organization's build namespace, with its outbound limits, and holds the
-// namespace to the organization's limits, when it has one: one that has not been made yet gets both when its first build
-// makes it.
+// reconcileBuildNamespace writes the policy of the organization's build namespace, when it has one: one that has not been
+// made yet gets it when its first build makes it.
 func (r *GeassOrganizationReconciler) reconcileBuildNamespace(ctx context.Context, org *geassv1alpha1.GeassOrganization) error {
 	var ns corev1.Namespace
 	if err := r.Get(ctx, client.ObjectKey{Name: platform.OrgBuildNamespace(org.Name)}, &ns); err != nil {
@@ -90,23 +87,26 @@ func (r *GeassOrganizationReconciler) reconcileBuildNamespace(ctx context.Contex
 	if ns.Labels[platform.LabelOrgBuild] != org.Name || !ns.DeletionTimestamp.IsZero() {
 		return nil
 	}
-	if err := applyOrgBuildPolicy(ctx, r.Client, org); err != nil {
-		return err
-	}
-	_, err := reconcileOrgBuildLimits(ctx, r.Client, org)
-	return err
+	return applyNetworkPolicy(ctx, r.Client, platform.OrgBuildPolicy(ns.Name, org.Name, nil))
 }
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *GeassOrganizationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).For(&geassv1alpha1.GeassOrganization{}).
-		// The limits and outbound limits the platform gives every organization are held in each build namespace.
-		Watches(&geassv1alpha1.GeassPlatformConfig{}, handler.EnqueueRequestsFromMapFunc(allOrganizations(r.Client)),
-			builder.WithPredicates(predicate.Or(tenantLimitsChanged(), tenantEgressChanged()))).
-		// A quota or LimitRange of a build namespace that is edited or deleted by hand is put back.
-		Watches(&corev1.ResourceQuota{}, handler.EnqueueRequestsFromMapFunc(organizationOfBuildLimit), builder.WithPredicates(buildLimitEdited())).
-		Watches(&corev1.LimitRange{}, handler.EnqueueRequestsFromMapFunc(organizationOfBuildLimit), builder.WithPredicates(buildLimitEdited())).
-		// So is the policy of a build namespace.
+		// The policy of a build namespace that is edited or deleted by hand is put back.
 		Watches(&networkingv1.NetworkPolicy{}, handler.EnqueueRequestsFromMapFunc(organizationOfBuildPolicy)).
 		Named("geassorganization").Complete(r)
+}
+
+// organizationOfBuildPolicy maps the policy of an organization's build namespace to the organization, so that one that
+// is edited or deleted by hand is put back. Any other policy maps to nothing.
+func organizationOfBuildPolicy(_ context.Context, obj client.Object) []ctrl.Request {
+	if obj.GetName() != platform.OrgBuildPolicyName {
+		return nil
+	}
+	org := obj.GetLabels()[platform.LabelOrgBuild]
+	if org == "" || obj.GetNamespace() != platform.OrgBuildNamespace(org) {
+		return nil
+	}
+	return []ctrl.Request{{NamespacedName: client.ObjectKey{Name: org, Namespace: platform.SystemNamespace}}}
 }

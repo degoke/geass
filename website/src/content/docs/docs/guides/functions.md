@@ -202,7 +202,14 @@ Each run sends `POST <path>` to the function, with the payload as the JSON body.
 - A [pull request environment](/docs/guides/pull-request-environments/) does not copy the schedules of a function. So a
   copy does not repeat the work for each open pull request.
 
-The dashboard does not show a history of runs. To read the result of a run, see [Under the hood](#under-the-hood).
+### See the runs
+
+The **Runs** tab of the function lists its scheduled runs, newest first, with their status. To read the answer of the
+function, or the error of a failed run, click the run. The cluster keeps the latest successful run and the three latest
+failed runs.
+
+From the command line, `geass apps runs report` lists the runs, and `geass apps runs report RUN` prints the output of
+one run. An agent uses the MCP tools `list_runs` and `run_logs`.
 
 ### Tell a schedule from a visitor
 
@@ -244,13 +251,13 @@ An agent uses the `set_function_trigger`, `remove_function_trigger`, and `invoke
 [Command line](/docs/guides/command-line/), [MCP server](/docs/guides/mcp-server/),
 [CLI commands](/docs/reference/cli/), and [MCP tools](/docs/reference/mcp-tools/).
 
-Through the REST API, `POST /api/apps/{id}/update` takes `functionMode`, `functionRuntime`, `functionCode`, and
-`functionTriggers`. `functionTriggers` is a JSON array of schedules. An empty value removes every schedule.
+Through the REST API, `PATCH /api/v1/apps/{id}` takes `functionMode`, `functionRuntime`, `functionCode`, and
+`functionTriggers`. `functionTriggers` is a JSON array of schedules. An empty string removes every schedule.
 
 ```bash title="Set the schedules of a function"
-curl -X POST https://geass.example.com/api/apps/report/update \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json" \
-  --data-urlencode 'functionTriggers=[{"name":"nightly","schedule":"0 3 * * *","path":"/nightly"}]'
+curl -X PATCH https://geass.example.com/api/v1/apps/report \
+  -H "Authorization: Bearer $GEASS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"functionTriggers": [{"name": "nightly", "schedule": "0 3 * * *", "path": "/nightly"}]}'
 ```
 
 ## Limits
@@ -288,8 +295,7 @@ greeting = os.environ.get("GREETING", "Hello")
 A variable change applies on the next deploy. A `PORT` variable on the **Variables** tab does not replace the `PORT`
 that Geass sets. To change the port, change the **Port** setting.
 
-To give a function a database connection, use **Add Reference**. The **Function with Postgres**
-[example template](/docs/guides/templates/#examples-to-copy) does this. See
+To give a function a database connection, use **Add Reference**. See
 [Environment variables and secrets](/docs/guides/environment-variables/).
 
 ## How functions differ from apps
@@ -343,7 +349,7 @@ you deploy.
 deployed and that nothing is pending. A draft runs no schedules.
 
 **A scheduled run fails.** The function answered with `400` or above, or did not answer within 120 seconds. A `404`
-means that the path of the schedule is wrong. To read the run, see [Under the hood](#under-the-hood).
+means that the path of the schedule is wrong.
 
 **A handler sees `trigger: "http"` for a scheduled run.** The function and the schedule do not agree about the token.
 Deploy the function again.
@@ -356,58 +362,11 @@ editor, save, and deploy.
 **You cannot open the Code tab.** Read-only users cannot see function code ("Your viewer role cannot view function
 code").
 
-## Under the hood
-
-A function is a `GeassApp` with `spec.source.function`. Geass keeps the code in the ConfigMap `<service ID>-function`
-in the namespace `<project ID>-<environment>`. Each schedule is a CronJob in the same namespace. The token is in the
-Secret `<service ID>-trigger`. The function gets no Kubernetes service account token.
-
-```bash title="Read the schedules of a function and their runs"
-kubectl -n proj-1a2b3c4d-production get cronjobs -l geass.dev/name=report
-kubectl -n proj-1a2b3c4d-production get jobs -l geass.dev/function-trigger=nightly
-kubectl -n proj-1a2b3c4d-production logs job/<job name>
-```
-
-Geass keeps the last successful run and the last three failed runs.
-
-```yaml title="report.yaml: a handler with two schedules"
-apiVersion: geass.geass.dev/v1alpha1
-kind: GeassApp
-metadata:
-  name: report
-  namespace: geass-system
-spec:
-  project: proj-1a2b3c4d
-  environment: production
-  source:
-    function:
-      runtime: node
-      mode: event
-      code: |
-        export async function handler(event) {
-          if (event.trigger === "cron") console.log("Run", event.triggerName, event.body);
-          return { ok: true, path: event.path };
-        }
-      triggers:
-        - name: nightly
-          schedule: "0 3 * * *"
-        - name: sync
-          schedule: "*/15 * * * *"
-          path: /sync
-          payload: '{"full":true}'
-  deploy:
-    enabled: true
-```
-
-Without `mode`, a function is in server mode. For what changes when you manage a service with a manifest, see
-[Apps](/docs/guides/apps/#manifest-and-api). For every field, see [GeassApp](/docs/reference/resources/geass-app/).
-
 ## Related
 
 - [Apps](/docs/guides/apps/)
 - [Sleep when idle](/docs/guides/scale-to-zero/)
 - [Environment variables and secrets](/docs/guides/environment-variables/)
-- [Templates](/docs/guides/templates/): the **Hello function** and **Function with Postgres** examples.
+- [Templates](/docs/guides/templates/)
 - [Domains and TLS](/docs/guides/domains-and-tls/)
 - [Command line](/docs/guides/command-line/) and [MCP server](/docs/guides/mcp-server/)
-- [GeassApp](/docs/reference/resources/geass-app/)

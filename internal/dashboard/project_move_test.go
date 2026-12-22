@@ -54,7 +54,7 @@ func moveWorld(t *testing.T, f *matrixFixture) {
 		&geassv1alpha1.GeassProject{
 			ObjectMeta: meta("pm1", nil),
 			Spec: geassv1alpha1.GeassProjectSpec{
-				DisplayName: "morning-beach", Org: orgA, ClusterRef: corev1.LocalObjectReference{Name: "default"}, Environments: []string{"production", "staging"},
+				DisplayName: "morning-beach", Org: orgA, Environments: []string{"production", "staging"},
 				SharedVariables: []geassv1alpha1.GeassSharedVariable{
 					{Name: "REGION_NAME", Environment: "production", Value: "eu"},
 					{Name: "SIGNING_SECRET", Environment: "production", SecretRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: "pm1-shared-secrets"}, Key: "production__SIGNING_SECRET"}},
@@ -320,7 +320,6 @@ func TestImportMakesADraftProjectAndNothingRunsOrIsSecret(t *testing.T) {
 	require.NoError(t, g.base.Get(context.Background(), client.ObjectKey{Name: answer.Project.ID, Namespace: platform.SystemNamespace}, &project))
 	require.Equal(t, orgB, project.Spec.Org, "the new project belongs to whoever imported it, and the bundle named no one")
 	require.Empty(t, project.Spec.Workspace)
-	require.Equal(t, "default", project.Spec.ClusterRef.Name)
 	require.Equal(t, []string{"production", "staging"}, project.Spec.Environments)
 	require.Equal(t, []geassv1alpha1.GeassSharedVariable{{Name: "REGION_NAME", Environment: "production", Value: "eu"}}, project.Spec.SharedVariables, "a secret shared variable is not made")
 	require.Nil(t, project.Spec.GitHubConnectionRef)

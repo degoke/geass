@@ -1,21 +1,21 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Menu } from "@mantine/core";
+import { Menu, Modal } from "@mantine/core";
 import { MoreVertical, Plus } from "lucide-react";
 import { action, api } from "@/lib/api";
-import { canMutate } from "@/lib/dashboard";
+import { canMutate, isHosted } from "@/lib/dashboard";
 import { alertUser, alertError, notify } from "@/lib/notify";
 import { useRefreshCompute, useServers } from "@/lib/compute";
 import { defaultRegion, describeTags, platformRegions } from "@/lib/placement";
 import { ClusterBackup } from "@/components/ClusterBackup";
 import { RecoverBackups } from "@/components/RecoverBackups";
 import { ClusterVersion } from "@/components/ClusterVersion";
-import { useHidden } from "@/lib/options";
-import { managedFor } from "@/lib/managed";
 import { HAReadinessSection } from "@/components/HAReadinessSection";
 import { NodePlacementDialog } from "@/components/NodePlacementDialog";
 import { ServerHostKeysDialog } from "@/components/ServerHostKeysDialog";
 import { AddServerSheet } from "@/components/compute/AddServerSheet";
+import { AddServerCommand } from "@/components/AddServerCommand";
+import { useConsole } from "@/lib/console";
 import { Callout, ConfirmDelete } from "@/components/compute/ComputeBits";
 import { UsagePanel } from "@/components/UsagePanel";
 import { CLUSTER_CHARTS, OPERATOR_CHARTS, ServiceMetrics } from "@/components/ServiceMetrics";
@@ -37,7 +37,7 @@ function DefaultRegionSection({ data, reload, mutable }) {
       .finally(() => setBusy(false));
   };
   return (
-    <PageSection title="Regions" description="A project runs only on nodes in its region.">
+    <PageSection title="Regions" description="A project runs only on nodes in its region." actions={<Badge tone="warning">Experimental</Badge>}>
       <Field label="Default region">
         <Select value={current} onChange={choose} disabled={!mutable || busy} aria-label="Default region">
           <option value="">No default (any node)</option>
@@ -128,12 +128,12 @@ const CORDONED_BY = { upgrade: "to upgrade it", pool: "to empty it" };
  * What can be done to a server. A server that failed to join shows Retry in the row, because that is what to do next.
  * The rest are in a menu, so a row stays narrow however many apply.
  */
-function RowActions({ row, manage, working, onEdit, onToggleCordon, onRetry, onHostKeys, onRemove }) {
+function RowActions({ row, working, onEdit, onToggleCordon, onRetry, onHostKeys, onRemove }) {
   const cordonVerb = row.cordoned ? "Uncordon" : "Cordon";
-  const retry = manage && row.server?.canRetry;
+  const retry = row.server?.canRetry;
   const items = [];
   if (row.joined) items.push({ key: "edit", label: "Edit", onClick: onEdit });
-  if (row.joined && manage) {
+  if (row.joined) {
     items.push({
       key: "cordon",
       label: cordonVerb,
@@ -142,8 +142,8 @@ function RowActions({ row, manage, working, onEdit, onToggleCordon, onRetry, onH
       title: row.cordonedBy ? "Geass cordoned this server and uncordons it when it is done." : row.cordoned ? "Let new services start here again." : "Keep new services off this server. What runs here stays.",
     });
   }
-  if (row.server?.canUpdateHostKeys && manage) items.push({ key: "keys", label: "Update host keys", onClick: onHostKeys });
-  if (row.removable && manage) items.push({ key: "remove", label: "Remove", onClick: onRemove, danger: true });
+  if (row.server?.canUpdateHostKeys) items.push({ key: "keys", label: "Update host keys", onClick: onHostKeys });
+  if (row.removable) items.push({ key: "remove", label: "Remove", onClick: onRemove, danger: true });
   return (
     <span className="cp-row-actions">
       {retry ? (
@@ -172,8 +172,6 @@ function RowActions({ row, manage, working, onEdit, onToggleCordon, onRetry, onH
 export function ClusterCapacityPage({ data, reload, embedded = false }) {
   const capacity = data?.platform?.capacity || {};
   const mutable = canMutate(data);
-  const hideUpgrade = useHidden("upgrade");
-  const hideServers = useHidden("servers");
   const [editing, setEditing] = useState(null);
   const [addingServer, setAddingServer] = useState(false);
   const [removing, setRemoving] = useState(null);
@@ -182,6 +180,7 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
   const [hostKeys, setHostKeys] = useState(null);
   const [working, setWorking] = useState("");
   const servers = useServers().data || [];
+  const { data: consoleInfo } = useConsole(!embedded);
   const refreshCompute = useRefreshCompute();
   const cpuUsed = capacity.cpuAllocatableMillis ? Math.min(100, Math.round((capacity.cpuRequestedMillis / capacity.cpuAllocatableMillis) * 100)) : 0;
   const memUsed = capacity.memoryAllocatableBytes ? Math.min(100, Math.round((capacity.memoryRequestedBytes / capacity.memoryAllocatableBytes) * 100)) : 0;
@@ -323,12 +322,12 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
         </PageSection>
       )}
       <NetworkPolicySection data={data} />
-      {hideUpgrade ? null : <ClusterVersion data={data} />}
-      <ClusterBackup mutable={mutable} managed={managedFor(data, "installer")} />
+      {!isHosted(data) && <ClusterVersion data={data} />}
+      {!isHosted(data) && <ClusterBackup mutable={mutable} />}
       <RecoverBackups mutable={mutable} />
       <PageSection
         title="Nodes"
-        actions={mutable && !hideServers ? (
+        actions={mutable ? (
           <Button size="sm" variant="outline" leftSection={<Plus size={14} />} onClick={() => setAddingServer(true)}>Add server</Button>
         ) : null}
       >
@@ -368,7 +367,6 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
               render: (row) => (mutable ? (
                 <RowActions
                   row={row}
-                  manage={!hideServers}
                   working={working}
                   onEdit={() => setEditing(row.raw)}
                   onToggleCordon={() => toggleCordon(row)}
@@ -401,7 +399,13 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
       <HAReadinessSection data={data} />
       <NodePlacementDialog node={editing} data={data} reload={reload} onClose={() => setEditing(null)} />
       <ServerHostKeysDialog server={hostKeys} onClose={() => setHostKeys(null)} onSaved={refreshServers} />
-      <AddServerSheet opened={addingServer && !hideServers} onClose={() => setAddingServer(false)} />
+      {consoleInfo ? (
+        <Modal opened={addingServer} onClose={() => setAddingServer(false)} title="Add a server" size="lg" centered>
+          <AddServerCommand canConnect={consoleInfo.canConnect} />
+        </Modal>
+      ) : (
+        <AddServerSheet opened={addingServer} onClose={() => setAddingServer(false)} />
+      )}
       <ConfirmDelete
         opened={Boolean(removing)}
         title="Remove server?"

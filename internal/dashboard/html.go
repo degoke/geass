@@ -15,18 +15,12 @@ import (
 const systemNamespace = platform.SystemNamespace
 
 const (
-	hxRequestHeader          = "HX-Request"
-	hxRequestTrue            = "true"
 	formFieldName            = "name"
 	routeActionEdit          = "edit"
 	routeActionUpdate        = "update"
 	dashboardActionFailed    = "could not complete the request"
 	dashboardAuthUnavailable = "dashboard authentication is unavailable"
 )
-
-func isHXRequest(r *http.Request) bool {
-	return r.Header.Get(hxRequestHeader) == hxRequestTrue
-}
 
 func isDelete(r *http.Request) bool {
 	return r.Method == http.MethodPost && r.FormValue("_method") == "DELETE"
@@ -54,11 +48,6 @@ func conditionStatus(conditions []metav1.Condition, conditionType string) string
 func redirect(w http.ResponseWriter, r *http.Request, path string) {
 	if isJSONRequest(r) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-		return
-	}
-	if isHXRequest(r) {
-		w.Header().Set("HX-Redirect", path)
-		w.WriteHeader(http.StatusOK)
 		return
 	}
 	http.Redirect(w, r, path, http.StatusSeeOther)
@@ -146,15 +135,10 @@ func sameOriginRequestPath(r *http.Request, raw string) string {
 	return u.Path + "?" + u.RawQuery
 }
 
-// formReturnPath prefers the page the user was on (HX-Current-URL / Referer) over fallback.
+// formReturnPath prefers the page the user was on (Referer) over fallback.
 func formReturnPath(r *http.Request, fallback string) string {
-	for _, candidate := range []string{
-		r.Header.Get("HX-Current-URL"),
-		r.Header.Get("Referer"),
-	} {
-		if path := sameOriginRequestPath(r, candidate); path != "" {
-			return stripFlashParams(path)
-		}
+	if path := sameOriginRequestPath(r, r.Header.Get("Referer")); path != "" {
+		return stripFlashParams(path)
 	}
 	if strings.TrimSpace(fallback) == "" {
 		return "/"

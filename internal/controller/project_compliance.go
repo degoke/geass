@@ -114,3 +114,38 @@ func ensureComplianceMutation(ctx context.Context, c client.Client) error {
 	}
 	return err
 }
+
+// ensureMutationPolicy installs a mutating admission policy and its binding, and brings them up to date when a newer version
+// of the operator changes them (version is on both). It reports false, and installs nothing, on a cluster that has no
+// mutating admission policies (before Kubernetes 1.36). It never removes them: a policy whose namespaces ask for nothing
+// changes nothing.
+func ensureMutationPolicy(ctx context.Context, c client.Client, desiredPolicy *admissionv1.MutatingAdmissionPolicy, desiredBinding *admissionv1.MutatingAdmissionPolicyBinding, version string) (bool, error) {
+	policy := &admissionv1.MutatingAdmissionPolicy{}
+	switch err := c.Get(ctx, client.ObjectKeyFromObject(desiredPolicy), policy); {
+	case meta.IsNoMatchError(err):
+		return false, nil
+	case apierrors.IsNotFound(err):
+		if err := c.Create(ctx, desiredPolicy); client.IgnoreAlreadyExists(err) != nil {
+			return false, err
+		}
+	case err != nil:
+		return false, err
+	case policy.Annotations[platform.AnnotationAdmissionVersion] != version:
+		policy.Labels, policy.Annotations, policy.Spec = desiredPolicy.Labels, desiredPolicy.Annotations, desiredPolicy.Spec
+		if err := c.Update(ctx, policy); err != nil {
+			return false, err
+		}
+	}
+
+	binding := &admissionv1.MutatingAdmissionPolicyBinding{}
+	switch err := c.Get(ctx, client.ObjectKeyFromObject(desiredBinding), binding); {
+	case apierrors.IsNotFound(err):
+		return true, client.IgnoreAlreadyExists(c.Create(ctx, desiredBinding))
+	case err != nil:
+		return false, err
+	case binding.Annotations[platform.AnnotationAdmissionVersion] != version:
+		binding.Labels, binding.Annotations, binding.Spec = desiredBinding.Labels, desiredBinding.Annotations, desiredBinding.Spec
+		return true, c.Update(ctx, binding)
+	}
+	return true, nil
+}

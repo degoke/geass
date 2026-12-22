@@ -13,8 +13,8 @@ The servers come from a cloud, where Geass creates the machines, or from a list 
 
 :::caution
 Start with a small **Most nodes** on a cluster that you can afford to break, and watch the first machines start. Pools
-and the cloud drivers are experimental. Only the Amazon EC2 driver has run against a live account. The other eleven
-drivers were tested only against a simulation of the cloud API. See
+and the cloud drivers are experimental. Only the Amazon EC2 driver has run against a live account. The DigitalOcean and
+Hetzner Cloud drivers were tested only against a simulation of the cloud API. See
 [How far to trust it](/docs/guides/connectors/clouds/#how-far-to-trust-it).
 :::
 
@@ -25,8 +25,8 @@ drivers were tested only against a simulation of the cloud API. See
   needs no connection.
 - Every machine that a pool creates is billed to the cloud account until Geass deletes it. **Most nodes** is the limit on
   that cost.
-- The new machines must reach the first server. Geass opens some network paths for you. See
-  [How a machine joins](#how-a-machine-joins).
+- The new machines must reach the control plane of your cluster and your other servers. Geass opens some network paths
+  for you. See [How a machine joins](#how-a-machine-joins).
 - Select a size that is worth the cost. Each server keeps about a quarter of a CPU and 700 MiB of memory for itself. A machine
   smaller than 2 vCPU and 4 GiB leaves little room for your services.
 
@@ -92,13 +92,13 @@ The form has these settings:
 | **Region** | The place at the cloud, in the words of that cloud. Empty means the region of the connection, or the choice of the cloud. |
 | **Machine size** | The size name of the cloud. |
 | **Fallback sizes**, **Fallback regions** | Up to five each. See [Fallback sizes and regions](#fallback-sizes-and-regions). |
-| **Use spot machines** | Cheaper machines that the cloud can take back. AWS, Azure, Google Cloud, Oracle Cloud, and the webhook driver use this setting. |
+| **Use spot machines** | Cheaper machines that the cloud can take back. AWS and the webhook driver use this setting. |
 | **Fewest nodes** | 0 to 200. A fixed pool has exactly this number. |
 | **Most nodes** | 0 to 200. The pool never has more. |
 | **Data on these nodes** | `None` (default) or `Allow`. |
 | **Suspend scaling** | On the page of a pool only. The pool stops adding and removing servers. The servers stay and continue to cost money. |
 | **Image** | Under **More options**. The operating system image. The default is the Ubuntu 24.04 of the cloud. The image must read cloud-init and let the user `geass` use `sudo`. |
-| **Address Geass uses** | Under **More options**. `Public` (default), or `Private` when the machines share a private network with the first server. |
+| **Address Geass uses** | Under **More options**. `Public` (default), or `Private` when the machines share a private network with your other servers. |
 | **Machines no node owns** | Under **More options**. See [Machines no node owns](#machines-no-node-owns). |
 | Placement | Under **More options**. The region, site, and tags that the servers carry. You set placement only when you create the pool. |
 
@@ -189,10 +189,8 @@ The pool does not remove a server that runs any of these items:
 
 - Work with data on the server: a volume, or a folder on the server disk.
 - A system component of the cluster.
-- Work that you marked as one to keep, as [Under the hood](#under-the-hood) shows.
 
-The pool also keeps a server that holds a volume copy, a server that you marked to keep, and a server that someone else
-took out of service. To see why servers stay, run `geass pools show NAME` and read the message.
+The pool also keeps a server that holds a volume copy, and a server that someone else took out of service. To see why servers stay, run `geass pools show NAME` and read the message.
 
 ## Fallback sizes and regions
 
@@ -214,11 +212,9 @@ use. A fallback can cost more. Select only fallbacks that you are willing to pay
 - **The cap.** A pool never has more than **Most nodes** machines. The page of the pool shows the cost now and the most
   that the pool can cost.
 - **The estimate.** The estimate is the number of machines times the list price of the size. Geass cannot show it for
-  Amazon, Google Cloud, Oracle Cloud, or OVHcloud, because their API gives no price. The estimate does not include taxes,
+  Amazon, because its API gives no price. The estimate does not include taxes,
   traffic, public IPv4 addresses, or disks that the cloud bills separately.
-- **Hours.** Linode, OVHcloud, and Vultr bill each started hour. Oracle Cloud bills each second, with a one-minute
-  minimum. For other clouds, read the terms of your provider. Where a started hour is billed, set **Keep every node at
-  least** to 55.
+- **Hours.** Read the terms of your provider. Where a started hour is billed, set **Keep every node at least** to 55.
 - **Idle cost.** **Fewest nodes** and **Keep empty nodes ready** cost money while they wait. If cost is more important
   than speed, keep both at 0.
 
@@ -226,37 +222,23 @@ use. A fallback can cost more. Select only fallbacks that you are willing to pay
 
 Geass creates an SSH key for the cluster and a host key for each machine. It creates the machine with a user `geass` and
 those keys. The machine gets no secret at creation. Geass then connects over SSH, checks the host key, and installs the
-server software. This is the same as for [a server that you add](/docs/getting-started/add-servers/#under-the-hood).
+server software. This is the same as for [a server that you add](/docs/getting-started/add-servers/#what-geass-does-on-the-server).
 
 These network paths must be open:
 
 | From | To | Port | Who opens it |
 | --- | --- | --- | --- |
-| The first server | The new machine | 22/tcp and 10250/tcp | Geass, in a firewall that it creates at the cloud. You open them on Oracle Cloud and OVHcloud, or when you name your own firewall in the settings of the pool. |
-| The new machine | The first server | 6443/tcp | You, unless you [let Geass open the control plane](#let-geass-open-the-control-plane). |
-| Every server | Every other server | 51820/udp, in a multi-site cluster | Geass, in the firewall that it creates. |
+| Geass | The new machine | 22/tcp | Geass, in a firewall that it creates at the cloud. You open it when you name your own firewall in the settings of the pool. |
+| Every server | Every other server | 10250/tcp | Geass, in a firewall that it creates at the cloud. You open it when you name your own firewall. |
+| The new machine | The internet | Outbound TCP | The machine connects to your control plane. Clouds allow outbound traffic by default. |
 
-In a cluster installed in the default mode, servers also talk on 8472/udp, and no driver opens it. Then a pool needs one
-of these setups:
+Servers also talk on 8472/udp, and no driver opens it. Then a pool needs one of these setups:
 
 - Your own firewall that allows the port. Name it in the settings of the pool.
-- Machines on the same private network as the first server, with **Address Geass uses** set to `Private`.
+- Machines on the same private network as your other servers, with **Address Geass uses** set to `Private`.
 
-For machines at another provider, use a cluster installed in [multi-site mode](/docs/operations/multi-provider/).
-
-The firewall that Geass creates lets SSH in only from the addresses of the control plane. If the control plane has only
-a private address, and Geass reaches the machine on its public address, SSH fails. To fix this problem, use `Private`
-on the same network, or install in multi-site mode.
-
-### Let Geass open the control plane
-
-If a cloud firewall protects the first server, Geass can open 6443/tcp for each new machine, and 51820/udp in a
-multi-site cluster. Geass closes these ports again when the machine goes. This works only for an AWS security group and
-a Hetzner firewall. Geass has no dashboard option or command for this setting yet. See
-[Under the hood](#under-the-hood).
-
-The connection must be a connection for machines at the cloud where the first server runs. Geass marks its rules with
-the description `geass` on AWS and `geass-access` on Hetzner. It never changes a rule that it did not make.
+The firewall that Geass creates lets SSH in only from the addresses of your nodes and of Geass. If Geass found no
+public address for itself, the firewall lets SSH in from the addresses of your nodes only, and SSH fails.
 
 ## Machines no node owns
 
@@ -371,101 +353,26 @@ To remove the connection, do these steps:
 | --- | --- |
 | `Degraded`, and the connection "is not for compute" | Add the Compute purpose to the connection, or make a connection for it. For AWS, use a connection different from the one for buckets. |
 | `Degraded`, and the connection "belongs to project ..." | A connection for machines must not belong to a project. Make one for the cluster. |
-| `Degraded`, and "... does not read the setting ..." or "... needs the settings ..." | Remove the setting, or add it. Azure and Oracle Cloud need `subnetId`. `geass providers CLOUD` lists the settings. |
+| `Degraded`, and "... does not read the setting ..." or "... needs the settings ..." | Remove the setting, or add it. `geass providers CLOUD` lists the settings. |
 | `Degraded`, with the message of the connection | The cloud refuses the credentials. Run `geass connections show NAME`, and see [Troubleshooting](/docs/guides/connectors/clouds/#troubleshooting). |
 | `Paused` | Read the message, fix the cause, and [resume](#pause-and-resume). |
 | Services wait, and the pool adds nothing | Check these items: **Autoscale** is on, the pool is not suspended or paused, and the wait is longer than **Wait before adding a node**. The placement of the pool must match the projects, and the services must fit the size. The pool must also be below **Most nodes**. A service made before the first pool needs its one restart. |
 | Services wait, and the pool is at its maximum | Raise **Most nodes**, or lower what the services reserve. |
 | A server stays `Creating` with "waiting for the provider to start the machine" | The cloud is slow, full, or at a limit. After three minutes, the pool tries its fallback. After 10 minutes, Geass deletes the machine. |
-| A server stays `Creating` with "waiting for the machine to accept SSH ..." | The firewall does not let SSH in from the control plane. See [How a machine joins](#how-a-machine-joins). Geass stops after 18 minutes. |
-| `Failed`: "opening the control plane's firewall for the machine: ..." | Check the connection and the firewall ID in [Let Geass open the control plane](#let-geass-open-the-control-plane). Only AWS and Hetzner work. |
-| `Joining`, then `Failed` after 15 minutes | The machine cannot reach 6443/tcp on the first server, or the port between servers is closed. Open the ports. Geass deletes the machine, so its log is gone. |
+| A server stays `Creating` with "waiting for the machine to accept SSH ..." | The firewall does not let SSH in from Geass. See [How a machine joins](#how-a-machine-joins). Geass stops after 18 minutes. |
+| `Joining`, then `Failed` after 15 minutes | The machine cannot reach the control plane, or the port between servers is closed. Open the ports. Geass deletes the machine, so its log is gone. |
 | Machines at the cloud that no server owns | Delete them at the cloud, or select **Delete** in **Machines no node owns**. |
-| A server does not go away after a delete | Read its message. The server waits for the machine to be deleted. If the connection is gone for good, see [Under the hood](#under-the-hood). |
+| A server does not go away after a delete | Read its message. The server waits for the machine to be deleted. If the connection is gone for good, you cannot release the server yet. |
 | The pool never removes a server | See [What keeps a node](#what-keeps-a-node). |
 | The services restarted when I created the first pool | This is expected, one time. See [What runs on a pool's nodes](#what-runs-on-a-pools-nodes). |
 | The cloud bills more than the estimate | The estimate is the list price of the machines only. |
 
-## Under the hood
-
-A pool is a `GeassNodePool` in `geass-system`. Each server of the pool is a `GeassNode` named `<pool>-<five
-characters>`. Its nodes carry the labels `geass.dev/pool=<pool>`, `geass.dev/autoscaled=true`, and, for `None`,
-`geass.dev/storage=none` with the taint `geass.dev/ephemeral=true:NoSchedule`. Only services tolerate that taint. Geass
-also turns off Longhorn scheduling on these nodes. The [GeassNodePool reference](/docs/reference/resources/geass-node-pool/)
-lists every field.
-
-```bash
-sudo k3s kubectl -n geass-system get geassnodepools
-sudo k3s kubectl -n geass-system get geassnodes -l geass.dev/pool=burst \
-  -o custom-columns='NAME:.metadata.name,PHASE:.status.phase,MACHINE:.status.cloud.instanceID,MESSAGE:.status.message'
-```
-
-A pool as a manifest:
-
-```yaml title="burst-pool.yaml"
-apiVersion: geass.geass.dev/v1alpha1
-kind: GeassNodePool
-metadata:
-  name: burst
-  namespace: geass-system
-spec:
-  connectionRef: hetzner
-  region: fsn1
-  size: cx23
-  fallbackSizes: [cx33]
-  fallbackRegions: [nbg1]
-  storage: None
-  minNodes: 0
-  maxNodes: 5
-  autoscaling:
-    enabled: true
-    minNodeLifetimeMinutes: 55
-  orphanPolicy: Report
-  placement:
-    region: eu
-    zone: hetzner-fsn1
-```
-
-A pool of your own servers lists them under `spec.inventory.hosts`, each with `name`, `address`, `sshUser`, and
-`sshKeySecretRef`.
-
-These annotations control the autoscaler:
-
-- `geass.dev/safe-to-evict: "false"` on a pod keeps its node. `"true"` lets the pool move a pod that it would otherwise
-  keep, for example one with only a cache on disk.
-- `geass.dev/scale-down-disabled: "true"` on a node keeps the node:
-  `sudo k3s kubectl annotate node NAME geass.dev/scale-down-disabled=true`.
-- `geass.dev/resume=true` on a pool resumes it, as **Resume** does.
-- `geass.dev/abandon-instance=true` on a `GeassNode` releases a server whose connection is gone for good. Geass then
-  leaves the machine at the cloud, and you delete it there.
-
-The pool also keeps a node with a bare pod, a pod in `kube-system`, a pod with a volume claim, a host path, or an
-`emptyDir` on disk, and a node that someone cordoned. The operator log at verbosity 1 gives the reason for each node.
-
-Geass keeps the SSH key of the cluster in the Secret `geass-nodepool-ssh`, and the host key of each machine in
-`<node>-hostkey`. At the cloud, machines carry the labels or tags `geass-managed=true`, `geass-cluster`, `geass-pool`, and
-`geass-node`. To drain a node, Geass uses the eviction API, so it honors a `PodDisruptionBudget` that you add. Geass
-makes none.
-
-To let Geass open the control plane, run this command on the first server, with your connection, firewall ID, and
-region:
-
-```bash
-sudo k3s kubectl -n geass-system patch geasscluster default --type merge \
-  -p '{"spec":{"network":{"controlPlaneFirewall":{"connectionRef":"aws-compute","target":"sg-0abc123","region":"eu-north-1"}}}}'
-```
-
-`kubectl delete` does not check that a connection is in use. Use the dashboard or the command line to remove a
-connection.
-
 ## Related
 
 - [Cloud connections for machines](/docs/guides/connectors/clouds/)
-- [Add servers](/docs/getting-started/add-servers/)
+- [Connect a server](/docs/getting-started/add-servers/)
 - [Scaling and placement](/docs/guides/scaling-and-placement/)
 - [Usage and capacity](/docs/guides/usage-and-capacity/)
-- [Nodes at more than one provider](/docs/operations/multi-provider/)
 - [Storage](/docs/guides/storage/)
-- [GeassNodePool](/docs/reference/resources/geass-node-pool/)
 - [CLI commands](/docs/reference/cli/#geass-pools)
 - [Security](/docs/operations/security/)

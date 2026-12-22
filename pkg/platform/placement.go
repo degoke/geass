@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
-	"sigs.k8s.io/yaml"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 )
@@ -179,32 +178,6 @@ func (p Placement) ApplyToPodSpec(spec *corev1.PodSpec) {
 			spec.Tolerations = append(spec.Tolerations, toleration)
 		}
 	}
-}
-
-// HelmValues renders the placement as chart values under the given YAML indent, for charts that take
-// nodeSelector and tolerations at that level. It is empty when the workload may run anywhere.
-func (p Placement) HelmValues(indent int) string {
-	selector, tolerations := p.NodeSelector(), p.Tolerations()
-	if len(selector) == 0 && len(tolerations) == 0 {
-		return ""
-	}
-	values := map[string]any{}
-	if len(selector) > 0 {
-		values["nodeSelector"] = selector
-	}
-	if len(tolerations) > 0 {
-		values["tolerations"] = tolerations
-	}
-	raw, err := yaml.Marshal(values)
-	if err != nil {
-		return ""
-	}
-	pad := strings.Repeat(" ", indent)
-	var b strings.Builder
-	for line := range strings.SplitSeq(strings.TrimRight(string(raw), "\n"), "\n") {
-		b.WriteString(pad + line + "\n")
-	}
-	return b.String()
 }
 
 // Matches reports whether the node carries the labels the placement needs.

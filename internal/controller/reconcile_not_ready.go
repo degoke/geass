@@ -30,11 +30,13 @@ func writeReconcileRetryToAPI(out *geassv1alpha1.GeassReconcileRetryStatus, stat
 
 func beginProvisionReconcile(conditions []metav1.Condition, generation int64, retry *geassv1alpha1.GeassReconcileRetryStatus) (ctrl.Result, bool) {
 	state := reconcileRetryFromAPI(retry)
-	platform.SyncReconcileRetryForGeneration(&state, generation)
-	writeReconcileRetryToAPI(retry, state)
+	// Paused is decided on the stored record: the sync below clears it for a new generation, and a cleared record
+	// reads as paused.
 	if platform.ReconcileProvisionPaused(conditions, generation, state) {
 		return ctrl.Result{}, true
 	}
+	platform.SyncReconcileRetryForGeneration(&state, generation)
+	writeReconcileRetryToAPI(retry, state)
 	return ctrl.Result{}, false
 }
 

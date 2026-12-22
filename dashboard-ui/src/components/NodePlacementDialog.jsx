@@ -3,7 +3,7 @@ import { Modal, Stack, Text } from "@mantine/core";
 import { action } from "@/lib/api";
 import { alertUser, alertError } from "@/lib/notify";
 import { parseTagList, platformRegions, platformTags } from "@/lib/placement";
-import { Button, Field, Input, Muted, Switch } from "@/components/geass-ui";
+import { Badge, Button, Field, Input, Muted, Switch } from "@/components/geass-ui";
 
 /**
  * Edits where a node sits (its region and zone) and what it is for (its tags). A reserved tag keeps
@@ -65,7 +65,7 @@ export function NodePlacementDialog({ node, data, reload, onClose }) {
       {node ? (
         <form onSubmit={submit}>
           <Stack gap="sm">
-            <Field label="Region" description="Projects pinned to a region only run on nodes in it.">
+            <Field label={<>Region <Badge tone="warning">Experimental</Badge></>} description="Projects pinned to a region only run on nodes in it.">
               <Input
                 value={region}
                 onChange={(event) => setRegion(event.currentTarget.value)}

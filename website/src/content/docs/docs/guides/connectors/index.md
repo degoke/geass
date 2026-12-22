@@ -15,11 +15,11 @@ A connection holds the credentials that Geass uses to call another service for y
   connections belong to the whole platform. The button on a card shows **Configure** until you set up the
   connection. After that, the button shows **Manage**.
 - **Server clouds**: [connections for machines](/docs/guides/connectors/clouds/). With these connections, Geass can
-  create and delete servers at 11 clouds, or through a webhook of your own. These connections belong to the whole
+  create and delete servers at Amazon EC2, DigitalOcean, and Hetzner Cloud, or through a webhook of your own. These connections belong to the whole
   cluster. This feature is experimental. To add a connection, click **Connect a cloud**.
 - **Storage and databases**: [**AWS**](/docs/guides/connectors/aws/) for S3 buckets and database backups, and
   [**PlanetScale**](/docs/guides/connectors/planetscale/) for a managed database. Each of these connections belongs
-  to one project, or to one organization.
+  to one project.
 
 The link between a project and GitHub is separate. It is in the project, under **Settings** → **GitHub**.
 
@@ -37,8 +37,8 @@ is the real test.
 | Connector | Used for | Belongs to | Credentials |
 | --- | --- | --- | --- |
 | [Clouds for machines](/docs/guides/connectors/clouds/) | Creating and deleting servers for [pools](/docs/guides/node-pools/) and single servers | The whole cluster, never a project | The credentials of each cloud: an API token, a pair of keys, or a service account |
-| [AWS](/docs/guides/connectors/aws/) | S3 buckets and project database backups | One project, or one organization | Access key ID, secret access key, and region |
-| [PlanetScale](/docs/guides/connectors/planetscale/) | Creating a database and a login on it | One project, or one organization | Service token and organization |
+| [AWS](/docs/guides/connectors/aws/) | S3 buckets and project database backups | One project | Access key ID, secret access key, and region |
+| [PlanetScale](/docs/guides/connectors/planetscale/) | Creating a database and a login on it | One project | Service token and organization |
 | [Cloudflare](/docs/guides/connectors/cloudflare/) | Dashboard DNS, an optional tunnel, and default hostnames | The whole cluster | API token, account, and zone |
 | [GitHub](/docs/guides/connectors/github/) | Repository deploys, pull request environments, and reports back to GitHub | The cluster, linked to each project | GitHub App credentials |
 
@@ -48,7 +48,7 @@ credential, enter it again.
 A viewer or an observer token can read the list of connections. For each connection, the list shows the name, the
 cloud, the purposes, whether the connection works, and what uses it. The list never shows the credentials, the cloud
 account, or what the cloud said about the connection. A project token cannot read connections. For more information,
-see [Users and API tokens](/docs/guides/users-and-tokens/).
+see [People and API tokens](/docs/guides/users-and-tokens/).
 
 Read [Security](/docs/operations/security/) before you give Geass a broad cloud key.
 
@@ -73,7 +73,7 @@ For AWS, see [Remove an AWS connection](/docs/guides/connectors/aws/#remove-an-a
 You can add a server to the cluster in two ways. Only one of them needs a connection:
 
 - **A server that you have.** Geass connects to the server over SSH, sets it up, and joins it to the cluster. This
-  way needs no connection. See [Add servers](/docs/getting-started/add-servers/).
+  way needs no connection. See [Connect a server](/docs/getting-started/add-servers/).
 - **A machine that Geass creates.** With a [connection for machines](/docs/guides/connectors/clouds/), Geass creates
   a server at a cloud, and joins it in the same way. When the server is no longer wanted, Geass deletes it. To add
   one server, click **Add server** on the **Usage** page, or run `geass servers add`. To let Geass add and remove
@@ -90,13 +90,10 @@ A connection for machines is different from the other connections in four ways:
 - The cloud bills its account for every machine that Geass creates. Give the connection an account or a project of
   its own at the cloud.
 
-A cluster with servers at more than one provider is also experimental. See
-[Multi-provider clusters](/docs/operations/multi-provider/).
-
 :::caution
 Pin the host key of a server that you bring, or join only servers whose network path you trust. Without a pinned key,
 Geass does not verify the identity of the server when it connects over SSH. See
-[Add servers](/docs/getting-started/add-servers/#pin-the-servers-host-key-recommended). Geass makes the host key of a
+[Connect a server](/docs/getting-started/add-servers/#pin-the-servers-host-key-recommended). Geass makes the host key of a
 machine that it creates, and checks that key.
 :::
 
@@ -122,21 +119,6 @@ behind. Use another name.
 **"cloud connection X is scoped to project Y".** A bucket or a database in one project named a connection that belongs
 to another project. Add a connection for the project of the bucket or database.
 
-## Under the hood
-
-- AWS, PlanetScale, and server cloud connections are `GeassCloudConnection` resources in `geass-system`. Their
-  credentials are in the Secret `<name>-credentials`. See
-  [GeassCloudConnection](/docs/reference/resources/geass-cloud-connection/).
-- Cloudflare and GitHub are on the platform configuration, named `platform`. Their credentials are in the Secrets
-  `platform-cloudflare` and `platform-github-app`.
-- On a cluster that the installer built, Secrets are encrypted at rest. Anyone who can read Secrets in `geass-system`
-  can still read the credentials.
-
-```bash title="Inspect connections"
-kubectl -n geass-system get geasscloudconnections
-kubectl -n geass-system get geassplatformconfig platform -o yaml
-```
-
 ## Related
 
 - [Cloud connections for machines](/docs/guides/connectors/clouds/)
@@ -147,5 +129,5 @@ kubectl -n geass-system get geassplatformconfig platform -o yaml
 - [Connect GitHub](/docs/guides/connectors/github/)
 - [Object storage](/docs/guides/object-storage/)
 - [Backups and restore](/docs/guides/backups-and-restore/)
-- [Users and API tokens](/docs/guides/users-and-tokens/)
+- [People and API tokens](/docs/guides/users-and-tokens/)
 - [Security](/docs/operations/security/)

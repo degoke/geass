@@ -14,7 +14,7 @@ Some data must stay on servers that you can account for, for example health reco
 
 ## Before you start
 
-- At least one server in the region of the project must have the tag. Tag servers on the **Usage** page. See [Scaling and placement](/docs/guides/scaling-and-placement/). To add servers, see [Add servers](/docs/getting-started/add-servers/).
+- At least one server in the region of the project must have the tag. Tag servers on the **Usage** page. See [Scaling and placement](/docs/guides/scaling-and-placement/). To add servers, see [Connect a server](/docs/getting-started/add-servers/).
 - To set tags on a server or a project, you need the admin role. Project tokens cannot set tags.
 - **Geass does not move databases that already hold data.** If a database of the project runs on servers without the tag, the project cannot take the tag. See [Projects that already have databases](#projects-that-already-have-databases).
 - The check of work created outside Geass needs Kubernetes 1.30 or later. The correction needs 1.36 or later. Everything that Geass creates itself stays on the tagged servers on every version.
@@ -94,7 +94,7 @@ A project that requires tags can use a shared server only when that server runs 
 
 ### Logs
 
-Every project shares the log store, and the log store can run on any server. So Geass never sends the logs of a project that requires tags to the log store. The logs also do not go to a [log store outside the cluster](/docs/guides/observability/#send-metrics-and-logs-outside-the-cluster).
+Every project shares the log store, and the log store can run on any server. So Geass never sends the logs of a project that requires tags to the log store.
 
 When you select **History** on the **Logs** tab of the project, the page says "Log history is not kept for projects that require node tags, so their logs never leave the nodes they run on. Live logs are still available." Live logs continue to work. Geass does not remove lines that it sent before the project required tags.
 
@@ -143,33 +143,6 @@ This is expected. See [Logs](#logs).
 
 **Other projects still run on a compliance server.**
 They were there before the server became a compliance server. They stay until they restart. Redeploy them.
-
-**A pod that you created is refused: "This project requires nodes tagged hipaa, so every pod needs the node selector ...".**
-Add the node selector and the toleration that [Under the hood](#under-the-hood) describes. A pod that names its own server is refused with "This project requires tagged nodes, so a pod cannot choose its own node".
-
-## Under the hood
-
-| Object | What Geass puts there |
-| --- | --- |
-| Node | The label `tag.geass.dev/hipaa=true`, and the taint `tag.geass.dev/hipaa=compliance:NoSchedule`. |
-| Pods of the project | The node selector `tag.geass.dev/<tag>: "true"`, and a toleration for the key `tag.geass.dev/<tag>`, for each required tag. |
-| Namespace of each environment | The annotation `geass.dev/required-tags`, for example `gdpr,hipaa`. |
-| `ValidatingAdmissionPolicy` `geass-required-node-tags` | Refuses a new pod in the project without the node selector, or with its own `nodeName`. Kubernetes 1.30 or later. |
-| `MutatingAdmissionPolicy` `geass-required-node-tags-defaults` | Adds the node selector and the toleration to a pod without them, for example a pod that a database operator creates. Kubernetes 1.36 or later. On older versions, the first policy refuses such a pod. |
-| `StorageClass` `geass-tagged-<hash>` | Keeps Longhorn data copies on the tagged servers. Other classes avoid compliance servers through the Longhorn node tag `geass-general`. |
-| Fluent Bit | Leaves out the namespaces of the project. |
-
-On a cluster older than 1.30, the Geass log says "Admission policies are not available, so pods created outside Geass are not checked for required node tags".
-
-```bash
-kubectl get nodes -o custom-columns='NODE:.metadata.name,TAINTS:.spec.taints[*].key'
-kubectl get validatingadmissionpolicy geass-required-node-tags
-kubectl get mutatingadmissionpolicy geass-required-node-tags-defaults
-kubectl -n morning-beach-production get pods -o wide
-kubectl -n morning-beach-production describe pod <pod>
-```
-
-The required tags are in `spec.requiredTags` of the project. A change with `kubectl` skips the checks of the dashboard. See [GeassProject](/docs/reference/resources/geass-project/) and [GeassNode](/docs/reference/resources/geass-node/).
 
 ## Related
 

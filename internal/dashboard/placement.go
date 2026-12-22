@@ -447,7 +447,7 @@ func (s *Server) tagWarnings(ctx context.Context, nodes []corev1.Node, nodeName 
 		for _, project := range projects {
 			region := s.projectOwnRegion(ctx, &project)
 			if region == "" {
-				region, _ = platform.DefaultRegion(ctx, s.Client, project.Spec.ClusterRef.Name)
+				region, _ = platform.DefaultRegion(ctx, s.Client)
 			}
 			if !otherNodeHasTag(nodes, nodeName, tag, region) {
 				warnings = append(warnings, fmt.Sprintf("%s requires %s, and no other node carries it, so its workloads cannot restart until one does", projectLabel(project), tag))
@@ -490,7 +490,7 @@ func (s *Server) regionWarnings(ctx context.Context, nodes []corev1.Node, nodeNa
 	if err := s.Client.List(ctx, &projects, client.InNamespace(systemNamespace)); err != nil {
 		return nil
 	}
-	defaultRegion, _ := platform.DefaultRegion(ctx, s.Client, "")
+	defaultRegion, _ := platform.DefaultRegion(ctx, s.Client)
 	var warnings []string
 	for _, project := range projects.Items {
 		region := s.projectOwnRegion(ctx, &project)

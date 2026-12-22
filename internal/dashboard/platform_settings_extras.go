@@ -113,9 +113,6 @@ func (s *Server) handlePlatformGitHubTest(w http.ResponseWriter, r *http.Request
 	if !requireMutation(w, r, "/settings/github") {
 		return
 	}
-	if s.refuseInExternalMode(w, r, "/settings/github") {
-		return
-	}
 	readiness, err := s.platformReadiness(r.Context())
 	if err != nil {
 		redirectProbe(w, r, "/settings/github", dashboardLiteralError, "could not load GitHub settings")
@@ -131,7 +128,7 @@ func (s *Server) handlePlatformGitHubTest(w http.ResponseWriter, r *http.Request
 		redirectProbe(w, r, "/settings/github", dashboardLiteralError, "could not reach GitHub App")
 		return
 	}
-	expected := readiness.DashboardURL + "/webhooks/github"
+	expected := webhookBase(readiness.DashboardURL) + "/webhooks/github"
 	if hook.URL != expected {
 		redirectProbe(w, r, "/settings/github", dashboardLiteralError, fmt.Sprintf("GitHub webhook URL is %s, expected %s", hook.URL, expected))
 		return

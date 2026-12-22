@@ -385,7 +385,7 @@ func (s *Server) importTarget(ctx context.Context) (projectbundle.Target, error)
 	if err != nil {
 		return target, err
 	}
-	target.GitHubApp = readiness.HasGitHubApp || readiness.GitHubProvider != ""
+	target.GitHubApp = readiness.HasGitHubApp
 	target.Registry = readiness.Config.Spec.Registry.Repository != ""
 	if orgName != "" {
 		if org, err := s.organization(ctx, orgName); err != nil {
@@ -394,7 +394,7 @@ func (s *Server) importTarget(ctx context.Context) (projectbundle.Target, error)
 			target.Registry = true
 		}
 	}
-	if clusterName, err := s.clusterForNewProject(ctx); err == nil {
+	if clusterName, err := s.defaultCluster(ctx); err == nil {
 		var cluster geassv1alpha1.GeassCluster
 		if err := s.Client.Get(asSystem(ctx), client.ObjectKey{Name: clusterName, Namespace: systemNamespace}, &cluster); err == nil {
 			enabled := cluster.Spec.Addons.Serverless.Enabled
@@ -484,7 +484,7 @@ type importResult struct {
 // importProject makes the project, then its databases, its buckets and its services, as drafts. When anything fails what was
 // made is removed, last first, so that a refused import leaves nothing behind.
 func (s *Server) importProject(ctx context.Context, bundle *projectbundle.Bundle, plan *projectbundle.Plan, target projectbundle.Target, actor string) (result *importResult, err error) {
-	cluster, err := s.clusterForNewProject(ctx)
+	cluster, err := s.defaultCluster(ctx)
 	if err != nil {
 		return nil, platform.Userf("%v", err)
 	}
@@ -647,7 +647,7 @@ func (s *Server) importProject(ctx context.Context, bundle *projectbundle.Bundle
 func importedProjectSpec(bundle *projectbundle.Bundle, plan *projectbundle.Plan, cluster string) geassv1alpha1.GeassProjectSpec {
 	source := bundle.Project.Spec
 	spec := geassv1alpha1.GeassProjectSpec{
-		DisplayName: plan.Project.Name, ClusterRef: corev1.LocalObjectReference{Name: cluster}, Region: plan.Project.Region,
+		DisplayName: plan.Project.Name, Region: plan.Project.Region,
 		RequiredTags: slices.Clone(source.RequiredTags), Environments: slices.Clone(source.Environments),
 		PREnvironments: source.PREnvironments.DeepCopy(), GitHubReporting: source.GitHubReporting,
 		EnvironmentQuota: source.EnvironmentQuota.DeepCopy(), ProjectQuota: source.ProjectQuota.DeepCopy(),

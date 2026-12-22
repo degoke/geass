@@ -20,7 +20,7 @@ You need a service. See [Apps](/docs/guides/apps/) or [Functions](/docs/guides/f
 
 Only admins can read or change variables. A read-only user sees "Your viewer role cannot view or change variables." on
 the tab. An `observer` API token can list the variables of a service, but it cannot change them. See
-[Users and API tokens](/docs/guides/users-and-tokens/#roles).
+[People and API tokens](/docs/guides/users-and-tokens/#roles).
 
 ## The four kinds
 
@@ -78,9 +78,8 @@ A reference puts the connection details of a database or bucket into the service
 
 On the canvas, a line now joins the service to the database or bucket.
 
-The banner is the only way to open the dialog. After you dismiss the banner, your browser does not show it again. To
-add a reference after that, use the API: `POST /api/apps/{id}/attach`, in the table under
-[Through the API](#through-the-api).
+The banner is the only way to open the dialog. After you dismiss the banner, your browser does not show it again. The
+dashboard has no other control to add a reference yet.
 
 Geass adds these variables for the resource that you select:
 
@@ -103,8 +102,7 @@ variable. Remove that variable first.
 
 The connection details of a database also have the keys `host`, `port`, `username`, `password`, and `database`. A
 bucket has the keys `endpoint`, `accessKey`, `secretKey`, and `bucket`. The dashboard and the command line add only the
-connection URL. They have no option to reference a different key yet. See
-[Reference other keys](#reference-other-keys-on-the-server) under Under the hood.
+connection URL. A reference to a different key is not available yet.
 
 Geass does not put the value of one variable into another variable. Geass stores a value such as `${{DATABASE_URL}}`
 as that text.
@@ -161,9 +159,15 @@ Variables and secrets are environment variables of the container. Geass also wri
 
 If a name is set in more than one place, the container gets the value with the highest priority:
 
-1. A **reference**. This includes a shared variable that you attached.
-2. A service **secret**, then a service **variable**.
-3. A shared variable that you did not attach.
+1. A service **secret**.
+2. A **reference**. This includes a shared variable that you attached.
+3. A service **variable**.
+4. A shared variable that you did not attach.
+
+Your servers decrypt the secrets when the container starts. Geass starts the container through a small program that sets
+the secrets as variables, and then runs the start command of the image. Geass reads that command from the registry of
+the image. If Geass cannot read it, the service says "Could not read the start command of image". To fix this, set
+**Command** in the settings of the service.
 
 Geass sets two variables of its own on [functions](/docs/guides/functions/) only: `PORT`, and `GEASS_TRIGGER_TOKEN`
 for a function in handler mode or with schedules. A variable with one of these names on the **Variables** tab does not
@@ -197,35 +201,32 @@ deploy immediately. An agent uses the `list_variables`, `set_variable`, and `uns
 
 ## Through the API
 
-All of these requests work with a workspace admin token. They take a form body, except the first, and answer with
-JSON that includes `"ok": true`. A project token can set and delete variables and secrets, replace the variables, and
-delete references for the services in its environment. It cannot change shared variables or add references.
+All of these requests work with a workspace admin token. They take a JSON body and answer with JSON. A project token
+can set and delete variables and secrets for the services in its environment. It cannot set shared variables.
 
 | Action | Request |
 | --- | --- |
-| List the variables of a service | `GET /api/apps/{id}/variables`. It never returns secret values. |
-| Set a variable | `POST /api/apps/{id}/config/set` with `key` and `value` |
-| Delete a variable | `POST /api/apps/{id}/config/delete` with `key` |
-| Replace all variables | `POST /api/apps/{id}/config/raw` with `configJSON`, a JSON object of strings |
-| Set a secret | `POST /api/apps/{id}/secrets/set` with `key` and `value`. Both must have a value. |
-| Delete a secret | `POST /api/apps/{id}/secrets/delete` with `key` |
-| Delete a reference | `POST /api/apps/{id}/env/delete` with `key` |
-| Add a reference | `POST /api/apps/{id}/attach` with `kind` (`database` or `object-store`) and `name` (the resource ID) |
-| Attach shared variables | `POST /api/apps/{id}/shared-variables/save` with one `sharedVariable` per name |
-| Set a shared variable | `POST /api/projects/{project}/variables/save` with `environment`, `name`, `value`, and `secret=on` for a secret |
-| Delete a shared variable | `POST /api/projects/{project}/variables/delete` with `environment` and `name` |
+| List the variables of a service | `GET /api/v1/apps/{id}/variables`. It never returns secret values. |
+| Set a variable | `POST /api/v1/apps/{id}/config/set` with `key` and `value` |
+| Delete a variable | `POST /api/v1/apps/{id}/config/delete` with `key` |
+| Set a secret | `POST /api/v1/apps/{id}/secrets/set` with `key` and `value`. Both must have a value. |
+| Delete a secret | `POST /api/v1/apps/{id}/secrets/delete` with `key` |
+| Set a shared variable | `POST /api/v1/projects/{project}/variables/save` with `environment`, `name`, `value`, and `"secret": true` for a secret |
+
+To replace all variables, add or delete a reference, attach shared variables, or delete a shared variable, use the
+dashboard.
 
 ```bash title="Set a variable and a secret, then deploy"
-curl -X POST https://geass.example.com/api/apps/amber-fern/config/set \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json" \
-  -d key=LOG_LEVEL -d value=info
+curl -X POST https://geass.example.com/api/v1/apps/amber-fern/config/set \
+  -H "Authorization: Bearer $GEASS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"key": "LOG_LEVEL", "value": "info"}'
 
-curl -X POST https://geass.example.com/api/apps/amber-fern/secrets/set \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json" \
-  -d key=STRIPE_KEY --data-urlencode value=sk_test_example
+curl -X POST https://geass.example.com/api/v1/apps/amber-fern/secrets/set \
+  -H "Authorization: Bearer $GEASS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"key": "STRIPE_KEY", "value": "sk_test_example"}'
 
-curl -X POST https://geass.example.com/api/apps/amber-fern/deploy \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json"
+curl -X POST https://geass.example.com/api/v1/apps/amber-fern/deploy \
+  -H "Authorization: Bearer $GEASS_TOKEN"
 ```
 
 See the [REST API](/docs/reference/rest-api/) for authentication and errors.
@@ -235,7 +236,7 @@ See the [REST API](/docs/reference/rest-api/) for authentication and errors.
 - The dashboard never receives the value of a secret. The **Variables** tab shows `••••••••`.
 - Plain variables are not secret. An admin can read them in the dashboard and through the API. A project token of that
   environment can also read them.
-- On a cluster that the installer built, Geass stores secrets encrypted. See [Security](/docs/operations/security/).
+- Geass keeps secret values in the control plane of your cluster. See [Security](/docs/operations/security/#where-they-live).
 - [Templates](/docs/guides/templates/) never copy secret values. A saved template generates a new random value for
   each secret.
 
@@ -271,41 +272,21 @@ first secret one, restart its services. Later changes to a value do not.
 **The wrong value wins.** See the priority order in
 [Where variables appear in the container](#where-variables-appear-in-the-container).
 
-## Under the hood
+## Read what a service receives
 
-For a service `amber-fern` in the environment namespace `proj-1a2b3c4d-production`, Geass writes the plain variables
-to the ConfigMap `amber-fern-config` and the secrets to the Secret `amber-fern-secret`. Shared variables go to
-`geass-shared-variables` and `geass-shared-secrets` in the same namespace. The source of the secrets of a service is
-`amber-fern-secrets` in `geass-system`.
+To list the variables in a running copy of a service, do these steps:
 
-```bash title="Read what a service receives"
-kubectl -n proj-1a2b3c4d-production exec deploy/amber-fern -- printenv | sort
-```
+1. Open the service, and select **Console**.
+2. In the **Pod** menu, select a copy.
+3. Click **Connect**.
+4. Run `printenv | sort`.
 
-### Reference other keys on the server
-
-With access to the cluster, add an `env` entry to the service, and then click **Redeploy** on the service:
-
-```bash
-kubectl -n geass-system edit geassapp amber-fern
-```
-
-```yaml title="Reference individual keys (excerpt)"
-spec:
-  env:
-    - name: DB_HOST
-      valueFrom:
-        secretKeyRef:
-          name: calm-river-connection
-          key: host
-```
-
-The name is the database or bucket ID plus `-connection`. **Settings** → **General** of each resource shows its ID.
+See [Terminal](/docs/guides/observability/#terminal).
 
 ## Related
 
 - [Apps](/docs/guides/apps/) and [Functions](/docs/guides/functions/)
 - [Databases](/docs/guides/databases/) and [Object storage](/docs/guides/object-storage/)
 - [Projects and environments](/docs/guides/projects-and-environments/)
-- [Users and API tokens](/docs/guides/users-and-tokens/)
+- [People and API tokens](/docs/guides/users-and-tokens/)
 - [Security](/docs/operations/security/)

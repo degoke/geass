@@ -36,9 +36,6 @@ spec:
           metadata:
             type: object
           spec:
-            properties:
-              clusterRef:
-                type: string
             type: object
           status:
             properties:

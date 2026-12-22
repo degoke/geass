@@ -24,7 +24,6 @@ type AppLiveSettings struct {
 	ScaleToZero       *geassv1alpha1.GeassAppScaleToZeroSpec
 	Ingress           geassv1alpha1.GeassAppIngressSpec
 	Metrics           geassv1alpha1.GeassAppMetricsSpec
-	LogRetentionHours int32
 	FailureThreshold  int32
 	PauseOnFailure    bool
 	RollbackOnFailure bool
@@ -41,7 +40,6 @@ func LiveAppSettings(spec *geassv1alpha1.GeassAppSpec) AppLiveSettings {
 		ScaleToZero:       copied.ScaleToZero,
 		Ingress:           copied.Ingress,
 		Metrics:           copied.Metrics,
-		LogRetentionHours: copied.Logs.RetentionHours,
 		FailureThreshold:  copied.Deploy.FailureThreshold,
 		PauseOnFailure:    copied.Deploy.PauseOnFailure,
 		RollbackOnFailure: copied.Deploy.RollbackOnFailure,
@@ -60,7 +58,6 @@ func ApplyLiveAppSettings(spec *geassv1alpha1.GeassAppSpec, live AppLiveSettings
 	spec.ScaleToZero = live.ScaleToZero
 	spec.Ingress = live.Ingress
 	spec.Metrics = live.Metrics
-	spec.Logs.RetentionHours = live.LogRetentionHours
 	spec.Deploy.FailureThreshold = live.FailureThreshold
 	spec.Deploy.PauseOnFailure = live.PauseOnFailure
 	spec.Deploy.RollbackOnFailure = live.RollbackOnFailure

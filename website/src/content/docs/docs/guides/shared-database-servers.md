@@ -34,7 +34,6 @@ See [Databases](/docs/guides/databases/).
 - For a high-availability server, the cluster needs at least three healthy servers, and you must run the readiness check. See [Instances and high availability](/docs/guides/databases/#instances-and-high-availability).
 - If your cluster uses regions, a shared server serves only projects in its own region. A project without a region uses the default region of the cluster. See [Scaling and placement](/docs/guides/scaling-and-placement/).
 - A project that requires compliance node tags can use a server only when the server runs on servers with those tags. See [Projects that require node tags](#projects-that-require-node-tags).
-- If the cluster has [organizations](/docs/guides/organizations-and-workspaces/), a shared server holds the databases of one organization only. See [Organizations](#organizations).
 
 ## Set up a shared server
 
@@ -54,33 +53,7 @@ See [Databases](/docs/guides/databases/).
 
 The server starts immediately. It has no draft or **Deploy** step. The table on the page lists each server with its engine, its region, its usage (for example "2 databases · 2 projects"), and its status (**Starting** or **Ready**).
 
-### Set up a server from the API
-
-Use a workspace token with the admin role:
-
-```bash
-curl -X POST https://geass.example.com/api/shared-databases/create \
-  -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json" \
-  --data-urlencode engine=Postgres \
-  --data-urlencode name=shared-postgres \
-  --data-urlencode cpu=500m \
-  --data-urlencode memory=1Gi \
-  --data-urlencode storageSize=20Gi
-```
-
-The reply is `{"database":"shared-postgres"}`. From the command line, send the same fields as JSON:
-
-```bash
-geass api POST /shared-databases/create -d '{"engine": "Postgres", "name": "shared-postgres", "cpu": "500m", "memory": "1Gi", "storageSize": "20Gi"}'
-```
-
-The API also accepts these fields, which the setup sheet does not have:
-
-- `region` and `highAvailability=on`.
-- `version`, the PostgreSQL version. The default is 16.
-- `runOnTags`, which puts the server on servers with those tags. See [Projects that require node tags](#projects-that-require-node-tags).
-- `org`, the [organization](/docs/guides/organizations-and-workspaces/#shared-things-an-organization-owns) that the server is for.
+A new PostgreSQL server runs version 16. The dashboard has no control yet for the version, or for the node tags of the servers that it runs on.
 
 ## Create a database on the server
 
@@ -104,15 +77,10 @@ Create only one logical database for each environment in the dialog. The dialog 
 The API is the only way to select the database name and a connection limit:
 
 ```bash
-curl -X POST https://geass.example.com/api/logical-databases/create \
+curl -X POST https://geass.example.com/api/v1/logical-databases \
   -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json" \
-  --data-urlencode project=proj-1a2b3c4d \
-  --data-urlencode environment=production \
-  --data-urlencode name=orders \
-  --data-urlencode server=shared-postgres \
-  --data-urlencode database=orders \
-  --data-urlencode connectionLimit=30
+  -H "Content-Type: application/json" \
+  -d '{"project": "proj-1a2b3c4d", "environment": "production", "name": "orders", "server": "shared-postgres", "database": "orders", "connectionLimit": 30}'
 ```
 
 The reply is `{"ok":true,"name":"orders","kind":"logical-databases"}`.
@@ -162,19 +130,7 @@ The dashboard shows the server and the database name under **Settings**, **Logic
 
 A project can require compliance node tags, for example `hipaa`. See [Compliance node tags](/docs/guides/compliance-tags/). A shared server holds data for more than one project, so the tags of one project do not move it. A project that requires tags can use a shared server only when the server runs on servers with all of those tags.
 
-To make a server for such a project, send `runOnTags` and the `region` of the tagged servers when you create it. Geass checks that a server in that region has each tag:
-
-```bash
-curl -X POST https://geass.example.com/api/shared-databases/create \
-  -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json" \
-  --data-urlencode engine=Postgres \
-  --data-urlencode name=hipaa-postgres \
-  --data-urlencode region=eu \
-  --data-urlencode runOnTags=hipaa
-```
-
-Geass places the server one time, and does not move it later. A server made by an earlier release, before Geass recorded placement, can run anywhere. So Geass refuses every project with required tags on that server.
+The dashboard has no control yet to set up a server on tagged servers. Geass places the server one time, and does not move it later. A server made by an earlier release, before Geass recorded placement, can run anywhere. So Geass refuses every project with required tags on that server.
 
 The **Add resource** dialog does not warn you. It lists every **Ready** server in the region of the project. If the server does not have the tags, the logical database fails with "This database server does not run on nodes tagged hipaa, which the project requires". After three minutes of failures, it shows "Provisioning failed after repeated errors". To fix the problem, do one of these:
 
@@ -187,86 +143,6 @@ These limits apply:
 - On replicated storage, the copies of the disk of a shared server stay off compliance servers, although the server runs on them. See [Storage and volumes](/docs/guides/storage/#compliance-tags-and-where-copies-are-kept).
 
 A logical database on a dedicated server of the project needs none of this. Geass places that server with the tags of the project.
-
-## Organizations
-
-When the cluster has [organizations](/docs/guides/organizations-and-workspaces/), a shared server holds the databases of one organization only. The data of one organization never shares a server with the data of another organization or of the platform.
-
-| Server | Who can put databases on it |
-| --- | --- |
-| A server of an organization | Only the projects of that organization |
-| A server of the platform | While organizations are on, only the projects of no organization. While organizations are off, every project |
-
-The dedicated server of a project belongs to the project. These rules do not apply to it.
-
-Geass does not set up a server for an organization automatically, because a server costs CPU, memory, and disk. A platform administrator sets one up with `org=<organization>`.
-
-### Where it is checked
-
-- **When you create a logical database.** Geass refuses a project of an organization on the server of the platform. A platform administrator sees "That server is the platform's and the project is in the organization …". The people of the organization see "That database server does not exist", because they cannot see the server of the platform.
-- **When you move a project.** Geass refuses to give a project to an organization while the project has databases on a server of another owner. The message names the server, and asks you to move or delete the databases first.
-- **When you give a server to an organization.** A platform administrator sends `POST /api/shared-databases/<server>/org` with `org=<organization>`. To give the server back to the platform, send `org=` empty. Geass refuses while the server holds a database of another owner, and names up to five of them.
-- **For databases made without the dashboard.** Geass does not make a logical database that breaks the rule, however it was written. The logical database shows "… but a shared database server holds the databases of one organization only. It is not made: …". When the platform gives the server or the project to one owner, Geass makes the database within seconds.
-
-### Databases that were there before
-
-A logical database can already be on a server of another owner, for example because it was made before organizations were on. Geass keeps that database and continues to serve it. Geass deletes and moves nothing. The logical database shows a message that ends with "It was made before this was checked, so it is kept as it is and still served, and listed for the platform's administrators to move".
-
-### List the databases that mix
-
-A platform administrator can list the logical databases whose server belongs to another owner:
-
-```bash
-geass api GET /shared-databases/mixed
-```
-
-The reply has these fields:
-
-- `items`: the logical databases that mix. `made` is `true` when the database is on the server already and still served, and `false` when Geass refused it.
-- `servers`: the servers that hold one of these databases, with the owners of all their databases. An empty `org` is the platform.
-- `enforced`: whether organizations are on.
-
-The list applies the rule even while organizations are off. So it shows what Geass reports when you turn organizations on.
-
-### An install that already has a mixed server
-
-This case is a cluster that used one platform server for every project, and then gave projects to organizations. If you can, do these steps before you turn organizations on.
-
-1. List the databases that mix with `geass api GET /shared-databases/mixed`.
-2. For each server in `servers`, do one of these:
-   - If all its databases belong to one organization, give the server to that organization with `POST /api/shared-databases/<server>/org`. Nothing moves.
-   - If it holds the databases of more than one owner, select the owner that keeps the server. For each database of another owner, do the steps below.
-3. If organizations are not on, turn them on. Geass continues to serve the databases that are left.
-
-To move a logical database to a server of another owner:
-
-1. Set up a server for that owner with `org=<organization>`.
-2. Create a logical database on that server.
-3. Copy the data with `pg_dump` and `psql`, or with `mysqldump` and `mysql`.
-4. Point the services to the new connection string.
-5. Delete the old logical database. This step drops its data from the old server.
-
-Geass has no tool for the copy. Nobody has run this sequence from start to end on a real cluster. Geass tested the organization checks on MySQL servers only.
-
-While organizations are on, you cannot give a project with databases on the platform server to an organization. You also cannot give that server to the organization while the project is in no organization. Move the data of the project first.
-
-## The sandboxed runtime
-
-The platform can run the code of organizations in a [sandboxed runtime](/docs/operations/sandboxed-runtime/), for example gVisor. In that case, the shared servers of organizations also run in the sandbox. The servers of the platform do not.
-
-| Server | With the sandbox on |
-| --- | --- |
-| A MySQL server of an organization | Runs in the sandbox. A server that already runs moves into the sandbox when a platform administrator approves its restart. See [Servers that already run](/docs/operations/sandboxed-runtime/#servers-that-already-run) |
-| A PostgreSQL server of an organization | Not made. PostgreSQL cannot run in the sandbox, so Geass refuses a new one. A server made before continues to run outside the sandbox, but Geass changes nothing on it |
-| A server of the platform | Not affected |
-
-When a single server moves into the sandbox, it is unavailable for about 40 seconds while it restarts.
-
-:::caution
-Give a MySQL server in the sandbox at least 1 GB of memory. With 512 MB, new servers ran out of memory during their first start. They showed **Ready**, but they had no working login, and their logical databases never finished. See [What it costs](/docs/operations/sandboxed-runtime/#what-it-costs).
-:::
-
-A database in the sandbox runs slower than outside it. Test a copy first.
 
 ## What a project can and cannot do
 
@@ -298,7 +174,7 @@ The button is unavailable while a project has a database on the server. The dial
 
 ## Command line and AI agents
 
-The `geass` command line and the MCP server can read servers and logical databases. They have no command to set up a server. Use the dashboard, or `geass api` as shown earlier.
+The `geass` command line and the MCP server can read servers and logical databases. They have no command to set up a server. Use the dashboard.
 
 | To | Command | MCP tool |
 | --- | --- | --- |
@@ -319,25 +195,7 @@ The connection call needs a workspace token with Full access. It shows the host,
 - **High availability is set at setup.** The dashboard has the switch only when you create the server.
 - **Regions.** When a server and a project both have a region, the regions must match.
 - **No move tool.** To move data between a dedicated database and a shared one, dump and load the data yourself.
-- **One organization for each server.** A platform administrator sets up the server of an organization. Geass never splits a server or moves data between servers. A platform administrator who is in no organization sees every shared server in the **Add resource** dialog. The API then refuses the servers of other owners.
 - **The server's own login.** The server also has a login named `app`, which owns no logical database. Treat the address of the server as reachable from every project.
-
-## Under the hood
-
-This section is for admins who have `kubectl` access to the cluster.
-
-- A shared server is a `GeassDatabase` with no `project`, in `geass-system`. Its pods, disk, and Secrets are also in `geass-system`.
-- A logical database is a `GeassLogicalDatabase` in `geass-system`. Geass runs a Job named `<logical ID>-create` to make the database and login, and `<logical ID>-drop` to remove them.
-- The connection Secret of a logical database is `<logical ID>-connection`, in the namespace of the environment, `<project ID>-<environment>`.
-- To approve the restart of a server into the sandbox, run `kubectl -n geass-system annotate geassdatabase <server> geass.dev/sandbox-restart=true`.
-
-```bash
-kubectl get geassdatabases,geasslogicaldatabases -n geass-system
-kubectl get geassdatabase shared-postgres -n geass-system \
-  -o jsonpath='{.metadata.annotations.geass\.dev/node-placement}{"\n"}'
-kubectl logs job/orders-create -n geass-system
-kubectl -n geass-system get events --field-selector reason=MixedOrganizations
-```
 
 ## Troubleshooting
 
@@ -354,7 +212,9 @@ This happens on a dedicated server of a project, the first time that it gets a l
 The server is not running. Fix the server first. Geass continues to try.
 
 **"database creation Job failed".**
-Geass could not make the database on the server. An admin can read the cause in the log of the Job. See [Under the hood](#under-the-hood). After you fix the cause, click **Retry** on the logical database.
+Geass could not make the database on the server. To read the reason, open the **Runs** tab of the logical database,
+and click the **Create database** run. Make sure that the server is **Ready**, and then click **Retry** on the logical
+database.
 
 **"database name must contain only letters, numbers, and underscores".**
 Change the `database` value. Do not start it with a digit.
@@ -365,9 +225,8 @@ Select a server in the region of the project, or set up a server there.
 **"This database server does not run on nodes tagged hipaa, which the project requires".**
 Do these steps:
 
-1. Set up a server with `runOnTags`, as in [Projects that require node tags](#projects-that-require-node-tags).
-2. Delete the logical database.
-3. Create the logical database on the new server.
+1. Delete the logical database.
+2. Create the logical database on a dedicated server of the project. Geass places that server with the tags of the project.
 
 **"password authentication failed" for a logical database that worked.**
 A second logical database in the same environment used the same name and reset the password. See [Create a database on the server](#create-a-database-on-the-server). Read the current connection string of the newer logical database, or delete the extra one.
@@ -378,31 +237,12 @@ The login reached its connection limit, 20 by default. Raise the limit on the se
 **Removing the server is blocked.**
 Projects still have databases on it. Delete those logical databases first.
 
-**"That server is the platform's and the project is in the organization …".**
-Select a server of the organization of the project, or set one up with `org=`. See [Organizations](#organizations).
-
-**"… but a shared database server holds the databases of one organization only. It is not made: …".**
-Delete the logical database, and create it on a server of the organization of the project. Or ask a platform administrator to give the server, or the project, to one owner.
-
-**"… It was made before this was checked, so it is kept as it is and still served …".**
-The database works. See [An install that already has a mixed server](#an-install-that-already-has-a-mixed-server).
-
-**Giving a project or a server to an organization is refused.**
-The project or the server has databases that would then share a server with another owner. The message names them. Move their data or delete them first, as in [An install that already has a mixed server](#an-install-that-already-has-a-mixed-server).
-
-**"This database cannot run in the sandbox: PostgreSQL runs on the CloudNativePG operator …".**
-PostgreSQL cannot run in the sandbox. Set up a MySQL server for the organization. See [The sandboxed runtime](#the-sandboxed-runtime).
-
-**"Runs without the sandbox until it is restarted into RuntimeClass …".**
-The server waits for a platform administrator to approve its restart. The server works until then. See [Servers that already run](/docs/operations/sandboxed-runtime/#servers-that-already-run).
-
 ## Related
 
 - [Databases](/docs/guides/databases/)
 - [Backups and restore](/docs/guides/backups-and-restore/)
 - [Network isolation](/docs/guides/network-isolation/)
-- [Sandboxed runtime for organizations](/docs/operations/sandboxed-runtime/)
 - [Scaling and placement](/docs/guides/scaling-and-placement/)
 - [Compliance node tags](/docs/guides/compliance-tags/)
 - [Command line](/docs/guides/command-line/)
-- [Users and tokens](/docs/guides/users-and-tokens/)
+- [People and API tokens](/docs/guides/users-and-tokens/)

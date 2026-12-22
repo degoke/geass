@@ -31,6 +31,8 @@ const (
 	// ModeEtcdSnapshots turns on, turns off or looks at the sending of the cluster's snapshots to S3, on a control plane
 	// server. It changes nothing else.
 	ModeEtcdSnapshots Mode = "etcd-snapshots"
+	// ModeEtcd moves the cluster's state from SQLite to etcd on the first server, which a second server needs.
+	ModeEtcd Mode = "etcd"
 	// ModeDashboardLink prints a new setup link for the dashboard, on a control plane server. It changes nothing else.
 	ModeDashboardLink Mode = "dashboard-link"
 )
@@ -50,6 +52,8 @@ type Options struct {
 	JoinServer, JoinToken string
 	// EtcdSnapshots is what was asked about copies of the cluster's state in S3.
 	EtcdSnapshots EtcdSnapshotsOptions
+	// Management makes a new cluster a management server.
+	Management ManagementOptions
 	// Version and Help ask the installer to print something and stop.
 	Version, Help bool
 }
@@ -60,7 +64,7 @@ With no options the installer does what this machine needs: it builds a cluster 
 updates the Geass that is already here, keeping everything it holds. It never removes a cluster unless it is told to.
 
   --upgrade              update the existing cluster (the default when there is one)
-  --k3s-version <name>   a new cluster: install this K3s release instead of the current stable one
+  --k3s-version <name>   a new cluster: install this K3s release instead of the one Geass is tested on
                          an existing cluster: also upgrade the control plane's K3s to it, then the workers (the
                          full name, such as v1.36.5+k3s1, one minor version at a time)
   --allow-untested-k3s   allow a K3s version outside the range this release's add-ons are known to run on
@@ -80,6 +84,20 @@ updates the Geass that is already here, keeping everything it holds. It never re
                          and the answer is no unless it is yes. Where the copies go: GEASS_ETCD_SNAPSHOTS_BUCKET (and _REGION,
                          _ENDPOINT, _FOLDER, _INSECURE), with an access key that can use only that bucket in _ACCESS_KEY and
                          _SECRET_KEY; or set them later in the dashboard
+  --management           a new cluster: make this machine a Geass management server, which also runs each customer's
+                         K3s server and Geass operator
+  --domain <d>           with --management: the domain of the console, such as app.example.com. Customers use
+                         console.<domain>. Each organization gets <slug>.<domain> for its GitHub webhooks. Point
+                         *.<domain> at this server.
+                         With --management or --upgrade, GEASS_ALERTS_SLACK_WEBHOOK_FILE names a file with the Slack
+                         webhook that gets the fleet alerts. With --management, customers sign up at console.<domain>,
+                         or console.<IP with dashes>.sslip.io without a domain. People sign in with a code by email, so give
+                         the ZeptoMail SMTP token in the file GEASS_SMTP_PASSWORD_FILE and the sender in GEASS_MAIL_FROM
+                         (GEASS_SMTP_HOST, _PORT, and _USER change the server). For Google and GitHub sign-in, give
+                         GEASS_GOOGLE_CLIENT_ID and GEASS_GITHUB_CLIENT_ID, with each secret in a file named by
+                         GEASS_GOOGLE_CLIENT_SECRET_FILE and GEASS_GITHUB_CLIENT_SECRET_FILE. To create servers in
+                         customers' AWS accounts, give Geass's key in GEASS_AWS_ACCESS_KEY_ID and the file
+                         GEASS_AWS_SECRET_ACCESS_KEY_FILE, and the role template's S3 address in GEASS_AWS_TEMPLATE_URL
   --yes                  do not ask for confirmation of --reinstall
   --version              print the release this installer is
   --help                 print this
@@ -89,6 +107,8 @@ updates the Geass that is already here, keeping everything it holds. It never re
   etcd-snapshots disable   stop sending them. Copies already in the bucket stay
   etcd-snapshots status    say whether this server sends them, where to, and whether the newest copy is recent
 
+  etcd enable              on the first server: move the cluster's state from SQLite to etcd, which a second server
+                           needs. K3s is restarted, which takes the API server away for a minute
   dashboard-link           print a new link that creates a dashboard admin, or resets the password of the user you
                            name. It works once, for 24 hours. Use it when nobody can sign in
 
@@ -119,6 +139,8 @@ func ParseOptions(args []string, getenv func(string) string) (Options, error) {
 	fs.StringVar(&opts.JoinServer, "join-server", "", "")
 	fs.StringVar(&opts.JoinToken, "join-token", "", "")
 	fs.BoolVar(&etcdSnapshots, "etcd-snapshots", false, "")
+	fs.BoolVar(&opts.Management.Enable, "management", false, "")
+	fs.StringVar(&opts.Management.Domain, "domain", "", "")
 	fs.BoolVar(&opts.Version, "version", false, "")
 	fs.BoolVar(&opts.Help, "help", false, "")
 	fs.BoolVar(&opts.Help, "h", false, "")
@@ -133,6 +155,14 @@ func ParseOptions(args []string, getenv func(string) string) (Options, error) {
 				return Options{}, fmt.Errorf("etcd-snapshots needs one of enable, disable or status\n\n%s", usage)
 			}
 			opts.EtcdSnapshots.Action = args[i+1]
+			i++
+			continue
+		}
+		if a == EtcdCommand {
+			if i+1 >= len(args) || args[i+1] != EtcdEnable {
+				return Options{}, fmt.Errorf("etcd needs enable\n\n%s", usage)
+			}
+			opts.Mode = ModeEtcd
 			i++
 			continue
 		}
@@ -185,6 +215,9 @@ func ParseOptions(args []string, getenv func(string) string) (Options, error) {
 	case opts.Mode == ModeDashboardLink && (reinstall || upgrade || opts.JoinServer != "" || opts.EtcdSnapshots.Action != ""):
 		return Options{}, errors.New("dashboard-link only prints a setup link, and cannot be combined with other commands")
 	case opts.Mode == ModeDashboardLink:
+	case opts.Mode == ModeEtcd && (reinstall || upgrade || opts.JoinServer != "" || opts.EtcdSnapshots.Action != "" || opts.Upgrade.K3sVersion != ""):
+		return Options{}, errors.New("etcd enable only moves this server's state to etcd, and cannot be combined with other commands")
+	case opts.Mode == ModeEtcd:
 	case opts.EtcdSnapshots.Action != "" && (reinstall || upgrade || opts.JoinServer != "" || opts.Upgrade.K3sVersion != ""):
 		return Options{}, errors.New("etcd-snapshots only changes how this server sends snapshots, and cannot be combined with --reinstall, --upgrade, --join-server or --k3s-version")
 	case opts.EtcdSnapshots.Action != "":
@@ -202,6 +235,17 @@ func ParseOptions(args []string, getenv func(string) string) (Options, error) {
 		opts.Mode = ModeReinstall
 	case upgrade:
 		opts.Mode = ModeUpgrade
+	}
+	opts.Management.Enable = opts.Management.Enable || truthy(getenv("GEASS_MANAGEMENT"))
+	if opts.Management.Domain == "" {
+		opts.Management.Domain = strings.TrimSpace(getenv("GEASS_DOMAIN"))
+	}
+	opts.Management.AlertsSlackWebhookFile = strings.TrimSpace(getenv(alertsSlackWebhookEnv))
+	if err := opts.Management.validate(opts.Mode); err != nil {
+		return Options{}, err
+	}
+	if err := checkSignIn(opts.Management, getenv); err != nil {
+		return Options{}, err
 	}
 	if opts.K3sVersion != "" && !release.ValidK3s(opts.K3sVersion) {
 		return Options{}, fmt.Errorf("%q is not a K3s release: use the full name, such as v1.36.5+k3s1 (a channel such as stable is not accepted)", opts.K3sVersion)
@@ -246,6 +290,15 @@ func ChooseMode(want Mode, here Existing) (Mode, error) {
 			return "", errors.New("this machine is a worker, which has no database to snapshot. Run this on a control plane server")
 		}
 		return ModeEtcdSnapshots, nil
+	}
+	if want == ModeEtcd {
+		switch {
+		case !here.K3sPresent:
+			return "", errors.New("this machine has no K3s. Run the installer without etcd enable to build a cluster")
+		case here.Agent:
+			return "", errors.New("this machine is a worker, which has no datastore of its own. Run etcd enable on the first server")
+		}
+		return ModeEtcd, nil
 	}
 	if want == ModeDashboardLink {
 		switch {

@@ -1,6 +1,6 @@
 ---
 title: "Deploy your first app"
-description: "Go from a fresh install to a running app: create a project, add a public Docker image, set its port and variables, deploy, and find its URL."
+description: "Go from a connected server to a running app: create a project, add a public Docker image, set its port and variables, deploy, and find its URL."
 ---
 
 This walkthrough deploys `mendhak/http-https-echo:41`. This small public image answers every request with a description of the request. The description includes the environment variables that you give the image. In this walkthrough, you do these tasks:
@@ -18,7 +18,7 @@ The walkthrough uses only the dashboard and your browser. A last section shows t
 
 ## Before you start
 
-- Geass is [installed](/docs/getting-started/install/), and you can [sign in](/docs/getting-started/sign-in/).
+- You [connected a server](/docs/getting-started/add-servers/), and the server is **Ready**.
 - You can [sign in](/docs/getting-started/sign-in/) as an `admin`. A `viewer` sees no **New project** or **Add resource** buttons.
 - Port 80 is open in the firewall of your provider. You do not need a domain. Step 7 shows the options.
 
@@ -111,7 +111,7 @@ The **Deployments** tab shows the address of the service at the top, as a link. 
 2. In **Settings → Networking** of the service, enter `echo.example.com` in **Custom domain**, and click **Save changes**. The change applies immediately.
 3. Open `http://echo.example.com/`.
 
-For this walkthrough, leave **HTTPS** off, unless you gave the installer an email address. With **HTTPS** on, Geass gets a certificate from Let's Encrypt, and the service answers only on HTTPS. Until the certificate arrives, the browser shows a warning. For more information, see [Domains and TLS](/docs/guides/domains-and-tls/).
+You can turn on **HTTPS** now. With **HTTPS** on, Geass gets a certificate from Let's Encrypt, and the service answers only on HTTPS. Until the certificate arrives, the browser shows a warning. For more information, see [Domains and TLS](/docs/guides/domains-and-tls/).
 
 ### With Cloudflare connected
 
@@ -141,13 +141,13 @@ With each method, the response describes your request. The response includes an 
 3. Click **Delete service**.
 4. To confirm, click **Delete permanently**.
 
-Geass stops the service, and removes its domain, its variables, and its deployment history. To also remove the project, use the **Danger** section of **Settings** of the project, and enter the name of the project. For what outlives a deleted resource, see [Uninstall Geass](/docs/operations/uninstall/).
+Geass stops the service, and removes its domain, its variables, and its deployment history. To also remove the project, use the **Danger** section of **Settings** of the project, and enter the name of the project.
 
 ## Do the same from the command line (optional)
 
 You can do all of the steps above with the `geass` command line. The command line calls the same dashboard through its `/api/v1` API. You need these items:
 
-- The command line, installed and signed in as an admin. [Install Geass](/docs/getting-started/install/#install-the-command-line-optional) and [Sign in to the dashboard](/docs/getting-started/sign-in/#sign-in-from-the-command-line) tell how.
+- The command line, installed and signed in as an admin. [Command line](/docs/guides/command-line/#install) and [Sign in from the command line](/docs/getting-started/sign-in/#sign-in-from-the-command-line) tell how.
 - The project from step 1. `geass projects list` prints its ID, such as `proj-1a2b3c4d`.
 
 ```bash
@@ -189,25 +189,11 @@ geass apps delete echo --yes
 
 For the other commands, see [Command line](/docs/guides/command-line/). For every flag, see [CLI commands](/docs/reference/cli/).
 
-## Under the hood
-
-Each environment of a project is a Kubernetes namespace, named `<project-id>-<environment>`. Each service is a Kubernetes Deployment and Service with the service ID as its name. A service with a hostname also has an Ingress. To see them, run this command on the server:
-
-```bash
-sudo k3s kubectl -n proj-1a2b3c4d-production get deploy,svc,ingress,pods
-```
-
-To reach a service that has no hostname from the server itself, forward its port:
-
-```bash
-sudo k3s kubectl -n proj-1a2b3c4d-production port-forward svc/quiet-harbor 8080:8080
-```
-
 ## Troubleshooting
 
 **The message `Nothing was deployed`.** The top bar is on a different environment from the one that you edited. Switch to the environment tab that holds the service.
 
-**`This service needs about ... CPU and ... memory. The cluster currently has ... available. Scale up the cluster before creating it`.** Your servers have no room for the service. Geass itself also uses CPU and memory. See **Usage** in the left rail and [Usage and capacity](/docs/guides/usage-and-capacity/).
+**`This service needs about ... CPU and ... memory. The cluster currently has ... available. Scale up the cluster before creating it`.** Your servers have no room for the service. The parts that Geass adds to your servers also use CPU and memory. See **Usage** in the left rail and [Usage and capacity](/docs/guides/usage-and-capacity/).
 
 **The service stays on `Setting up` or shows `Unavailable`.** Open **Deployments → View logs**. A message that says that the project or the cluster is not ready means that Geass is still starting. Wait, and click **Retry**. If the logs are empty, check the image name. The server must also be able to download the image from its registry.
 
@@ -219,7 +205,7 @@ sudo k3s kubectl -n proj-1a2b3c4d-production port-forward svc/quiet-harbor 8080:
 
 **The URL does not respond from the internet.** Port 80 is closed in the firewall of your provider, or the DNS record points to a different address.
 
-**The browser warns about the certificate after you turned HTTPS on.** Geass has no certificate for the hostname yet. Check that Geass has an email address for Let's Encrypt. See [HTTPS certificates](/docs/getting-started/install/#https-certificates). Then check that the DNS record points at the server, and that port 80 is open. Or turn **HTTPS** off. For more information, see [Domains and TLS](/docs/guides/domains-and-tls/).
+**The browser warns about the certificate after you turned HTTPS on.** Geass has no certificate for the hostname yet. Check the certificate issuer. See [Check the certificate issuer](/docs/getting-started/connect-domain/#1-check-the-certificate-issuer). Then check that the DNS record points at the server, and that port 80 is open. Or turn **HTTPS** off. For more information, see [Domains and TLS](/docs/guides/domains-and-tls/).
 
 **The response does not include your variables.** Variable changes apply on the next deploy. Make sure that **Up to date** shows, or deploy.
 

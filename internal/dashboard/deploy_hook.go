@@ -41,6 +41,9 @@ const (
 
 // authenticateHookToken resolves the secret in a hook URL to its stored record.
 func (s *Server) authenticateHookToken(ctx context.Context, presented string) (*apitokens.Record, error) {
+	if remote := s.remote(); remote != nil {
+		return remoteTokenOfScope(ctx, remote, presented, apitokens.ScopeService)
+	}
 	id, secret, scope, ok := apitokens.Parse(presented)
 	if !ok || scope != apitokens.ScopeService {
 		return nil, errInvalidToken

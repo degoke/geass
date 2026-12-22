@@ -103,6 +103,8 @@ kind: GeassCluster
 metadata:
   name: %s
   namespace: geass-system
+  annotations:
+    `+platform.AnnotationLonghornOnSecondNode+`: "true"
 spec:
   version: %s
   serverURL: %s
@@ -110,8 +112,8 @@ spec:
     name: geass-token
     namespace: geass-system
   addons:
-    longhorn:
-      enabled: true
+    monitoring:
+      enabled: false
     logging:
       enabled: true
 %s%s%s`, geassClusterAPIVersion, name, version, serverURL, certManagerManifest(acmeEmail), dashboardManifestSection, networkManifest(network))

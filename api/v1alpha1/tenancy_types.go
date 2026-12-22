@@ -8,26 +8,11 @@ type GeassPlatformTenantIsolationSpec struct {
 	// means every pod runs with the node's own runtime, as before.
 	// +optional
 	Sandbox *GeassTenantSandboxSpec `json:"sandbox,omitempty"`
-	// Egress limits what the pods of organizations' projects may reach outside the cluster: the ports mail is sent on
-	// are closed, and optionally further ports (such as those mining pools listen on), or all but a list of them. An
-	// organization's own spec.egress replaces each field of it that it sets. Unset means the pods reach the internet on
-	// every port, as before.
-	// +optional
-	Egress *GeassTenantEgress `json:"egress,omitempty"`
 	// Registry keeps the platform's registry login out of organizations' builds and namespaces, and each organization's
 	// images apart from the platform's and from every other organization's. Unset means builds use the registry they did
 	// before: an organization without a registry of its own builds with the platform's login.
 	// +optional
 	Registry *GeassTenantRegistrySpec `json:"registry,omitempty"`
-	// Abuse looks for the services of organizations' projects that may be abusing the platform's machines, such as by
-	// mining: a service whose CPU use stays near what it is allowed, and reports from a detector outside Geass. It says so
-	// and, if asked, scales a suspect to zero. What it finds is a signal, not proof. Unset means Geass looks for nothing.
-	// +optional
-	Abuse *GeassTenantAbuse `json:"abuse,omitempty"`
-	// Mail is how organizations' services send mail: through a relay that Geass runs in the cluster, which holds each
-	// organization to its limits and hands its mail to the platform's mail service. Unset means no relay.
-	// +optional
-	Mail *GeassTenantMail `json:"mail,omitempty"`
 }
 
 // GeassTenantSandboxSpec names the RuntimeClass the pods of organizations' projects run with: the pods of their services,

@@ -38,14 +38,14 @@ func openBrowser(address string) error {
 
 func (a *App) loginCmd() *cobra.Command {
 	var tokenStdin, noBrowser bool
-	var name string
+	var name, organization string
 	cmd := &cobra.Command{
 		Use:   "login",
 		Short: "Sign in to a Geass dashboard",
 		Long: "Sign in to a Geass dashboard.\n\n" +
 			"With no token, geass shows a code and opens the dashboard, where you approve it; nothing secret is typed here.\n" +
 			"For a script, give a token with --token, $GEASS_TOKEN, or --token-stdin (create one in the dashboard under Settings > Tokens).",
-		Example: "  geass login --url https://geass.example.com\n  echo \"$TOKEN\" | geass login --url https://geass.example.com --token-stdin",
+		Example: "  geass login --url https://console.example.com\n  echo \"$TOKEN\" | geass login --url https://console.example.com --token-stdin",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			config, path, err := a.loadConfig()
@@ -66,13 +66,15 @@ func (a *App) loginCmd() *cobra.Command {
 					return usageError("--token-stdin was given and nothing was on standard input")
 				}
 			}
+			var oauth *oauthLogin
 			if token == "" {
-				token, err = a.deviceLogin(cmd.Context(), resolved.URL, noBrowser)
+				token, oauth, err = a.deviceLogin(cmd.Context(), resolved.URL, noBrowser)
 				if err != nil {
 					return err
 				}
 			}
 			api := a.NewClient(resolved.URL, token)
+			api.Organization = organization
 			me, err := api.Me(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("could not sign in to %s: %w", resolved.URL, err)
@@ -85,7 +87,12 @@ func (a *App) loginCmd() *cobra.Command {
 				saved = Context{}
 			}
 			saved.URL, saved.Token, saved.User, saved.Role = resolved.URL, token, me.Username, me.Role
-			saved.ExpiresAt = me.ExpiresAt
+			saved.ExpiresAt, saved.Organization = me.ExpiresAt, organization
+			saved.RefreshToken, saved.TokenEndpoint, saved.ClientID, saved.Resource, saved.TokenExpiresAt = "", "", "", "", nil
+			if oauth != nil {
+				saved.RefreshToken, saved.TokenEndpoint, saved.ClientID, saved.Resource = oauth.Refresh, oauth.TokenEndpoint, oauth.ClientID, oauth.Resource
+				saved.TokenExpiresAt, saved.ExpiresAt = oauth.Expires, nil
+			}
 			if config.Contexts == nil {
 				config.Contexts = map[string]Context{}
 			}
@@ -108,16 +115,25 @@ func (a *App) loginCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&tokenStdin, "token-stdin", false, "read the token from standard input")
 	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "do not open the browser; print the address instead")
 	cmd.Flags().StringVar(&name, "name", "", "what to call this login (defaults to the address)")
+	cmd.Flags().StringVar(&organization, "org", "", "on hosted Geass, the organization ID to work in (defaults to your first)")
 	return cmd
 }
 
-// deviceLogin signs in by having a person approve a code in the dashboard.
-func (a *App) deviceLogin(ctx context.Context, address string, noBrowser bool) (string, error) {
+// deviceLogin signs in by having a person approve a code in the dashboard, or, for a hosted cluster, at geass-auth,
+// which also gives what renews the login.
+func (a *App) deviceLogin(ctx context.Context, address string, noBrowser bool) (string, *oauthLogin, error) {
 	api := a.NewClient(address, "")
 	host, _ := os.Hostname()
 	login, err := api.StartDeviceLogin(ctx, "geass CLI on "+firstSet(host, "this machine"))
 	if err != nil {
-		return "", fmt.Errorf("could not start the sign-in: %w", err)
+		return "", nil, fmt.Errorf("could not start the sign-in: %w", err)
+	}
+	if login.Provider != nil {
+		oauth, err := a.providerDeviceLogin(ctx, *login.Provider, noBrowser)
+		if err != nil {
+			return "", nil, err
+		}
+		return oauth.Access, &oauth, nil
 	}
 	a.note("To sign in, open:\n\n    %s\n\nand check that the code is  %s", login.VerificationURI, login.UserCode)
 	if !noBrowser && a.OpenBrowser != nil && a.Interactive() {
@@ -137,23 +153,23 @@ func (a *App) deviceLogin(ctx context.Context, address string, noBrowser bool) (
 		case "":
 			if err != nil {
 				if errors.Is(err, context.DeadlineExceeded) {
-					return "", &exitError{ExitTimeout, errors.New("the sign-in was not approved in time; run `geass login` again")}
+					return "", nil, &exitError{ExitTimeout, errors.New("the sign-in was not approved in time; run `geass login` again")}
 				}
-				return "", err
+				return "", nil, err
 			}
-			return token.Token, nil
+			return token.Token, nil, nil
 		case "authorization_pending":
 		case "slow_down":
 			interval += 5 * time.Second
 		case "access_denied":
-			return "", &exitError{ExitDenied, errors.New("the sign-in was refused in the dashboard")}
+			return "", nil, &exitError{ExitDenied, errors.New("the sign-in was refused in the dashboard")}
 		case "expired_token":
-			return "", &exitError{ExitTimeout, errors.New("the sign-in expired; run `geass login` again")}
+			return "", nil, &exitError{ExitTimeout, errors.New("the sign-in expired; run `geass login` again")}
 		default:
-			return "", err
+			return "", nil, err
 		}
 		if ctx.Err() != nil {
-			return "", &exitError{ExitTimeout, errors.New("the sign-in was not approved in time; run `geass login` again")}
+			return "", nil, &exitError{ExitTimeout, errors.New("the sign-in was not approved in time; run `geass login` again")}
 		}
 	}
 }
@@ -414,6 +430,9 @@ func redacted(config Config) Config {
 	for name, saved := range config.Contexts {
 		if saved.Token != "" {
 			saved.Token = "(saved)"
+		}
+		if saved.RefreshToken != "" {
+			saved.RefreshToken = "(saved)"
 		}
 		out.Contexts[name] = saved
 	}

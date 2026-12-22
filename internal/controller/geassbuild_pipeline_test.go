@@ -849,3 +849,62 @@ func TestTheServiceRecordsTheBuildItsCurrentSettingsCallFor(t *testing.T) {
 	require.NoError(t, c.List(ctx, &builds))
 	require.Len(t, builds.Items, 2, "and no third build was made for it")
 }
+
+func TestThePodsPullAPrivateImageWithTheServicesOwnLogin(t *testing.T) {
+	ctx := context.Background()
+	app := gitApp()
+	app.Spec.Source = geassv1alpha1.GeassAppSource{Image: &geassv1alpha1.GeassAppImageSource{
+		Image: "registry.example.com/acme/api:1", PullSecret: &corev1.LocalObjectReference{Name: "api-image-pull"},
+	}}
+	config := []byte(`{"auths":{"registry.example.com":{"auth":"dTpw"}}}`)
+	r, c := appTestReconciler(t, app, registrySecret("api-image-pull", map[string][]byte{corev1.DockerConfigJsonKey: config}))
+	const ns = "payments-production"
+
+	pullSecret, err := r.reconcileRegistryPullSecret(ctx, app, ns)
+
+	require.NoError(t, err)
+	require.Equal(t, &corev1.LocalObjectReference{Name: "api-registry-pull"}, pullSecret, "the login is copied next to the pods")
+	var copied corev1.Secret
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Name: "api-registry-pull", Namespace: ns}, &copied))
+	require.Equal(t, config, copied.Data[corev1.DockerConfigJsonKey])
+	require.NoError(t, r.reconcileDeployment(ctx, app, ns, withRegistryPullSecret(pullSecret)))
+	require.Equal(t, []corev1.LocalObjectReference{{Name: "api-registry-pull"}}, deploymentPodOf(t, c, "api", ns).ImagePullSecrets)
+}
+
+func TestAPullSecretOfAnotherNameIsNotCopiedFromGeassSystem(t *testing.T) {
+	ctx := context.Background()
+	app := gitApp()
+	app.Spec.Source = geassv1alpha1.GeassAppSource{Image: &geassv1alpha1.GeassAppImageSource{
+		Image: "registry.example.com/acme/api:1", PullSecret: &corev1.LocalObjectReference{Name: "platform-registry"},
+	}}
+	r, c := appTestReconciler(t, app, registrySecret("platform-registry", map[string][]byte{corev1.DockerConfigJsonKey: []byte(`{}`)}))
+	const ns = "payments-production"
+
+	pullSecret, err := r.reconcileRegistryPullSecret(ctx, app, ns)
+
+	require.NoError(t, err)
+	require.Nil(t, pullSecret, "only the service's own login is copied")
+	require.Error(t, c.Get(ctx, client.ObjectKey{Name: "api-registry-pull", Namespace: ns}, &corev1.Secret{}))
+}
+
+func TestAnUnusedRegistryLoginIsDeletedOnlyWhenGeassMadeItForTheService(t *testing.T) {
+	ctx := context.Background()
+	app := gitApp()
+	app.UID = "api-uid"
+	login := func(owner types.UID) *corev1.Secret {
+		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+			Name: "api-image-pull", Namespace: platform.SystemNamespace,
+			Labels:          map[string]string{platform.LabelManagedBy: platform.ManagedByValue},
+			OwnerReferences: []metav1.OwnerReference{{APIVersion: "geass.geass.dev/v1alpha1", Kind: "GeassApp", Name: "api", UID: owner}},
+		}}
+	}
+	key := client.ObjectKey{Name: "api-image-pull", Namespace: platform.SystemNamespace}
+
+	r, c := appTestReconciler(t, app, login("api-uid"))
+	r.deleteUnusedImageLogin(ctx, app, false)
+	require.Error(t, c.Get(ctx, key, &corev1.Secret{}), "the service's own login is deleted")
+
+	r, c = appTestReconciler(t, app, login("another-uid"))
+	r.deleteUnusedImageLogin(ctx, app, false)
+	require.NoError(t, c.Get(ctx, key, &corev1.Secret{}), "a Secret of that name that another object owns is kept")
+}

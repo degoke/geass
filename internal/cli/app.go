@@ -229,7 +229,12 @@ func (a *App) api() (*client.Client, Resolved, error) {
 	if resolved.Token == "" {
 		return nil, resolved, &exitError{ExitDenied, fmt.Errorf("not signed in to %s: run `geass login --url %s`", resolved.URL, resolved.URL)}
 	}
-	return a.NewClient(resolved.URL, resolved.Token), resolved, nil
+	if err := a.renewLogin(&resolved); err != nil {
+		return nil, resolved, err
+	}
+	c := a.NewClient(resolved.URL, resolved.Token)
+	c.Organization = resolved.Organization
+	return c, resolved, nil
 }
 
 // ---- printing ----
@@ -297,4 +302,24 @@ func ageAt(t, now time.Time) string {
 	default:
 		return fmt.Sprintf("%dd", int(elapsed.Hours()/24))
 	}
+}
+
+// renewLogin renews the saved geass-auth login in use when its access token is about to expire, and saves it. A token
+// given with --token or $GEASS_TOKEN is left as it is.
+func (a *App) renewLogin(resolved *Resolved) error {
+	config, path, err := a.loadConfig()
+	if err != nil || resolved.ContextName == "" {
+		return err
+	}
+	saved, ok := config.Contexts[resolved.ContextName]
+	if !ok || saved.Token != resolved.Token {
+		return nil
+	}
+	changed, err := renewIfDue(context.Background(), &saved, time.Now())
+	if err != nil || !changed {
+		return err
+	}
+	config.Contexts[resolved.ContextName] = saved
+	resolved.Token = saved.Token
+	return config.Save(path)
 }

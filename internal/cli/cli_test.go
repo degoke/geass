@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -340,6 +341,10 @@ func TestDeletingAsksAPersonWhoIsThere(t *testing.T) {
 func TestSettingVariablesSaysTheyArePending(t *testing.T) {
 	var calls []string
 	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/secrets/key" {
+			reply(w, 404, map[string]any{"error": "no key"})
+			return
+		}
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		calls = append(calls, r.URL.Path+" "+body["key"].(string)+"="+body["value"].(string))
@@ -821,4 +826,71 @@ func TestTheRoleIsDescribedWithWhereTheCallerWorks(t *testing.T) {
 	} {
 		require.Equal(t, tc.want, describeRole(tc.me), name)
 	}
+}
+
+// A hosted cluster's dashboard sends the command line to geass-auth's device authorization, and the login renews its
+// access token with the refresh token when it is about to expire.
+func TestLoginAtAHostedClusterUsesGeassAuthAndRenews(t *testing.T) {
+	var deviceRequest, refreshRequest url.Values
+	var bearers []string
+	polls := 0
+	var h *harness
+	h = newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		issuer := h.server.URL + "/auth/api"
+		_ = r.ParseForm()
+		switch r.URL.Path {
+		case "/api/v1/auth/device":
+			reply(w, 200, map[string]any{"provider": map[string]string{"issuer": issuer, "clientId": "cli-1", "resource": "https://c-1.example",
+				"deviceAuthorizationEndpoint": issuer + "/device/code", "tokenEndpoint": issuer + "/oauth2/token"}})
+		case "/auth/api/device/code":
+			deviceRequest = r.PostForm
+			reply(w, 200, map[string]any{"device_code": "dc", "user_code": "WXYZ-1234", "verification_uri": "/auth/device", "expires_in": 600, "interval": 1})
+		case "/auth/api/oauth2/token":
+			switch r.PostForm.Get("grant_type") {
+			case "urn:ietf:params:oauth:grant-type:device_code":
+				if polls++; polls == 1 {
+					// A plain rate limit, which the command line takes as slow_down.
+					w.WriteHeader(http.StatusTooManyRequests)
+					return
+				}
+				reply(w, 200, map[string]any{"access_token": "at-1", "refresh_token": "rt-1", "expires_in": 3600})
+			case "refresh_token":
+				refreshRequest = r.PostForm
+				reply(w, 200, map[string]any{"access_token": "at-2", "refresh_token": "rt-2", "expires_in": 3600})
+			}
+		case "/api/v1/me":
+			bearers = append(bearers, r.Header.Get("Authorization"))
+			reply(w, 200, map[string]any{"username": "ada@acme.dev", "role": "admin"})
+		}
+	})
+
+	code, stdout, stderr := h.run("login", "--url", h.server.URL)
+	require.Equal(t, ExitOK, code, stderr)
+	require.Contains(t, stderr, "WXYZ-1234")
+	require.Contains(t, stderr, h.server.URL+"/auth/device", "the approval page is geass-auth's, made absolute")
+	require.Contains(t, stdout, "ada@acme.dev")
+	require.Equal(t, "cli-1", deviceRequest.Get("client_id"))
+	require.Equal(t, "https://c-1.example", deviceRequest.Get("resource"))
+	require.Equal(t, "Bearer at-1", bearers[0])
+
+	config, err := LoadConfig(h.config)
+	require.NoError(t, err)
+	saved := config.Contexts[config.Current]
+	require.Equal(t, "at-1", saved.Token)
+	require.Equal(t, "rt-1", saved.RefreshToken)
+	require.NotNil(t, saved.TokenExpiresAt)
+
+	past := time.Now().Add(-time.Minute)
+	saved.TokenExpiresAt = &past
+	config.Contexts[config.Current] = saved
+	require.NoError(t, config.Save(h.config))
+	code, _, stderr = h.run("whoami")
+	require.Equal(t, ExitOK, code, stderr)
+	require.Equal(t, "rt-1", refreshRequest.Get("refresh_token"))
+	require.Equal(t, "https://c-1.example", refreshRequest.Get("resource"))
+	require.Equal(t, "Bearer at-2", bearers[len(bearers)-1], "the renewed token is used")
+	config, err = LoadConfig(h.config)
+	require.NoError(t, err)
+	require.Equal(t, "rt-2", config.Contexts[config.Current].RefreshToken, "and saved")
+	require.Equal(t, "(saved)", redacted(config).Contexts[config.Current].RefreshToken)
 }

@@ -4,8 +4,6 @@ import { action, api } from "@/lib/api";
 import { canMutate, useBootstrap } from "@/lib/dashboard";
 import { alertUser, alertError } from "@/lib/notify";
 import { AppLink } from "@/components/AppLink";
-import { ManagedArea } from "@/components/ManagedNotice";
-import { managedFor } from "@/lib/managed";
 import { Badge, Button, Field, FormStack, Input, Muted, Select } from "@/components/geass-ui";
 import { SettingsFormActions, SettingsPanel, SettingsSection } from "@/layout/SettingsShell";
 
@@ -59,16 +57,12 @@ function normalizeSubdomainInput(value) {
 
 /** What the Let's Encrypt issuer is doing, in the words and tones the page uses. */
 export const CERTIFICATE_STATES = {
-  missing: { label: "Not set", tone: "warning" },
   waiting: { label: "Waiting", tone: "warning" },
   ready: { label: "Ready", tone: "success" },
   failing: { label: "Not working", tone: "danger" },
 };
 
-/**
- * The contact address of the cluster's Let's Encrypt account. Without it Geass creates no certificate issuer, so no
- * domain gets an HTTPS certificate, the dashboard's included. The installer sets it from GEASS_ACME_EMAIL.
- */
+/** The optional contact address of the cluster's Let's Encrypt account. The installer sets it from GEASS_ACME_EMAIL. */
 export function CertificateEmailPanel({ mutable }) {
   const queryClient = useQueryClient();
   const settings = useQuery({
@@ -83,7 +77,7 @@ export function CertificateEmailPanel({ mutable }) {
 
   if (settings.isLoading || settings.isError) return null;
   const saved = settings.data || {};
-  const state = CERTIFICATE_STATES[saved.state] || CERTIFICATE_STATES.missing;
+  const state = CERTIFICATE_STATES[saved.state] || CERTIFICATE_STATES.waiting;
   const value = email ?? saved.email ?? "";
 
   const save = async (event) => {
@@ -109,10 +103,9 @@ export function CertificateEmailPanel({ mutable }) {
       </div>
       {saved.message ? <Muted size="sm">{saved.message}</Muted> : null}
       <FormStack className="rw-rail-form" onSubmit={save}>
-        <Field label="Email">
+        <Field label="Email (optional)">
           <Input
             type="email"
-            required
             value={value}
             onChange={(event) => setEmail(event.target.value)}
             placeholder="you@yourdomain.com"
@@ -137,8 +130,6 @@ export function DomainSettingsPage({
   cloudflareLoading = false,
 }) {
   const { data } = useBootstrap();
-  // The platform that runs this Geass keeps the dashboard's domain: it is shown as it is, and cannot be changed.
-  const managed = managedFor(data, "dashboardDomain");
   const queryClient = useQueryClient();
   const cloudflareConnected = Boolean(cloudflareInfo?.connected ?? data?.platform?.hasCloudflare);
 
@@ -304,7 +295,6 @@ export function DomainSettingsPage({
 
   return (
     <SettingsSection title="Domain" flat>
-      <ManagedArea managed={managed}>
       <CertificateEmailPanel mutable={canMutate(data)} />
       {cloudflareConnected && !useManual ? (
         <>
@@ -451,7 +441,6 @@ export function DomainSettingsPage({
           </SettingsPanel>
         </>
       )}
-      </ManagedArea>
     </SettingsSection>
   );
 }

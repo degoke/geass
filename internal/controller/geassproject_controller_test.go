@@ -34,7 +34,6 @@ func TestProjectReconcilerCreatesEnvironmentNamespaces(t *testing.T) {
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
-			ClusterRef:   corev1.LocalObjectReference{Name: testClusterName},
 			Environments: []string{testEnvDev, testEnvStaging},
 		},
 	}
@@ -72,7 +71,6 @@ func TestProjectReconcilerAppliesTheNodeBlockAndTheQuotaToEveryEnvironment(t *te
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
-			ClusterRef:       corev1.LocalObjectReference{Name: testClusterName},
 			Environments:     []string{testEnvDev, testEnvStaging},
 			Network:          &geassv1alpha1.GeassProjectNetwork{BlockNodeAddresses: true},
 			EnvironmentQuota: quotaOf("4", "8Gi"),

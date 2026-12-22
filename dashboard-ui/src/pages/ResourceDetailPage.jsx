@@ -14,6 +14,7 @@ import { backupSpec, isSnapshotDatabase, supportsBackups } from "@/lib/backups";
 import { functionSourceLabel } from "@/lib/functions";
 import { CodePanel } from "@/components/CodePanel";
 import { DatabaseBackups } from "@/components/DatabaseBackups";
+import { ResourceEvents, ResourceRuns } from "@/components/ResourceActivity";
 import { PendingChangesBanner } from "@/components/PendingChangesBanner";
 import { ResourceDeploymentsView } from "@/components/ResourceDeploymentsView";
 import { ResourceVariables } from "@/components/ResourceVariables";
@@ -67,6 +68,8 @@ export function ResourceDetailPage({ project, data, kind, name, reload, embedded
   const isDatabase = kind === "databases" || kind === "logical-databases";
   const isFunction = isApp && Boolean(item.spec?.source?.function);
   const hasBackups = kind === "databases" && supportsBackups(item);
+  const readsActivity = canMutate(data);
+  const hasRuns = readsActivity && ((isFunction && (item.spec?.source?.function?.triggers || []).length > 0) || hasBackups || kind === "logical-databases");
   const tabs = [
     "overview",
     "deployments",
@@ -74,6 +77,8 @@ export function ResourceDetailPage({ project, data, kind, name, reload, embedded
     ...(isApp ? ["variables", "metrics", "console"] : []),
     ...(isDatabase ? ["console", "monitor"] : []),
     ...(hasBackups ? ["backups"] : []),
+    ...(readsActivity ? ["events"] : []),
+    ...(hasRuns ? ["runs"] : []),
     "settings",
   ];
   const sourceImage = typeof item.spec?.source?.image === "string" ? item.spec.source.image : item.spec?.source?.image?.image;
@@ -196,6 +201,8 @@ export function ResourceDetailPage({ project, data, kind, name, reload, embedded
           onOpenDeployment={openDeployment}
         />
       )}
+      {view === "events" && readsActivity && <ResourceEvents kind={kind} name={name} />}
+      {view === "runs" && hasRuns && <ResourceRuns kind={kind} name={name} />}
       {view === "backups" && hasBackups && (
         <DatabaseBackups item={item} name={name} data={data} reload={reload} />
       )}

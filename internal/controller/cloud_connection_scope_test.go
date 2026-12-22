@@ -95,7 +95,6 @@ func readyProjectCluster(name, environment string) (*geassv1alpha1.GeassProject,
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: platform.SystemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
-			ClusterRef:   corev1.LocalObjectReference{Name: cluster.Name},
 			Environments: []string{environment},
 		},
 		Status: geassv1alpha1.GeassProjectStatus{

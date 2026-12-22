@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -188,7 +187,7 @@ func TestSharedServersAppearInBootstrapWithoutAProject(t *testing.T) {
 	server := sharedServerObject("cluster-postgres", nil)
 	srv := &Server{Client: newFakeClient(server, &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"production"}},
+		Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{"production"}},
 	})}
 	rec := httptestGetBootstrap(t, srv)
 	var body struct {

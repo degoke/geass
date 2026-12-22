@@ -19,7 +19,7 @@ The page lists every server with its health. It adds up the CPU and memory that 
   - **Edit** on a server. See [Scaling and placement](/docs/guides/scaling-and-placement/).
   - **Add server** above the **Nodes** table.
   - **Remove** on a server that was added with **Add server**.
-- The page shows what services reserve, not what they use now. To see what they use, the monitoring add-on must be on. The installer turns it on. See [Logs, metrics and terminal](/docs/guides/observability/).
+- The page shows what services reserve, not what they use now. To see what they use, the monitoring add-on must be on. It is off on a new cluster. See [Change the add-ons](/docs/guides/observability/#change-the-add-ons).
 
 ## Open the page
 
@@ -95,10 +95,10 @@ If no server reports its size yet, the page shows **Capacity unavailable** with 
 | Row | Meaning |
 | --- | --- |
 | **Geass** | The Geass release, for example `v0.3.0`. A build that is not a release shows "development build". |
-| **K3s (control plane)** | The K3s version of the control plane servers. |
-| **K3s on workers (target)** | Appears only during an upgrade of the workers. It shows the target version, the server that Geass upgrades now, and how many are left. |
+| **K3s (control plane)** | The K3s version of the control plane, which Geass runs. |
+| **K3s on workers (target)** | Appears only during an upgrade of your servers. It shows the target version, the server that Geass upgrades now, and how many are left. |
 
-You cannot update Geass from this page. To update, run the installer of a newer release on the control plane. See [Upgrade Geass](/docs/operations/upgrading/).
+You cannot update Geass from this page. Geass updates itself and the control plane.
 
 ## Nodes
 
@@ -130,7 +130,7 @@ it, and it uncordons the server itself.
 
 ### Add or remove a server
 
-To add a server, click **Add server**. The server can be a new machine at a cloud, or a machine that you have. See [Add servers](/docs/getting-started/add-servers/#add-a-server-from-the-dashboard-or-the-command-line).
+To add a server, click **Add server**. The server can be a new machine at a cloud, or a machine that you have. See [Connect a server](/docs/getting-started/add-servers/#add-a-server-from-the-dashboard-or-the-command-line).
 
 To remove a server that was added with **Add server**, do these steps:
 
@@ -138,7 +138,7 @@ To remove a server that was added with **Add server**, do these steps:
 2. Enter the name of the server.
 3. Click **Remove server**.
 
-Geass moves the services of the server to other servers. For a machine that Geass created, Geass then deletes the machine. The control plane and the servers of a pool have no **Remove**. To remove a server of a pool, change the pool.
+Geass moves the services of the server to other servers. For a machine that Geass created, Geass then deletes the machine. The servers of a pool have no **Remove**. To remove a server of a pool, change the pool.
 
 ### Work with a server
 
@@ -189,9 +189,9 @@ The same problems show in the **Pressure** and **Status** columns, and in **Capa
 | --- | --- | --- | --- |
 | `not ready` | **Not ready** | The server stopped answering. The machine might be off, or K3s might have stopped. | Check that the machine is on. After five minutes, Geass sets up a worker again over SSH. See [Troubleshooting](/docs/operations/troubleshooting/). |
 | `memory high` | `MemoryPressure` | The server has almost no free memory. The server starts to stop services. | In **Usage by project**, find the largest reservations. Lower copies or memory, or add a server. |
-| `disk full` | `DiskPressure` | The disk of the server is almost full. New services cannot start. | Delete the services, databases, and volumes that you do not need, or add a server. To clean the disk of the server itself, see [Under the hood](#under-the-hood). |
+| `disk full` | `DiskPressure` | The disk of the server is almost full. New services cannot start. | Delete the services, databases, and volumes that you do not need, or add a server. To free space on the server itself, run `sudo k3s crictl rmi --prune` there, and delete old logs and large files. |
 | `too many processes` | `PIDPressure` | A service starts too many processes. | Find the service, and restart or remove it. |
-| `network down` | `NetworkUnavailable` | The network of the server is not set up. | In a cluster at more than one provider, check the firewall. See [Nodes at more than one provider](/docs/operations/multi-provider/). Otherwise, see [Under the hood](#under-the-hood). |
+| `network down` | `NetworkUnavailable` | The network of the server is not set up. | On the server, run `sudo systemctl restart k3s-agent`. |
 | `unschedulable` | **Unschedulable** | The server takes no new work. | See the causes in [Nodes](#nodes). |
 | `under pressure` | Another problem | The server reports another problem. | Read the **Pressure** column. |
 
@@ -206,7 +206,7 @@ This section lists problems to fix before you add more work:
 - "Available memory is too low for a new service. Scale up the cluster before creating in-cluster resources" when less than 128 MB is free.
 - "Services may use up to … of memory between them and the servers have …. If they all do at once, those using more than they reserved restart first". This line is a warning only. It appears when the **can use up to** values of all services add up to more than the servers have. See [Scale](/docs/guides/apps/#scale).
 
-To fix a shortage, make room free or add a server. See [Add servers](/docs/getting-started/add-servers/), or let a [node pool](/docs/guides/node-pools/) add servers. Geass refuses a new service that does not fit. See [The capacity check](/docs/guides/scaling-and-placement/#the-capacity-check).
+To fix a shortage, make room free or add a server. See [Connect a server](/docs/getting-started/add-servers/), or let a [node pool](/docs/guides/node-pools/) add servers. Geass refuses a new service that does not fit. See [The capacity check](/docs/guides/scaling-and-placement/#the-capacity-check).
 
 ## Usage by project
 
@@ -236,58 +236,7 @@ The **Usage** section in the **Settings** of a project shows the same table for 
 geass nodes list
 ```
 
-A script can read the same data at `GET /api/usage` with an API token. See [Users and tokens](/docs/guides/users-and-tokens/) and the [REST API](/docs/reference/rest-api/).
-
-## Usage by organization, for billing
-
-More than one [organization](/docs/guides/organizations-and-workspaces/) can share a cluster. Geass can record what each organization reserved, hour by hour, so that the platform can bill it. This meter is off by default. Only platform administrators can read it. Geass has no dashboard option or command to turn on the meter yet. See
-[Under the hood](#under-the-hood).
-
-### What is metered
-
-Every minute, Geass adds what is reserved to the current hour:
-
-| Figure | What it is | Unit |
-| --- | --- | --- |
-| CPU | What the services and databases reserve, from the time they start until they stop. | Core-hours |
-| Memory | The same, for memory. | GiB-hours |
-| Storage | The size of each volume. | GiB-hours |
-| Egress | Not metered. Always `null`. | |
-
-A service belongs to an organization through its project. Builds of an organization belong to it, under the workspace `""`. That workspace also holds the projects that are in no workspace. Geass keeps two more totals:
-
-- **unassigned**: the projects that belong to no organization.
-- **platform**: everything that belongs to no project. That is Geass, its add-ons, and the shared database and bucket servers.
-
-The meter does not measure these items:
-
-- **What is used.** An idle service that reserves 0.25 CPU is billed 0.25 CPU. A service that reserves nothing is billed nothing. With [noisy-neighbour limits](/docs/guides/tenant-limits/#how-a-containers-defaults-are-worked-out), such a service gets a default reservation, and that reservation is billed.
-- **Traffic.** Geass has no number for traffic that leaves the cluster.
-- **Shared servers by organization.** A database on a shared server, and the bytes in buckets, count under **platform**.
-- **Servers.** If you bill an organization for its own servers, bill them from their pool.
-
-### How it is kept
-
-Geass keeps each hour (UTC) for 62 days. An hour is **closed** when it is metered to its end, or five minutes after its end. After that, the hour never changes. If Geass was off for a time, the hour shows less than 3600 `meteredSeconds`.
-
-When you turn off the meter, Geass keeps the stored hours. When you turn it on again, Geass deletes the hours older than 62 days. Geass has no dashboard option to delete every hour. See [Under the hood](#under-the-hood).
-
-### Read it
-
-`GET /api/v1/usage/hours` returns every hour from `from` to `to`, in RFC 3339. Add `?org=` for one organization. The default is the last 24 hours, and the maximum is 31 days. The request needs a platform administrator or an install-wide admin token.
-
-```bash title="What each organization reserved this morning"
-curl -fsS -H "Authorization: Bearer $GEASS_TOKEN" \
-  "https://geass.example.com/api/v1/usage/hours?from=2026-10-23T09:00:00Z&to=2026-10-23T12:00:00Z" \
-  | jq -r '.hours[] | .start as $hour | .orgs[] | [$hour, .org, .workspace, .cpuCoreHours, .memoryGiBHours, .storageGiBHours] | @tsv'
-```
-
-To bill as you go, do these steps:
-
-1. About every hour, ask from the `next` value of the last answer.
-2. Store each hour by its start, organization, and workspace. Replace what you stored for that hour before.
-
-An open hour (`"closed": false`) comes again in the next answer, until it closes. See the [REST API](/docs/reference/rest-api/#usage-by-organization).
+A script can read the same data at `GET /api/v1/usage` with an API token. See [People and API tokens](/docs/guides/users-and-tokens/) and the [REST API](/docs/reference/rest-api/).
 
 ## Troubleshooting
 
@@ -309,47 +258,11 @@ The bar is also red when the server is under pressure. Read the line under the b
 **The charts say "Metrics are not available yet".**
 See [Logs, metrics and terminal](/docs/guides/observability/#troubleshooting).
 
-## Under the hood
-
-The page reads the cluster live, and Geass stores nothing. The "using" numbers come from Prometheus. To compare the page with the cluster, run these commands:
-
-```bash
-kubectl get nodes -o wide
-kubectl describe node <node>        # Conditions, Allocatable, and Allocated resources
-kubectl top node                    # live use
-kubectl top pod -A --sort-by=memory
-kubectl get pods -A --field-selector=status.phase=Pending
-```
-
-**Cordon** and **Uncordon** set `spec.unschedulable` on the Kubernetes node. These commands do the same:
-
-```bash
-kubectl cordon <node>
-kubectl uncordon <node>
-```
-
-To check K3s on a server that is not ready, run `systemctl status k3s` on a control plane server, or `systemctl status k3s-agent` on a worker. For `NetworkUnavailable`, restart K3s on the server with `sudo systemctl restart k3s`, or `sudo systemctl restart k3s-agent` on a worker. For `PIDPressure`, `kubectl top pod` finds the service with the most processes.
-
-For `DiskPressure`, free space on the server itself: unused container images (`sudo k3s crictl rmi --prune`), old logs, or large files.
-
-To turn on the meter of usage by organization, run this command on the control plane server:
-
-```bash
-sudo k3s kubectl -n geass-system patch geassplatformconfig platform --type merge -p '{"spec":{"usage":{"enabled":true}}}'
-```
-
-To delete every stored hour of the meter, run this command:
-
-```bash
-sudo k3s kubectl -n geass-system delete configmap -l geass.dev/usage-hour
-```
-
 ## Related
 
 - [Scaling and placement](/docs/guides/scaling-and-placement/)
 - [Node pools and autoscaling](/docs/guides/node-pools/)
 - [Project limits](/docs/guides/project-limits/)
-- [Cluster size](/docs/operations/sizing/)
 - [Logs, metrics and terminal](/docs/guides/observability/)
 - [High availability](/docs/operations/high-availability/)
 - [Troubleshooting](/docs/operations/troubleshooting/)

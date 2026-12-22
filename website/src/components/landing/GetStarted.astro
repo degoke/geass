@@ -1,24 +1,24 @@
 ---
-import { connectorsDocsUrl, installDocsUrl } from "../../lib/site";
+import { connectorsDocsUrl, getStartedDocsUrl } from "../../lib/site";
 ---
-  <section class="sec" id="install" aria-labelledby="install-title">
+  <section class="sec" id="start" aria-labelledby="start-title">
     <div class="sec-inner">
       <div class="sec-head">
         <span class="eyebrow mono">GET STARTED</span>
-        <h2 id="install-title">Sign the contract in one line</h2>
-        <p class="sub">Three steps from a fresh server to a running cloud. It all runs on your own hardware, so your data stays yours.</p>
+        <h2 id="start-title">Sign the contract</h2>
+        <p class="sub">Three steps from a server to a running cloud. Your apps and data run on your own servers.</p>
       </div>
 
       <ol class="steps">
         <li>
           <span class="num mono">01</span>
-          <h3>Install</h3>
-          <p>Run one command on a fresh Linux server. Geass sets up the cluster.</p>
+          <h3>Sign up</h3>
+          <p>Create a Geass account. Geass runs the control plane for you.</p>
         </li>
         <li>
           <span class="num mono">02</span>
           <h3>Connect</h3>
-          <p>Join more servers, then plug in your code and your <a href={connectorsDocsUrl}>cloud accounts</a>.</p>
+          <p>Connect your servers over SSH, then plug in your code and your <a href={connectorsDocsUrl}>cloud accounts</a>.</p>
         </li>
         <li>
           <span class="num mono">03</span>
@@ -27,14 +27,9 @@ import { connectorsDocsUrl, installDocsUrl } from "../../lib/site";
         </li>
       </ol>
 
-      <div class="cmdbox">
-        <span class="cmd-tags"><span>linux</span><span>sudo</span></span>
-        <code class="cmd" id="install-cmd"><span class="prompt">$</span>curl -sfL https://github.com/degoke/geass/releases/latest/download/install.sh | sudo sh</code>
-        <button type="button" class="copy" id="copy" aria-label="Copy install command">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="8" width="13" height="13"/><path d="M4 16V4h12"/></svg>
-        </button>
+      <div class="actions">
+        <a class="btn btn-primary" href={getStartedDocsUrl}>Get started</a>
       </div>
-      <p class="copy-status mono" id="copy-status" role="status" aria-live="polite"></p>
-      <p class="reqs mono">2 GB RAM · amd64 or arm64 · root access · <a href={installDocsUrl}>read the install guide</a></p>
+      <p class="reqs mono">Linux · amd64 or arm64 · ports 80 and 443 · <a href={getStartedDocsUrl}>read the getting started guide</a></p>
     </div>
   </section>

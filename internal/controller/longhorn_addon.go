@@ -13,6 +13,7 @@ import (
 	utilptr "k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -85,6 +86,26 @@ func (r *GeassClusterReconciler) reconcileLonghorn(ctx context.Context) (bool, e
 		return false, err
 	}
 	return true, nil
+}
+
+// enableLonghornOnSecondNode turns Longhorn on when a cluster the installer built first has two nodes. One node has
+// nothing to copy a volume to, so Longhorn waits until a volume can outlive the loss of a node. A choice already made
+// in spec.addons.longhorn.enabled is kept.
+func (r *GeassClusterReconciler) enableLonghornOnSecondNode(ctx context.Context, cluster *geassv1alpha1.GeassCluster) error {
+	if cluster.Spec.Addons.Longhorn.Enabled != nil || cluster.Annotations[platform.AnnotationLonghornOnSecondNode] != "true" {
+		return nil
+	}
+	nodes, err := r.schedulableNodeCount(ctx)
+	if err != nil || nodes < 2 {
+		return err
+	}
+	patch := client.MergeFrom(cluster.DeepCopy())
+	cluster.Spec.Addons.Longhorn.Enabled = utilptr.To(true)
+	if err := r.Patch(ctx, cluster, patch); err != nil {
+		return err
+	}
+	logf.FromContext(ctx).Info("Turned on Longhorn for the cluster's second node", "nodes", nodes)
+	return nil
 }
 
 // longhornReplicaTarget is how many replicas a replicated volume should have, and

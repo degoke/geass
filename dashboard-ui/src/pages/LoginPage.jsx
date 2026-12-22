@@ -22,6 +22,7 @@ export function LoginPage({ onSuccess }) {
   // is for the admin who keeps one for when it is down.
   const session = useQuery({ queryKey: ["login-options"], queryFn: () => api("/api/session"), staleTime: 0 });
   const sso = session.data?.sso;
+  const hosted = Boolean(session.data?.hosted);
   // What the provider sent the person back with is read from the address once, in an effect (reading it takes it out of the
   // address), and kept in a ref so that where effects run twice (React StrictMode) the second run does not find it gone.
   // null means not read yet, "" that there was nothing.
@@ -73,7 +74,7 @@ export function LoginPage({ onSuccess }) {
         >
           Sign in with {sso.name}
         </Button>
-        {passwordOpen ? (
+        {hosted ? null : passwordOpen ? (
           <PasswordForm onSuccess={onSuccess} />
         ) : (
           <Button variant="subtle" size="compact-sm" fullWidth onClick={() => { rememberSSO(false); setPasswordOpen(true); }}>

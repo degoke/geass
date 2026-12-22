@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	"github.com/degoke/geass/pkg/compute"
@@ -224,6 +226,53 @@ func TestAStorageConnectionIsStillJudgedByItsCredentialsAlone(t *testing.T) {
 	require.Zero(t, cloud.Calls["Verify"], "the provider is only asked for connections that create machines")
 	require.True(t, connection.HasPurpose(geassv1alpha1.CloudPurposeStorage))
 	require.False(t, connection.HasPurpose(geassv1alpha1.CloudPurposeCompute), "an existing AWS connection must not start creating machines")
+}
+
+func TestAnAWSConnectionWithOnlyARoleIsAvailableForCreatingServers(t *testing.T) {
+	cloud := computefake.New()
+	role := map[string][]byte{"roleArn": []byte("arn:aws:iam::123456789012:role/geass-GeassRole-ABC")}
+	forCompute := []geassv1alpha1.GeassCloudPurpose{geassv1alpha1.CloudPurposeCompute}
+	r, c, _ := connectionReconciler(t, cloud, connectionObjects(geassv1alpha1.CloudProviderAWS, "", forCompute, role)...)
+	connection, _ := reconcileConnection(t, r, c)
+	require.True(t, connection.Status.Available, connection.Status.Message)
+	require.Equal(t, 1, cloud.Calls["Verify"])
+
+	r, c, _ = connectionReconciler(t, cloud, connectionObjects(geassv1alpha1.CloudProviderAWS, "", nil, role)...)
+	connection, _ = reconcileConnection(t, r, c)
+	require.False(t, connection.Status.Available)
+	require.Contains(t, connection.Status.Message, "only creates servers", "buckets still need a key")
+}
+
+// TestAConnectionThatFailsItsFirstCheckStillSaysWhy copies the API server's check of the required available field,
+// which a merge patch from an empty status leaves out when it is false.
+func TestAConnectionThatFailsItsFirstCheckStillSaysWhy(t *testing.T) {
+	cloud := computefake.New()
+	cloud.VerifyError = compute.ErrAuth
+	scheme := runtime.NewScheme()
+	require.NoError(t, geassv1alpha1.AddToScheme(scheme))
+	require.NoError(t, corev1.AddToScheme(scheme))
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(computeConnection()...).WithStatusSubresource(&geassv1alpha1.GeassCloudConnection{}).
+		WithInterceptorFuncs(interceptor.Funcs{SubResourcePatch: func(ctx context.Context, cl client.Client, sub string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+			stored := &geassv1alpha1.GeassCloudConnection{}
+			if err := cl.Get(ctx, client.ObjectKeyFromObject(obj), stored); err != nil {
+				return err
+			}
+			data, err := patch.Data(obj)
+			if err != nil {
+				return err
+			}
+			if len(stored.Status.Conditions) == 0 && !strings.Contains(string(data), `"available"`) {
+				return errors.New("status.available: Required value")
+			}
+			return cl.SubResource(sub).Patch(ctx, obj, patch, opts...)
+		}}).Build()
+	r := &GeassCloudConnectionReconciler{Client: c, Scheme: scheme, Compute: &testComputeFactory{provider: cloud}}
+
+	connection, _ := reconcileConnection(t, r, c)
+	require.False(t, connection.Status.Available)
+	require.Contains(t, connection.Status.Message, "refused the credentials")
+	connection, _ = reconcileConnection(t, r, c)
+	require.Contains(t, connection.Status.Message, "refused the credentials", "later checks patch the status")
 }
 
 var _ = errors.Is

@@ -51,6 +51,8 @@ type ComputeProvider struct {
 	FreeSettings bool `json:"freeSettings,omitempty"`
 	// RegionHelp says what a region is for this cloud, with examples.
 	RegionHelp string `json:"regionHelp,omitempty"`
+	// Experimental means the cloud has run only against a fake of its API.
+	Experimental bool `json:"experimental,omitempty"`
 }
 
 // Field returns the credential with the key.

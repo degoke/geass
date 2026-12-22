@@ -77,3 +77,11 @@ func TestTwoMinorsAheadNamesTheStepInBetween(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "1.35", "the error has to say where to go first")
 }
+
+func TestTheDefaultK3sIsAReleaseANewClusterMayBeBuiltOn(t *testing.T) {
+	require.True(t, ValidK3s(DefaultK3s), "the install script is given it as INSTALL_K3S_VERSION")
+	require.NoError(t, CheckK3sInstall(DefaultK3s, false), "a new cluster is never built on a release the add-ons are not known to run on")
+	minor, err := K3sMinor(DefaultK3s)
+	require.NoError(t, err)
+	require.Equal(t, K3sMaxMinor, minor, "the default is the newest line this release's tests run on")
+}

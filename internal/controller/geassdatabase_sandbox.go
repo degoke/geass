@@ -18,7 +18,6 @@ import (
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	cnpgv1 "github.com/degoke/geass/pkg/cnpg/v1"
-	"github.com/degoke/geass/pkg/helmchart"
 	mariadbv1 "github.com/degoke/geass/pkg/mariadb/v1alpha1"
 	mocov1 "github.com/degoke/geass/pkg/moco/v1beta2"
 	"github.com/degoke/geass/pkg/platform"
@@ -50,11 +49,7 @@ func (r *GeassDatabaseReconciler) sandboxDatabase(ctx context.Context, db *geass
 	}
 	// An engine that cannot run in the sandbox is refused whether or not the class is there: its arriving changes nothing.
 	if sandbox.RuntimeClass != "" {
-		gap, err := r.engineSandboxGap(ctx, db)
-		if err != nil {
-			return ctrl.Result{}, true, err
-		}
-		if gap != "" {
+		if gap := platform.EngineSandboxGap(db.Spec.Engine); gap != "" {
 			return r.refuseEngine(ctx, db, wsNS, gap)
 		}
 	}
@@ -218,25 +213,6 @@ func applyServerRuntimeClass(db *geassv1alpha1.GeassDatabase, spec *corev1.PodSp
 	}
 }
 
-// engineSandboxGap says why the database's server cannot run under a RuntimeClass, or nothing when it can: its engine's
-// operator has no way to (platform.EngineSandboxGap), or it is a MySQL server still on the Bitnami chart it was made with,
-// which Geass leaves as it is.
-func (r *GeassDatabaseReconciler) engineSandboxGap(ctx context.Context, db *geassv1alpha1.GeassDatabase) (string, error) {
-	if gap := platform.EngineSandboxGap(db.Spec.Engine); gap != "" {
-		return gap, nil
-	}
-	if db.Spec.Engine != geassv1alpha1.DatabaseEngineMySQL {
-		return "", nil
-	}
-	switch _, err := helmchart.Get(ctx, r.Client, mysqlChartName(db.Name)); {
-	case err == nil:
-		return "it is a MySQL server that still runs on the Bitnami chart it was made with, which Geass leaves as it is", nil
-	case !apierrors.IsNotFound(err) && !meta.IsNoMatchError(err):
-		return "", err
-	}
-	return "", nil
-}
-
 // serverMade reports whether the database's server has been made: the object that runs it, whoever runs it. What is made
 // is held, and not refused, when it cannot be changed.
 func (r *GeassDatabaseReconciler) serverMade(ctx context.Context, db *geassv1alpha1.GeassDatabase, wsNS string) (bool, error) {
@@ -259,18 +235,6 @@ func (r *GeassDatabaseReconciler) serverMade(ctx context.Context, db *geassv1alp
 		case err == nil:
 			return true, nil
 		// A kind whose operator is not installed has nothing made of it.
-		case !apierrors.IsNotFound(err) && !meta.IsNoMatchError(err):
-			return false, err
-		}
-	}
-	if db.Spec.Engine == geassv1alpha1.DatabaseEngineMySQL || db.Spec.Engine == geassv1alpha1.DatabaseEngineRedis {
-		chart := mysqlChartName(db.Name)
-		if db.Spec.Engine == geassv1alpha1.DatabaseEngineRedis {
-			chart = redisDatabaseChartName(db.Name)
-		}
-		switch _, err := helmchart.Get(ctx, r.Client, chart); {
-		case err == nil:
-			return true, nil
 		case !apierrors.IsNotFound(err) && !meta.IsNoMatchError(err):
 			return false, err
 		}

@@ -49,7 +49,6 @@ func TestLogicalDatabasePublishesProjectConnectionSecret(t *testing.T) {
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
-			ClusterRef:   corev1.LocalObjectReference{Name: testClusterName},
 			Environments: []string{testEnvDev},
 		},
 		Status: geassv1alpha1.GeassProjectStatus{

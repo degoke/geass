@@ -40,10 +40,14 @@ import (
 
 // Server serves the Geass dashboard API and embedded React application.
 type Server struct {
-	Client client.Client
-	// APIReader reads from the API server what the cache leaves out: the usage meter's hours. It is not limited to a
-	// tenant, so only routes that are the platform's use it. Nil reads through Client.
-	APIReader  client.Reader
+	// Hosted is a customer's dashboard on hosted Geass: people sign in only with their Geass account.
+	Hosted bool
+	// MetricsStore is the management server's VictoriaMetrics, which holds this customer's metrics under MetricsTenant.
+	MetricsStore  string
+	MetricsTenant string
+	MetricsHTTP   *http.Client
+
+	Client     client.Client
 	Cache      cache.Cache
 	Addr       string
 	Metrics    MetricsClient
@@ -92,6 +96,12 @@ type Server struct {
 	auth      *dashboardAuth
 	loginMu   sync.Mutex
 	tokenUsed sync.Map // API token id -> time its last use was stored
+	// remoteTokens is geass-auth, where a hosted cluster keeps its API keys. Nil keeps them in the cluster.
+	remoteTokens *remoteTokens
+	remoteOnce   sync.Once
+	// frontDoorKey and frontDoorOrg check the console's tokens. Empty reads them from the environment.
+	frontDoorKey, frontDoorOrg string
+	frontDoorNow               func() time.Time
 	// loginFailures is the per-username record and only ever holds configured users; loginSources counts failed
 	// sign-ins per client address and is bounded by loginSourceMaxEntries. Both are guarded by loginMu.
 	loginFailures map[string]loginAttempt
@@ -118,8 +128,6 @@ type Server struct {
 	// v1Mux serves the reads that exist only in the v1 API; it is built on first use.
 	v1Once sync.Once
 	v1Mux  *http.ServeMux
-	// forwarded remembers the GitHub events a provider forwarded, so that a copy of one is not done twice.
-	forwarded forwardReplays
 }
 
 // Start implements manager.Runnable.
@@ -254,7 +262,6 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	inner.HandleFunc(platform.GeassDashboardProbePath, s.handleGeassProbe)
 	inner.HandleFunc("/settings/github/manifest/callback", s.handleGitHubManifestCallback)
 	inner.HandleFunc("/webhooks/github", s.handleGitHubWebhook)
-	inner.HandleFunc(githubForwardedPrefix, s.handleForwardedGitHubWebhook)
 	inner.HandleFunc(deployHookPrefix, s.handleDeployHook)
 	inner.HandleFunc(oidcLoginPath, s.handleOIDCLogin)
 	inner.HandleFunc(oidcCallbackPath, s.handleOIDCCallback)
@@ -316,7 +323,7 @@ func (s *Server) createProjectIn(ctx context.Context, region string) (string, in
 		return "", http.StatusInternalServerError, err
 	}
 	environments := []string{string(geassv1alpha1.EnvironmentProduction)}
-	cluster, err := s.clusterForNewProject(ctx)
+	cluster, err := s.defaultCluster(ctx)
 	if err != nil {
 		return "", http.StatusBadRequest, err
 	}
@@ -337,7 +344,7 @@ func (s *Server) createProjectIn(ctx context.Context, region string) (string, in
 			return "", http.StatusConflict, err
 		}
 	}
-	p := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: systemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{DisplayName: displayName, ClusterRef: corev1.LocalObjectReference{Name: cluster}, Environments: environments, Region: region, Network: geassv1alpha1.NewProjectNetwork()}}
+	p := &geassv1alpha1.GeassProject{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: systemNamespace}, Spec: geassv1alpha1.GeassProjectSpec{DisplayName: displayName, Environments: environments, Region: region, Network: geassv1alpha1.NewProjectNetwork()}}
 	if err := s.Client.Create(ctx, p); err != nil {
 		if apierrors.IsAlreadyExists(err) {
 			return "", http.StatusConflict, fmt.Errorf("project already exists")
@@ -391,38 +398,12 @@ func (s *Server) generateUniqueProject(ctx context.Context) (string, string, err
 	return "", "", fmt.Errorf("could not generate a unique project")
 }
 
-// clusterForNewProject is the cluster a project is made in: the one its organization is bound to, when it is bound to
-// one, and the platform's default otherwise. (Only one cluster exists today, so the binding changes nothing yet; it is
-// where an organization's projects would be sent to another.)
-func (s *Server) clusterForNewProject(ctx context.Context) (string, error) {
-	if tenant, ok := tenantOf(ctx); ok && !tenant.Platform && tenant.Org != "" {
-		if org, err := s.organization(ctx, tenant.Org); err == nil && org != nil && org.Spec.ClusterRef != nil && org.Spec.ClusterRef.Name != "" {
-			return org.Spec.ClusterRef.Name, nil
-		}
-	}
-	return s.defaultCluster(ctx)
-}
-
 func (s *Server) defaultCluster(ctx context.Context) (string, error) {
-	var clusters geassv1alpha1.GeassClusterList
-	if err := s.Client.List(asSystem(ctx), &clusters); err != nil {
-		return "", fmt.Errorf("unable to list clusters: %w", err)
+	cluster, err := platform.TheCluster(asSystem(ctx), s.Client)
+	if err != nil {
+		return "", err
 	}
-	if len(clusters.Items) == 1 {
-		return clusters.Items[0].Name, nil
-	}
-	if len(clusters.Items) == 0 {
-		return "", fmt.Errorf("no cluster found")
-	}
-	var config geassv1alpha1.GeassPlatformConfig
-	if err := s.Client.Get(asSystem(ctx), client.ObjectKey{Name: platform.HAReadinessName, Namespace: systemNamespace}, &config); err == nil && config.Spec.DefaultClusterRef.Name != "" {
-		for _, cluster := range clusters.Items {
-			if cluster.Name == config.Spec.DefaultClusterRef.Name {
-				return cluster.Name, nil
-			}
-		}
-	}
-	return clusters.Items[0].Name, nil
+	return cluster.Name, nil
 }
 
 func (s *Server) handleProjectRoutes(w http.ResponseWriter, r *http.Request) {
@@ -930,7 +911,7 @@ func (s *Server) handleProjectSettingsSave(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) redirectAppWorkspace(w http.ResponseWriter, r *http.Request, name, view string) bool {
-	if r.Method != http.MethodGet || isHXRequest(r) {
+	if r.Method != http.MethodGet {
 		return false
 	}
 	var app geassv1alpha1.GeassApp
@@ -943,7 +924,7 @@ func (s *Server) redirectAppWorkspace(w http.ResponseWriter, r *http.Request, na
 }
 
 func (s *Server) redirectManagedWorkspace(w http.ResponseWriter, r *http.Request, kind, name, view string, get func() (project, environment string, ok bool)) bool {
-	if r.Method != http.MethodGet || isHXRequest(r) {
+	if r.Method != http.MethodGet {
 		return false
 	}
 	project, environment, ok := get()
@@ -1389,7 +1370,7 @@ func (s *Server) handleAppDeploy(w http.ResponseWriter, r *http.Request, name st
 		redirectFormInternalError(w, r, fallback)
 		return
 	}
-	if isHXRequest(r) || isJSONRequest(r) {
+	if isJSONRequest(r) {
 		writeAppPendingJSON(w, app)
 		return
 	}
@@ -1667,7 +1648,7 @@ func (s *Server) handleAppConsoleCreate(w http.ResponseWriter, r *http.Request, 
 		redirectFormInternalError(w, r, fallback)
 		return
 	}
-	if isHXRequest(r) || isJSONRequest(r) {
+	if isJSONRequest(r) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session": session.Name})
 		return
 	}
@@ -2207,12 +2188,21 @@ func (s *Server) handleAppDelete(w http.ResponseWriter, r *http.Request, name st
 // other domains than the one it came from.
 func (s *Server) applyAppHostForm(r *http.Request, app *geassv1alpha1.GeassApp, previousHosts []string, previousProject string) error {
 	moved := app.Spec.Project != previousProject
-	if !formHasValue(r, "host") && !moved {
+	if !formHasValue(r, "host", formRoutes) && !moved {
 		return nil
 	}
+	extra := appExtraRoutes(app)
 	if formHasValue(r, "host") {
 		app.Spec.Ingress.Host = strings.TrimSpace(r.FormValue("host"))
 	}
+	if formHasValue(r, formRoutes) {
+		routes, err := parseRoutes(r.FormValue(formRoutes))
+		if err != nil {
+			return err
+		}
+		extra = routes
+	}
+	setAppRoutes(app, extra)
 	if moved {
 		previousHosts = nil
 	}
@@ -2260,6 +2250,7 @@ func (s *Server) handleAppUpdate(w http.ResponseWriter, r *http.Request, name st
 		http.NotFound(w, r)
 		return
 	}
+	read := app.DeepCopy()
 	fallback = workspaceResourceURL(app.Spec.Project, string(app.Spec.Environment), "apps", name, "settings")
 	deployNow := r.FormValue("deploy") == "on"
 	previousHosts, previousProject := appHosts(&app), app.Spec.Project
@@ -2286,7 +2277,20 @@ func (s *Server) handleAppUpdate(w http.ResponseWriter, r *http.Request, name st
 			redirectFormError(w, r, fallback, "image must be a registry-qualified reference without whitespace")
 			return
 		}
-		app.Spec.Source.Image = &geassv1alpha1.GeassAppImageSource{Image: image}
+		var pullSecret *corev1.LocalObjectReference
+		if app.Spec.Source.Image != nil {
+			pullSecret = app.Spec.Source.Image.PullSecret
+		}
+		app.Spec.Source.Image = &geassv1alpha1.GeassAppImageSource{Image: image, PullSecret: pullSecret}
+	}
+	err := s.applyImageLoginForm(r.Context(), r, &app)
+	if err != nil {
+		redirectFormUserError(w, r, fallback, err)
+		return
+	}
+	if err := applyCommitForm(r, app.Spec.Source.Git); err != nil {
+		redirectFormUserError(w, r, fallback, err)
+		return
 	}
 	if app.Spec.Source.Git != nil && formHasValue(r, "repository", "branch", "dockerfile", "context", "waitForCI", "watchPatterns") {
 		if formHasValue(r, "repository") {
@@ -2360,11 +2364,9 @@ func (s *Server) handleAppUpdate(w http.ResponseWriter, r *http.Request, name st
 	if formHasValue(r, "metrics") {
 		app.Spec.Metrics.Enabled = r.FormValue("metrics") == "on"
 	}
-	if formHasValue(r, "command") {
-		app.Spec.Build.Command = strings.Fields(r.FormValue("command"))
-	}
-	if formHasValue(r, "args") {
-		app.Spec.Build.Args = strings.Fields(r.FormValue("args"))
+	if err := applyStartCommandForm(r, &app); err != nil {
+		redirectFormUserError(w, r, fallback, err)
+		return
 	}
 	if formHasValue(r, "workingDir") {
 		app.Spec.Build.WorkingDir = strings.TrimSpace(r.FormValue("workingDir"))
@@ -2395,7 +2397,7 @@ func (s *Server) handleAppUpdate(w http.ResponseWriter, r *http.Request, name st
 		applied, liveChanged = recordAppSettingsEdit(&app, before)
 	}
 	if applied != settingsUnchanged {
-		if err := s.Client.Update(r.Context(), &app); err != nil {
+		if err := s.updateEditedApp(r.Context(), &app, read); err != nil {
 			redirectFormInternalError(w, r, fallback)
 			return
 		}
@@ -2406,7 +2408,7 @@ func (s *Server) handleAppUpdate(w http.ResponseWriter, r *http.Request, name st
 			return
 		}
 	}
-	if isHXRequest(r) || isJSONRequest(r) {
+	if isJSONRequest(r) {
 		writeAppSettingsJSON(w, &app, applied, liveChanged)
 		return
 	}
@@ -2724,19 +2726,29 @@ func (s *Server) handleDatabaseCreate(w http.ResponseWriter, r *http.Request) {
 		redirectFormUserError(w, r, fallback, err)
 		return
 	}
-	if port := strings.TrimSpace(r.FormValue("port")); port != "" {
-		var parsed int
-		if _, err := fmt.Sscanf(port, "%d", &parsed); err == nil {
-			db.Spec.ExternalPort = int32(parsed)
-		}
-	}
-	if password := r.FormValue("password"); password != "" {
-		secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name + "-external", Namespace: systemNamespace}, StringData: map[string]string{platform.ConnectionKeyPassword: password}}
-		if err := s.Client.Create(asSystem(r.Context()), secret); err != nil && !apierrors.IsAlreadyExists(err) {
-			redirectFormInternalError(w, r, fallback)
+	if db.Spec.Placement == geassv1alpha1.DatabasePlacementExternal && db.Spec.Provider == geassv1alpha1.DatabaseProviderAWS {
+		if db.Spec.Mode == geassv1alpha1.DatabaseModeCreate {
+			redirectFormError(w, r, fallback, "Geass connects to an existing AWS database and does not create one")
 			return
 		}
-		db.Spec.PasswordSecretRef = &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: secret.Name}, Key: platform.ConnectionKeyPassword}
+		db.Spec.Mode = geassv1alpha1.DatabaseModeConnect
+	}
+	if db.Spec.ExternalHost != "" {
+		db.Spec.ExternalHost = strings.ToLower(db.Spec.ExternalHost)
+		if err := validateExternalHost(db.Spec.ExternalHost); err != nil {
+			redirectFormUserError(w, r, fallback, err)
+			return
+		}
+	}
+	port, err := externalPortFromForm(r.FormValue("port"))
+	if err != nil {
+		redirectFormUserError(w, r, fallback, err)
+		return
+	}
+	db.Spec.ExternalPort = port
+	password := r.FormValue("password")
+	if password != "" {
+		db.Spec.PasswordSecretRef = externalPasswordRef(name)
 	}
 	if db.Spec.HighAvailability {
 		instances := int32(3)
@@ -2751,6 +2763,12 @@ func (s *Server) handleDatabaseCreate(w http.ResponseWriter, r *http.Request) {
 	if err := s.Client.Create(r.Context(), db); err != nil {
 		redirectFormInternalError(w, r, fallback)
 		return
+	}
+	if password != "" {
+		if err := s.saveExternalPassword(r.Context(), db, password); err != nil {
+			redirectFormInternalError(w, r, fallback)
+			return
+		}
 	}
 	redirectAfterResourceCreate(w, r, strings.TrimSpace(r.FormValue("project")), r.FormValue("environment"), "databases", name)
 }
@@ -2959,6 +2977,22 @@ func (s *Server) handleDatabaseUpdate(w http.ResponseWriter, r *http.Request, na
 		redirectFormError(w, r, fallback, "A database keeps its data on the nodes it was first deployed to, so which nodes it runs on cannot change after that")
 		return
 	}
+	var connection *externalConnection
+	if databaseConnects(&db) && formHasValue(r, externalConnectionFields...) {
+		parsed, err := externalConnectionFromForm(r, db.Spec.PasswordSecretRef == nil)
+		if err != nil {
+			redirectFormUserError(w, r, fallback, err)
+			return
+		}
+		connection = &parsed
+		if parsed.password != "" {
+			if err := s.saveExternalPassword(r.Context(), &db, parsed.password); err != nil {
+				redirectFormInternalError(w, r, fallback)
+				return
+			}
+		}
+	}
+	savedAt := time.Now()
 	// Everything is validated, so applying it is repeatable: the operator also writes
 	// to this object (it records the storage class at first provision), and a save
 	// that races it is re-applied to the fresh copy instead of failing.
@@ -2982,6 +3016,13 @@ func (s *Server) handleDatabaseUpdate(w http.ResponseWriter, r *http.Request, na
 		}
 		if clusterSizePresent {
 			db.Spec.ClusterSize = clusterSize
+		}
+		if connection != nil {
+			applyExternalConnection(&db, *connection)
+			if connection.password != "" {
+				db.Spec.PasswordSecretRef = externalPasswordRef(db.Name)
+				markExternalPasswordChanged(&db, savedAt)
+			}
 		}
 		if err := applyBackupForm(r, &db); err != nil {
 			return err
@@ -3197,7 +3238,7 @@ func (s *Server) handleClusterObjectStoreCreate(w http.ResponseWriter, r *http.R
 	}
 	effectiveRegion := region
 	if effectiveRegion == "" {
-		effectiveRegion, _ = platform.DefaultRegion(r.Context(), s.Client, "")
+		effectiveRegion, _ = platform.DefaultRegion(r.Context(), s.Client)
 	}
 	tags := splitNames(r.Form["runOnTags"])
 	if err := s.validateTags(r.Context(), effectiveRegion, tags); err != nil {
@@ -3349,7 +3390,7 @@ func (s *Server) handleClusterObjectStoreConsoleCreate(w http.ResponseWriter, r 
 		redirectFormInternalError(w, r, fallback)
 		return
 	}
-	if isHXRequest(r) || isJSONRequest(r) {
+	if isJSONRequest(r) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session": session.Name})
 		return
 	}

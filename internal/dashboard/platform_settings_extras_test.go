@@ -20,7 +20,7 @@ func TestHandleAppCreateRejectsGitWithoutPlatformGitHub(t *testing.T) {
 	ctx := context.Background()
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{"dev"}},
+		Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{"dev"}},
 	}
 	srv := &Server{Client: newFakeClient(project)}
 	form := "source=git&name=api&project=payments&environment=dev&repository=org/repo&branch=main&connectionRef=payments-github"

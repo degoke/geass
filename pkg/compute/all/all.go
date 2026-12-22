@@ -4,15 +4,7 @@ package all
 
 import (
 	_ "github.com/degoke/geass/pkg/compute/aws"
-	_ "github.com/degoke/geass/pkg/compute/azure"
 	_ "github.com/degoke/geass/pkg/compute/digitalocean"
-	_ "github.com/degoke/geass/pkg/compute/gcp"
 	_ "github.com/degoke/geass/pkg/compute/hetzner"
-	_ "github.com/degoke/geass/pkg/compute/linode"
-	_ "github.com/degoke/geass/pkg/compute/oci"
-	_ "github.com/degoke/geass/pkg/compute/ovhcloud"
-	_ "github.com/degoke/geass/pkg/compute/scaleway"
-	_ "github.com/degoke/geass/pkg/compute/upcloud"
-	_ "github.com/degoke/geass/pkg/compute/vultr"
 	_ "github.com/degoke/geass/pkg/compute/webhook"
 )

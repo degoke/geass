@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -255,7 +256,16 @@ func (r *GeassCloudConnectionReconciler) Reconcile(ctx context.Context, req ctrl
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	now := metav1.NewTime(r.now())
-	_, err := platform.PatchStatus(ctx, r.Client, latest, func() {
+	// A merge patch leaves out an unchanged false, and a status that was never written must still carry available.
+	write := func(mutate func()) error {
+		if len(latest.Status.Conditions) == 0 {
+			mutate()
+			return r.Status().Update(ctx, latest)
+		}
+		_, err := platform.PatchStatus(ctx, r.Client, latest, mutate)
+		return err
+	}
+	err := write(func() {
 		latest.Status.Available = ready
 		latest.Status.Conditions = platform.SetCondition(latest.Status.Conditions, platform.ConditionReady, status, reason, message)
 		latest.Status.Message = message
@@ -343,7 +353,14 @@ func (r *GeassCloudConnectionReconciler) cloudConnectionState(ctx context.Contex
 	switch connection.Spec.Provider {
 	case geassv1alpha1.CloudProviderAWS:
 		ready = secretValue(secret, platform.SecretKeyAccessKeyID) != "" && secretValue(secret, platform.SecretKeySecretAccessKey) != ""
-		if !ready {
+		role := secretValue(secret, platform.SecretKeyRoleARN) != ""
+		switch {
+		case ready:
+		case role && slices.Equal(connection.Spec.Purposes, []geassv1alpha1.GeassCloudPurpose{geassv1alpha1.CloudPurposeCompute}):
+			ready = true
+		case role:
+			reason, message = "CredentialsMissing", "A connection with a role only creates servers: set its purposes to Compute"
+		default:
 			reason, message = "CredentialsMissing", "AWS access key and secret key are required"
 		}
 	case geassv1alpha1.CloudProviderPlanetScale:

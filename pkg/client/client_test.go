@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/degoke/geass/internal/testshapes"
+
+	"github.com/degoke/geass/pkg/sealed"
 )
 
 // serve starts a server that answers with handler and returns a client for it.
@@ -138,8 +140,30 @@ func TestVariablesAreSetAsConfigOrSecret(t *testing.T) {
 	require.NoError(t, c.UnsetVariable(context.Background(), "web", "API_KEY", true))
 
 	require.Equal(t, []string{
-		"/api/v1/apps/web/config/set", "/api/v1/apps/web/secrets/set", "/api/v1/apps/web/config/delete", "/api/v1/apps/web/secrets/delete",
+		"/api/v1/apps/web/config/set", "/api/v1/secrets/key", "/api/v1/apps/web/secrets/set", "/api/v1/apps/web/config/delete", "/api/v1/apps/web/secrets/delete",
 	}, paths)
+}
+
+func TestASecretIsSealedToTheServersKeyBeforeItLeaves(t *testing.T) {
+	key, err := sealed.NewKey()
+	require.NoError(t, err)
+	var sent string
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/secrets/key" {
+			respond(w, 200, map[string]any{"publicKey": sealed.PublicKeyString(key.PublicKey())})
+			return
+		}
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		sent = body["value"]
+		respond(w, 200, map[string]any{"ok": true})
+	})
+
+	require.NoError(t, c.SetVariable(context.Background(), "web", "API_KEY", "s3cret", true))
+	require.True(t, sealed.IsSealed(sent))
+	opened, err := sealed.Open(key, sent)
+	require.NoError(t, err)
+	require.Equal(t, "s3cret", string(opened))
 }
 
 func TestLogsAreReadFromTheServicesOwnRoute(t *testing.T) {

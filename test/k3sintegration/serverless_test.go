@@ -168,7 +168,7 @@ func TestServerlessFunctionsOnK3s(t *testing.T) {
 	}
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProject, Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: "default"}, Environments: []string{testEnv}},
+		Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{testEnv}},
 	}
 	if err := c.Create(ctx, project); err != nil && !apierrors.IsAlreadyExists(err) {
 		t.Fatal(err)

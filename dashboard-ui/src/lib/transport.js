@@ -17,10 +17,6 @@ export function configureTransport(options = {}) {
   config = Object.freeze({ ...defaults, ...definedOnly(options) });
 }
 
-export function transportConfig() {
-  return config;
-}
-
 function definedOnly(options) {
   return Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined));
 }
