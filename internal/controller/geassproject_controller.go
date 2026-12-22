@@ -7,7 +7,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -74,15 +73,12 @@ func (r *GeassProjectReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		}
 	}
 
-	var cluster geassv1alpha1.GeassCluster
-	if err := r.Get(ctx, client.ObjectKey{Name: project.Spec.ClusterRef.Name, Namespace: platform.SystemNamespace}, &cluster); err != nil {
-		return r.setProjectNotReady(ctx, &project, "Referenced GeassCluster is not available")
+	cluster, err := platform.TheCluster(ctx, r.Client)
+	if err != nil {
+		return r.setProjectNotReady(ctx, &project, "The GeassCluster is not available")
 	}
 	if conditionStatus(cluster.Status.Conditions, platform.ConditionReady) != string(metav1.ConditionTrue) {
-		return r.setProjectNotReady(ctx, &project, "Referenced GeassCluster is not ready")
-	}
-	if project.Status.ClusterRef != "" && project.Status.ClusterRef != cluster.Name {
-		return r.setProjectNotReady(ctx, &project, "Changing a project's clusterRef is not supported")
+		return r.setProjectNotReady(ctx, &project, "The GeassCluster is not ready")
 	}
 
 	nodes, err := r.nodeNetworkFor(ctx, &project)
@@ -97,12 +93,7 @@ func (r *GeassProjectReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	egress, err := r.organizationEgress(ctx, &project)
-	if err != nil {
-		return ctrl.Result{}, err
-	}
 
-	var limits tenantLimitsState
 	desired := make(map[string]string, len(project.Spec.Environments))
 	for _, env := range project.Spec.Environments {
 		if _, exists := desired[env]; exists {
@@ -124,23 +115,11 @@ func (r *GeassProjectReconciler) Reconcile(ctx context.Context, req ctrl.Request
 			}
 			return ctrl.Result{}, err
 		}
-		if err := r.reconcileProjectNetwork(ctx, &project, namespace, nodes, egress); err != nil {
+		if err := r.reconcileProjectNetwork(ctx, &project, namespace, nodes); err != nil {
 			return ctrl.Result{}, err
 		}
 		if err := r.reconcileProjectQuota(ctx, &project, namespace, quotaUsage, orgCaps); err != nil {
-			// A project of an organization with limits says on its condition which environment they could not be written
-			// into, and the others are still done.
-			if orgCaps.limits == nil {
-				return ctrl.Result{}, err
-			}
-			limits.problems = append(limits.problems, namespace+": "+err.Error())
-		}
-		if orgCaps.limitsInvalid == nil {
-			if available, err := reconcileTenantBandwidth(ctx, r.Client, namespace, orgCaps.limits); err != nil {
-				limits.problems = append(limits.problems, namespace+": "+err.Error())
-			} else if !available {
-				limits.noBandwidthPolicy = true
-			}
+			return ctrl.Result{}, err
 		}
 		if err := r.reconcileProjectCompliance(ctx, &project, namespace); err != nil {
 			return ctrl.Result{}, err
@@ -166,7 +145,6 @@ func (r *GeassProjectReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	}
 	_, err = platform.PatchStatus(ctx, r.Client, latest, func() {
 		latest.Status.Environments = make([]geassv1alpha1.GeassProjectEnvironmentStatus, 0, len(project.Spec.Environments))
-		latest.Status.ClusterRef = cluster.Name
 		for _, env := range project.Spec.Environments {
 			latest.Status.Environments = append(latest.Status.Environments, geassv1alpha1.GeassProjectEnvironmentStatus{Name: env, Namespace: desired[env]})
 		}
@@ -175,25 +153,7 @@ func (r *GeassProjectReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		platform.ClearReconcileRetry(&retryState)
 		writeReconcileRetryToAPI(&latest.Status.ReconcileRetry, retryState)
 		latest.Status.Conditions = platform.SetCondition(latest.Status.Conditions, platform.ConditionReady, metav1.ConditionTrue, "ProjectReady", "Project environments are ready")
-		if applied, reason, message, ok := limits.condition(orgCaps); ok {
-			status := metav1.ConditionFalse
-			if applied {
-				status = metav1.ConditionTrue
-			}
-			latest.Status.Conditions = platform.SetCondition(latest.Status.Conditions, platform.ConditionTenantLimitsApplied, status, reason, message)
-		} else {
-			meta.RemoveStatusCondition(&latest.Status.Conditions, platform.ConditionTenantLimitsApplied)
-		}
-		if status, reason, message, ok := egress.condition(&cluster); ok {
-			latest.Status.Conditions = platform.SetCondition(latest.Status.Conditions, platform.ConditionEgressLimitsApplied, status, reason, message)
-		} else {
-			meta.RemoveStatusCondition(&latest.Status.Conditions, platform.ConditionEgressLimitsApplied)
-		}
 	})
-	if err == nil && len(limits.problems) > 0 {
-		// Written again with the growing delay of a failed reconcile, until it can be.
-		err = fmt.Errorf("could not apply the organization's limits: %s", joinBounded(limits.problems, 3))
-	}
 	return ctrl.Result{}, err
 }
 
@@ -274,18 +234,12 @@ func (r *GeassProjectReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			}
 			requests := make([]ctrl.Request, 0)
 			for _, project := range projects.Items {
-				if project.Spec.ClusterRef.Name == obj.GetName() {
-					requests = append(requests, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(&project)})
-				}
+				requests = append(requests, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(&project)})
 			}
 			return requests
-		}), builder.WithPredicates(predicate.Or(readyOrSpecChanged(), networkPolicyEnforcementChanged()))).
-		// What an organization requires of its projects (node tags, region, quota, limits, outbound limits) is acted on in
-		// each of them.
+		}), builder.WithPredicates(readyOrSpecChanged())).
+		// What an organization requires of its projects (node tags, region, quota) is acted on in each of them.
 		Watches(&geassv1alpha1.GeassOrganization{}, handler.EnqueueRequestsFromMapFunc(forOrganizationsProjects(r.Client, projectItself)), builder.WithPredicates(predicate.GenerationChangedPredicate{})).
-		// So are the limits and outbound limits the platform gives every organization.
-		Watches(&geassv1alpha1.GeassPlatformConfig{}, handler.EnqueueRequestsFromMapFunc(projectsOfOrganizations(r.Client)),
-			builder.WithPredicates(predicate.Or(tenantLimitsChanged(), tenantEgressChanged()))).
 		// A network policy that is edited or deleted by hand is put back.
 		Watches(&networkingv1.NetworkPolicy{}, handler.EnqueueRequestsFromMapFunc(r.projectsForNetworkPolicy)).
 		// A project that blocks the cluster's machines names each one in its policy, so it follows the nodes.

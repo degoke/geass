@@ -41,6 +41,15 @@ const (
 	// KEDA and its HTTP add-on make scale to zero. They install into one namespace, and the add-on's chart
 	// names its proxy Service after the chart (not the release), which is what ServerlessInterceptorHost
 	// relies on. 0.16 is the add-on line current when this was written; its HTTPScaledObject is v1alpha1.
+	// The Secrets Store CSI Driver gives a hosted customer's pods their sealed secrets as files, opened on the server.
+	SecretsStoreChartName    = "geass-secrets-store-csi-driver"
+	SecretsStoreChartRepo    = "https://kubernetes-sigs.github.io/secrets-store-csi-driver/charts"
+	SecretsStoreChartVersion = "1.6.2"
+	SecretsStoreReleaseChart = "secrets-store-csi-driver"
+	SecretsStoreTargetNS     = "kube-system"
+	// SealedSecretsAnnotation is on a GeassApp that has sealed secrets.
+	SealedSecretsAnnotation = "geass.dev/sealed-secrets"
+
 	ServerlessKEDAChartName    = "geass-keda"
 	ServerlessKEDAChartRepo    = "https://kedacore.github.io/charts"
 	ServerlessKEDAChartVersion = "2.21.0"
@@ -59,13 +68,6 @@ const (
 	CNPGChartVersion = "0.23.2"
 	CNPGTargetNS     = "cnpg-system"
 	CNPGReleaseChart = "cloudnative-pg"
-
-	// MySQL databases made before Geass ran its own servers are still a Bitnami chart. The chart's image
-	// is gone from Docker Hub, so nothing new is made from it; it stays only so that a database that is
-	// already running on it is left alone until it is moved (see reconcileMySQL).
-	MySQLChartRepo    = "https://charts.bitnami.com/bitnami"
-	MySQLChartVersion = "12.3.3"
-	MySQLReleaseChart = "mysql"
 
 	// Logging: a Fluent Bit shipper on every node and a VictoriaLogs server that keeps what it ships.
 	LoggingTargetNS = "geass-logging"

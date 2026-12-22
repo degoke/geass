@@ -13,7 +13,7 @@ page one time, then use the links to learn more. For the mechanisms behind the w
 ## The shape of it
 
 ```text
-cluster (your servers: one main server, and more if you add them)
+cluster (your servers, and a control plane that Geass runs for you)
  |-- platform settings (domain, connectors, tokens, object storage, shared databases)
  |-- nodes (with optional region, site, tags), singly or in pools
  `-- projects
@@ -23,9 +23,9 @@ cluster (your servers: one main server, and more if you add them)
 
 ## Cluster
 
-The cluster is the set of servers that Geass manages. The installer creates the cluster from one server. You can add
-more servers later. See [Install Geass](/docs/getting-started/install/) and
-[Add servers](/docs/getting-started/add-servers/).
+The cluster is the set of your servers that Geass manages, with its control plane. Geass creates the cluster when you
+connect your first server. Geass runs the control plane on its own machines. You can add more servers later. See
+[Connect a server](/docs/getting-started/add-servers/).
 
 ## Projects
 
@@ -134,13 +134,12 @@ See [Sleep when idle](/docs/guides/scale-to-zero/).
 
 ## Nodes
 
-A node is one server in the cluster. The first node is the **control plane**: the main server that runs Geass and the
-dashboard. The other nodes are **workers**, which Geass adds over SSH. A worker is a server that you have, or a machine
-that Geass creates at a cloud.
+A node is one of your servers in the cluster. Geass adds each node over SSH. A node is a server that you have, or a
+machine that Geass creates at a cloud. The control plane is not a node. It runs on Geass machines.
 
 Geass shows nodes in the **Nodes** table on the **Usage** page, in the left rail. The table shows the role of each node,
 its pool, region, tags, CPU, memory, pressure, and status (**Ready**, **Not ready**, or **Cordoned**). See
-[Add servers](/docs/getting-started/add-servers/).
+[Connect a server](/docs/getting-started/add-servers/).
 
 ## Node pools
 
@@ -161,7 +160,7 @@ servers at a cloud. It belongs to the cluster, and only an admin can use it. Poo
 
 ## Regions, sites and tags
 
-You can label nodes to control where workloads run:
+You can tag nodes to control where workloads run:
 
 - A **region** groups nodes that are close together, for example `eu` or `us`. A project with a region runs only on
   nodes in that region. You can select the region of a project when you create it. You can change the region under
@@ -201,8 +200,8 @@ AWS and PlanetScale credentials are **cloud connections**. Each cloud connection
 project can use it.
 
 A cloud connection can also be for creating machines. Such a connection belongs to the
-cluster, never to a project, and only an admin can use it. Geass can create machines at Amazon EC2, Azure,
-DigitalOcean, Google Cloud, Hetzner, Linode, Oracle Cloud, OVHcloud, Scaleway, UpCloud, and Vultr. Through a webhook,
+cluster, never to a project, and only an admin can use it. Geass can create machines at Amazon EC2,
+DigitalOcean, and Hetzner. Through a webhook,
 it can create machines at any other provider. Creating machines is experimental.
 
 Geass stores the credentials on your servers. See [Cloud connectors](/docs/guides/connectors/).
@@ -228,8 +227,8 @@ People sign in to the dashboard with one of two roles:
 - An **admin** can change everything.
 - A **viewer** can only read. The dashboard does not show sensitive values to a viewer.
 
-To invite people, or to use teams, connect an identity provider. See
-[Sign in with an identity provider](/docs/guides/external-sign-in/).
+People sign in with their Geass account. Their role in your organization decides their role in the dashboard. See
+[Roles](/docs/getting-started/sign-in/#roles).
 
 Scripts, CI, the command line, and AI agents use **API tokens**. A *workspace token* acts across the platform with one
 of three roles. The dashboard calls the role of a token its **Access**:
@@ -245,8 +244,8 @@ nothing else.
 
 `geass login` does not ask for a password. It shows a code. A signed-in admin approves the code in the dashboard, on
 the page **Sign in the command line** at `/device`. The admin also selects the access and an expiry. Geass then gives
-the command line a workspace token one time. See [Sign in to the dashboard](/docs/getting-started/sign-in/),
-[Command line](/docs/guides/command-line/), and [Users and API tokens](/docs/guides/users-and-tokens/).
+the command line a workspace token one time. See [Sign up and sign in](/docs/getting-started/sign-in/),
+[Command line](/docs/guides/command-line/), and [People and API tokens](/docs/guides/users-and-tokens/).
 
 ## Other terms you will meet
 
@@ -258,7 +257,7 @@ the command line a workspace token one time. See [Sign in to the dashboard](/doc
   [Usage and capacity](/docs/guides/usage-and-capacity/).
 - **Ephemeral node:** a node, usually of a pool, that keeps no data. Services run there. Databases and volumes never
   do. See [Node pools](/docs/guides/node-pools/#what-runs-on-a-pools-nodes).
-- **Orphan machine:** a machine at a cloud that has the labels of a pool and belongs to no node. It might still cost you
+- **Orphan machine:** a machine at a cloud that belongs to a pool but to no node. It might still cost you
   money. See [Node pools](/docs/guides/node-pools/#machines-no-node-owns).
 - **Backup:** a copy of a database in a bucket in your AWS account. See
   [Backups and restore](/docs/guides/backups-and-restore/).
@@ -267,29 +266,11 @@ the command line a workspace token one time. See [Sign in to the dashboard](/doc
 
 The [Glossary](/docs/reference/glossary/) lists every term with a link.
 
-## Under the hood
-
-Geass runs on K3s, a small Kubernetes distribution. Each environment is a Kubernetes namespace named
-`<project-id>-<environment>`, and each resource is a Geass custom resource in the `geass-system` namespace:
-
-| Resource | Kubernetes kind |
-| --- | --- |
-| Service, function | `GeassApp` |
-| Database | `GeassDatabase` |
-| Logical database | `GeassLogicalDatabase` |
-| Bucket | `GeassObjectStore` |
-| Node, pool | `GeassNode`, `GeassNodePool` |
-| Cloud connection | `GeassCloudConnection` |
-
-The resource ID is also the name of these objects. For every field, see the
-[Resources reference](/docs/reference/resources/overview/). For how Geass works, see
-[How Geass works](/docs/overview/how-it-works/).
-
 ## Related
 
 - [What is Geass](/docs/overview/introduction/)
 - [How Geass works](/docs/overview/how-it-works/)
 - [Deploy your first app](/docs/getting-started/first-app/)
 - [Node pools and autoscaling](/docs/guides/node-pools/)
-- [Users and API tokens](/docs/guides/users-and-tokens/)
+- [People and API tokens](/docs/guides/users-and-tokens/)
 - [Glossary](/docs/reference/glossary/)

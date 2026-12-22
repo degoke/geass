@@ -40,7 +40,6 @@ clusters, but no real database backup was restored with it. See [What was tested
 | Webhooks | No. Named by ID and host only | Add them again |
 | API tokens and deploy hooks | No. Counted | Make new ones |
 | Which other projects can reach this project | No. Named | Allow them again |
-| The organization and workspace | Never | The project goes to the organization and workspace of the importer |
 | Builds, deployment history, logs, metrics, usage, and certificates | No | They stay on the source cluster |
 
 Geass treats a value as a secret when its name or content says so:
@@ -56,12 +55,8 @@ bundle as it is in the project.
 
 ## Who can do it
 
-- **Export**: an administrator who can see the project. On a cluster with organizations, that is an organization
-  admin, a workspace admin for a project in the workspace, or a platform admin. A viewer, an observer, and a project
-  token cannot export.
-- **Import**: an administrator of the target cluster, who then owns the new project. The project goes to the
-  organization and workspace of the importer, within its project limit. A project that a platform admin imports belongs
-  to no organization. To give it to one, a platform admin calls `POST /api/projects/{project}/assign`.
+- **Export**: an admin. A viewer, an observer, and a project token cannot export.
+- **Import**: an admin of the target cluster.
 
 ## Export
 
@@ -118,7 +113,7 @@ Then send the same request without `dryRun`. Put the options in the address, or 
 | --- | --- |
 | `name` | The name of the new project. The default is the name in the bundle |
 | `region` | Put the project in this region |
-| `keepProjectId` | Keep the old project ID. Platform admins only. See [Moving the data](#moving-the-data) |
+| `keepProjectId` | Keep the old project ID. See [Moving the data](#moving-the-data) |
 | `dryRun` | Only report what the import would make |
 
 The response is `201` with the ID of the new project, what the import made, and the rest of the plan:
@@ -145,11 +140,10 @@ An import does these things:
 | `invalid-name`, `project-name-taken` | The name is too long or has nothing usable in it, or a project that you can see has the name. The import lowercases the name and removes dashes at the ends, so check the name in the plan |
 | `keep-project-id-refused`, `project-id-taken` | You cannot use `keepProjectId`, or the ID exists on the cluster |
 | `environment-name`, `bucket-name` | An environment or bucket name is too long with the new project ID |
-| `project-limit` | The organization of the importer has all the projects that it can have |
 | `region-missing` | No server of the target is in the region. Tag a server, or import with another `region` |
 | `tag-missing`, `tag-not-reserved` | The project requires a server tag that no server has, or that is not reserved for the project. Geass never drops such a requirement, for example `hipaa` |
 | `object-storage-missing` | The project has buckets, and the target has no object storage |
-| `host-unavailable` | A hostname is not valid, is the dashboard hostname, is used by another service, or is outside the domains of the organization |
+| `host-unavailable` | A hostname is not valid, is the dashboard hostname, or is used by another service |
 
 ### What the new project lacks
 
@@ -164,9 +158,6 @@ Warnings do not stop an import:
 | `ha-needs-nodes` | A database is replicated, and the cluster has fewer than three healthy servers |
 | `backup-storage-missing` | Databases have backups on, and the project has no backup storage |
 | `domain-dns` | A hostname is your own domain. Point DNS at the new cluster |
-
-The target platform can require a sandbox for the databases of an organization. The dry run does not check this. If an
-engine cannot run in the sandbox, the import refuses with the message of the platform.
 
 ## After the import
 
@@ -197,9 +188,9 @@ To move the data of a database, restore its backups on the target:
    export tells you when. Postgres, and MariaDB with high availability, can restore to any recent moment. MySQL, SQLite,
    and a single-server MariaDB back up once a day. For these engines, stop the writes and wait for a backup first. See
    [Backups and restore](/docs/guides/backups-and-restore/).
-2. **On the target**, a platform admin imports the project with `keepProjectId=true`. Geass restores backups only into
+2. **On the target**, an admin imports the project with `keepProjectId=true`. Geass restores backups only into
    the project with the same ID.
-3. **On the target**, a platform admin uses **Recover databases from a bucket**, under **Usage**. Enter the backup bucket
+3. **On the target**, an admin uses **Recover databases from a bucket**, under **Usage**. Enter the backup bucket
    from the `data` field, its region, and the AWS key that Geass used for backups. See
    [Disaster recovery](/docs/operations/disaster-recovery/#recover-databases-from-a-bucket).
 4. **Restore** each database into a new database. See
@@ -238,8 +229,7 @@ Geass logs each export and import with who did it, the project, and the counts. 
 
 ## What was tested
 
-Automated tests cover the bundle format, every refusal, every blocker and warning, and the access rules across two
-organizations. On 2026-10-28, a project with services, a Postgres database, and a bucket moved between two real
+Automated tests cover the bundle format, every refusal, every blocker and warning, and the access rules. On 2026-10-28, a project with services, a Postgres database, and a bucket moved between two real
 single-server clusters. The import made drafts with new names and no secret values. After the deploy, the services ran
 with the new database and bucket.
 
@@ -247,19 +237,10 @@ These cases did **not** run:
 
 - A move with a multi-server or shared source cluster, or with a project token.
 - A restore of a real database backup into the imported project, and a recovery from a real bucket.
-- The sandbox check for databases.
-
-## Under the hood
-
-The import records who imported the project, when, and from which project, in the annotations
-`geass.dev/imported-by`, `geass.dev/imported-at`, and `geass.dev/imported-from` on the new `GeassProject`. The login of
-an in-cluster bucket is in the Secret `<bucket ID>-connection` in `geass-system`. To reach a database or the object
-storage from outside the cluster, use `kubectl port-forward`.
 
 ## Related
 
 - [Projects and environments](/docs/guides/projects-and-environments/)
 - [Backups and restore](/docs/guides/backups-and-restore/)
 - [Disaster recovery](/docs/operations/disaster-recovery/)
-- [Organizations and workspaces](/docs/guides/organizations-and-workspaces/)
 - [REST API](/docs/reference/rest-api/)

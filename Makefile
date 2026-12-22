@@ -58,7 +58,7 @@ fmt: ## Run go fmt against code.
 .PHONY: stub-installer-assets
 stub-installer-assets: ## Create placeholder embed assets for vet, lint, and test.
 	mkdir -p pkg/installer/assets
-	@touch $(INSTALLER_OPERATOR_TAR) $(INSTALLER_OPERATOR_MANIFESTS)
+	@touch $(INSTALLER_OPERATOR_TAR) $(INSTALLER_OPERATOR_MANIFESTS) $(INSTALLER_HOST_MANIFESTS) $(INSTALLER_AUTH_TAR)
 
 .PHONY: vet
 vet: stub-installer-assets ## Run go vet against code.
@@ -191,33 +191,6 @@ lint-fix: golangci-lint ## Run golangci-lint linter and perform fixes
 lint-config: golangci-lint ## Verify golangci-lint linter configuration
 	"$(GOLANGCI_LINT)" config verify
 
-##@ CI
-
-.PHONY: ci
-ci: go-mod-tidy ci-lint ci-test ci-build ci-build-geass ci-e2e ## Run all CI checks (requires Docker and Kind).
-
-.PHONY: ci-local
-ci-local: go-mod-tidy ci-lint ci-test ci-build ## Run CI checks without Docker or Kind.
-
-.PHONY: go-mod-tidy
-go-mod-tidy: ## Tidy go.mod and go.sum.
-	go mod tidy
-
-.PHONY: ci-lint
-ci-lint: lint-config lint ## Run the CI lint job.
-
-.PHONY: ci-test
-ci-test: test ## Run the CI unit test job.
-
-.PHONY: ci-build
-ci-build: build ## Build the manager binary.
-
-.PHONY: ci-build-geass
-ci-build-geass: build-geass ## Build the geass installer (requires Docker).
-
-.PHONY: ci-e2e
-ci-e2e: test-e2e ## Run the CI e2e job (requires Docker and Kind).
-
 ##@ Build
 
 .PHONY: dashboard-build
@@ -260,6 +233,10 @@ build-linux: dashboard-build ## Build manager binary for Linux containers.
 docker-build: ## Build docker image with the manager.
 	$(CONTAINER_TOOL) build --build-arg VERSION=$(GEASS_VERSION) -t ${IMG} .
 
+.PHONY: docker-build-secrets
+docker-build-secrets: ## Build the secrets agent image (geass-secrets:$(GEASS_VERSION)) that customer servers pull.
+	$(CONTAINER_TOOL) build --target secrets -t geass-secrets:$(GEASS_VERSION) .
+
 .PHONY: docker-build-prebuilt
 docker-build-prebuilt: build-linux ## Build docker image from a local Linux binary (no registry pull).
 	$(CONTAINER_TOOL) build -f Dockerfile.prebuilt -t ${IMG} .
@@ -277,6 +254,9 @@ GEASS_LDFLAGS ?= -X github.com/degoke/geass/pkg/release.Version=$(GEASS_VERSION)
 OPERATOR_IMAGE ?= geass-operator:$(GEASS_VERSION)
 INSTALLER_OPERATOR_TAR ?= pkg/installer/assets/geass-operator.tar
 INSTALLER_OPERATOR_MANIFESTS ?= pkg/installer/assets/operator.yaml
+INSTALLER_HOST_MANIFESTS ?= pkg/installer/assets/control-plane-host.yaml
+AUTH_IMAGE ?= geass-auth:$(GEASS_VERSION)
+INSTALLER_AUTH_TAR ?= pkg/installer/assets/geass-auth.tar
 GEASS_GOOS ?= linux
 GEASS_GOARCH ?= amd64
 
@@ -293,12 +273,22 @@ prepare-installer-assets: require-docker manifests generate kustomize ## Build o
 	mkdir -p pkg/installer/assets
 	$(CONTAINER_TOOL) build --platform linux/$(GEASS_GOARCH) --build-arg VERSION=$(GEASS_VERSION) -t $(OPERATOR_IMAGE) .
 	$(CONTAINER_TOOL) save $(OPERATOR_IMAGE) -o $(INSTALLER_OPERATOR_TAR)
+	# The sign-up service of a management server (auth/).
+	$(CONTAINER_TOOL) build --platform linux/$(GEASS_GOARCH) -t $(AUTH_IMAGE) auth
+	$(CONTAINER_TOOL) save $(AUTH_IMAGE) -o $(INSTALLER_AUTH_TAR)
 	# The manifests must name the image saved above. The checked-in kustomization names a placeholder
 	# (controller:latest) that no node has, so without this the operator stays in ImagePullBackOff and the
 	# install never finishes. The placeholder is put back so the working tree is left as it was found.
 	cd config/manager && "$(KUSTOMIZE)" edit set image geass-operator=$(OPERATOR_IMAGE)
 	"$(KUSTOMIZE)" build config/default > $(INSTALLER_OPERATOR_MANIFESTS)
 	cd config/manager && "$(KUSTOMIZE)" edit set image geass-operator=controller:latest
+	# The control plane host of a management server (geass install --management): its CRD, then its manifests, with the
+	# same image.
+	cp config/crd/bases/geass.geass.dev_geasscontrolplanes.yaml $(INSTALLER_HOST_MANIFESTS)
+	echo "---" >> $(INSTALLER_HOST_MANIFESTS)
+	cd config/control-plane-host && "$(KUSTOMIZE)" edit set image controller=$(OPERATOR_IMAGE)
+	"$(KUSTOMIZE)" build config/control-plane-host >> $(INSTALLER_HOST_MANIFESTS)
+	cd config/control-plane-host && "$(KUSTOMIZE)" edit set image controller=ghcr.io/degoke/geass
 
 .PHONY: build-geass
 build-geass: prepare-installer-assets ## Build geass installer with embedded operator image and manifests.
@@ -333,21 +323,22 @@ build-geass-all: ## Build the installer for every architecture a release ships (
 	done
 
 # The files a release publishes, named from what was asked to be built, so a leftover binary in bin/ is not checksummed
-# or listed. install.sh and install-cli.sh download these names; SHA256SUMS lists all of them, and the install scripts
-# check what they download against it.
-RELEASE_FILES = $(addprefix geass-linux-,$(INSTALLER_ARCHES)) \
-	$(foreach target,$(CLI_TARGETS),geass-cli-$(subst /,-,$(target))$(if $(findstring windows,$(target)),.exe)) \
-	install.sh install-cli.sh
+# or listed. install-cli.sh downloads these names and checks them against SHA256SUMS. The installer is not published:
+# Geass is hosted, and only Geass's own management servers run it.
+RELEASE_FILES = $(foreach target,$(CLI_TARGETS),geass-cli-$(subst /,-,$(target))$(if $(findstring windows,$(target)),.exe)) \
+	install-cli.sh
+INSTALLER_FILES = $(addprefix geass-linux-,$(INSTALLER_ARCHES))
 
 .PHONY: release-checksums
-release-checksums: ## Write bin/SHA256SUMS for the release files in bin/, with the install scripts beside them.
-	cp scripts/install.sh scripts/install-cli.sh bin/
+release-checksums: ## Write bin/SHA256SUMS for the release files in bin/, with the install script beside them.
+	cp scripts/install-cli.sh bin/
 	cd bin && sha256sum $(RELEASE_FILES) > SHA256SUMS
-	@echo "Wrote bin/SHA256SUMS"
+	cd bin && sha256sum $(INSTALLER_FILES) > SHA256SUMS.installer
+	@echo "Wrote bin/SHA256SUMS and bin/SHA256SUMS.installer"
 
 .PHONY: release-assets
-release-assets: build-geass-all build-cli-all release-checksums ## Build everything a release publishes into bin/ (needs Docker). Set GEASS_VERSION=vX.Y.Z.
-	@ls -1 $(addprefix bin/,$(RELEASE_FILES) SHA256SUMS)
+release-assets: build-geass-all build-cli-all release-checksums ## Build the release into bin/, and the installer for the management servers (needs Docker). Set GEASS_VERSION=vX.Y.Z.
+	@ls -1 $(addprefix bin/,$(RELEASE_FILES) SHA256SUMS $(INSTALLER_FILES) SHA256SUMS.installer)
 
 # PLATFORMS defines the target platforms for the manager image be built to provide support to multiple
 # architectures. (i.e. make docker-buildx IMG=myregistry/mypoperator:0.0.1). To use this option you need to:
@@ -363,12 +354,6 @@ docker-buildx: ## Build and push docker image for the manager for cross-platform
 	$(CONTAINER_TOOL) buildx use geass-builder
 	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --build-arg VERSION=$(GEASS_VERSION) --tag ${IMG} .
 	- $(CONTAINER_TOOL) buildx rm geass-builder
-
-.PHONY: build-installer
-build-installer: manifests generate kustomize ## Generate a consolidated YAML with CRDs and deployment.
-	mkdir -p dist
-	cd config/manager && "$(KUSTOMIZE)" edit set image geass-operator=${IMG}
-	"$(KUSTOMIZE)" build config/default > dist/install.yaml
 
 ##@ Deployment
 

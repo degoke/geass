@@ -36,7 +36,7 @@ func storedACMEEmail(t *testing.T, c client.Client) string {
 func TestTheCertificateEmailIsSavedOnTheCluster(t *testing.T) {
 	c := newFakeClient(snapshotCluster(nil))
 	srv := &Server{Client: c}
-	require.Equal(t, certificateSettings{State: certificateIssuerMissing}, readCertificates(t, srv))
+	require.Equal(t, certificateSettings{State: certificateIssuerWaiting}, readCertificates(t, srv), "no email still gets an issuer")
 
 	rec := httptest.NewRecorder()
 	srv.handleAPI(rec, postForm("/api/settings/domain/acme-email", url.Values{"email": {" ops@acme.dev "}}))

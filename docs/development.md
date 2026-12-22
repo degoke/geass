@@ -14,13 +14,11 @@ propose a change.
 | kind | the e2e tests | Only for `make test-e2e`. Use a cluster that exists for the tests, never one you care about. |
 | A cluster | running Geass against something real | `kubectl` pointing at any cluster, or `make k3s-up` for a throwaway k3s in Docker. |
 
-A [devcontainer](../.devcontainer) with Go and Docker is provided.
-
 ## The repository
 
 ```text
 cmd/main.go            the operator: controllers, the dashboard and the JSON API, in one binary
-cmd/geass/             the installer: installs or updates K3s and Geass on a server
+cmd/geass/             the installer: installs or updates a Geass management server
 cmd/geass-cli/         the geass command line, including the MCP server (geass mcp)
 api/v1alpha1/          the custom resource types (+kubebuilder markers); zz_generated.* is generated
 internal/controller/   reconciliation: one controller per resource, plus capacity, cluster issuer, K3s upgrade
@@ -34,12 +32,11 @@ pkg/migrations/        data migrations the operator runs on update (idempotent, 
 pkg/crdcompat/         the rules behind make crd-compat
 pkg/...                cloud connectors (AWS, Cloudflare, PlanetScale), GitHub, OIDC, SSH, templates, webhooks, API client
 config/                kustomize bases: CRDs, RBAC, manager, samples (CRDs and RBAC are generated)
-dist/install.yaml      the whole operator as one manifest (generated: make build-installer)
 dashboard-ui/          the React dashboard (Vite, Mantine); builds into internal/dashboard/frontend/dist
 website/               the public site and user documentation (Astro, Starlight)
 geass-brand/           logos, icons and design tokens
 hack/                  helper programs and scripts: crd compatibility, release, load test, k3s test clusters
-scripts/               install.sh and install-cli.sh, which are published with every release
+scripts/               install-cli.sh, which is published with every release
 test/                  e2e (kind), k3sintegration (real k3s), upgrade (CRD upgrade), limits, scripts
 docs/                  this guide, the release process, the design guide
 ```
@@ -54,13 +51,12 @@ The command line and the installer are separate binaries but one release: see [r
 make build-cli           # bin/geass-cli-<os>-<arch>: needs only Go
 make build               # the operator (builds the dashboard first)
 make manifests generate  # after editing api/ types or +kubebuilder markers: CRDs, RBAC, deepcopy
-make build-installer     # regenerate dist/install.yaml (CI fails when it is stale)
 make lint-fix            # golangci-lint with fixes
 make test                # unit tests (see below)
 make crd-compat          # fail if the CRDs would break stored data, against hack/crd-baseline-ref
 ```
 
-A change to a `*_types.go` file or a marker needs `make manifests generate build-installer` and the generated files
+A change to a `*_types.go` file or a marker needs `make manifests generate` and the generated files
 committed. Never edit generated files by hand: the list is in [AGENTS.md](../AGENTS.md).
 
 ## Running Geass from your machine
@@ -92,7 +88,7 @@ cannot be ordered.
 | Kind | Command | What it needs | What it covers |
 | --- | --- | --- | --- |
 | Unit and envtest | `make test` | Go. The first run downloads a real `kube-apiserver` and `etcd`. | Controllers against a real API server, the dashboard and API, the CLI, the installer's logic, the CRD upgrade test. |
-| Install scripts | `sh test/scripts/install-scripts-test.sh` | a POSIX shell | `install.sh` and `install-cli.sh` against a release laid out in a directory: checksum, tamper and missing-file cases. |
+| Install scripts | `sh test/scripts/install-scripts-test.sh` | a POSIX shell | `install-cli.sh` against a release laid out in a directory: checksum, tamper and missing-file cases. |
 | End to end | `make test-e2e` | Docker and kind | The operator deployed into a kind cluster. |
 | k3s integration | `eval "$(make -s k3s-up)"`, then `make test-k3s-serverless`, `test-k3s-objectstorage`, `test-k3s-limits` | Docker | Things only a real k3s has: its Helm controller, Traefik, KEDA, object storage, network policy. See [test/k3sintegration/README.md](../test/k3sintegration/README.md). |
 | High availability | `make test-k3s-ha` | Docker | A three-server K3s where the server running the operator is taken down. |
@@ -140,7 +136,7 @@ and `src/index.js`.
 ```bash
 cd dashboard-ui
 pnpm build:lib   # dist-lib/index.js and dist-lib/style.css (not committed); `make dashboard-lib` does the same
-pnpm test        # vitest: the transport, the hide options, and the component mounted under a base path; `make dashboard-test`
+pnpm test        # vitest: the transport, the options, and the component mounted under a base path; `make dashboard-test`
 pnpm pack        # a tarball with dist-lib and the type definitions
 ```
 
@@ -158,7 +154,7 @@ import "@mantine/notifications/styles.css";
 import "@geass/dashboard-ui/style.css";
 import { MantineProvider } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";
-import { GeassDashboard, geassTheme, SELF_HOSTED_ONLY } from "@geass/dashboard-ui";
+import { GeassDashboard, geassTheme } from "@geass/dashboard-ui";
 
 // A route of the host such as /$org/clusters/$id/$ (a splat), so that the page stays mounted while the dashboard navigates.
 function ClusterPage({ org, id }) {
@@ -168,7 +164,6 @@ function ClusterPage({ org, id }) {
       history={router.history}              // the host's TanStack Router history: both routers see every change
       apiBaseUrl={`/api/clusters/${id}/geass`}  // the host's proxy to the cluster's Geass API
       getToken={() => tokenFor(id)}         // sent as `Authorization: Bearer <token>`
-      hide={SELF_HOSTED_ONLY}
       style={{ height: "calc(100vh - 56px)" }}
     />
   );
@@ -200,10 +195,6 @@ How it works, so that a change keeps it working:
   restyle the host's own Buttons, and `src/embedded.css` makes the element fill the box the host gives it. Menus, dialogs and drawers
   open inside that element (a `Portal` target set on a nested theme), where the scoped styles reach them. Dark and light follow the
   `data-mantine-color-scheme` the host's Mantine puts on `<html>`.
-- **What can be left out.** `hide` takes names from `HIDEABLE` (`src/lib/options.jsx`): `upgrade`, `servers`, `signin`, `domain`, `tokens`,
-  `alerts`, `addons`, `registry`, `account` and `brand`. `SELF_HOSTED_ONLY` is all but `brand`. A hidden page's links are removed and its address
-  says *Not available here*. `tokens` also takes away a project's Tokens section and a service's Deploy hook, which are made with tokens. `tokens`, `alerts` and `registry` are hidden because the server answers those only to a signed-in admin, never
-  to a token (`requireSessionAdmin`), so with a token they would only fail. A new page that a host cannot use belongs in that list.
 - **People.** The query cache is dropped when `apiBaseUrl` or `sessionKey` changes, so pass `sessionKey` (a user id) when one host page can sign
   another person in to the same cluster without a reload. Menus open with a fixed position (a nested theme sets `floatingStrategy`), since the
   dashboard's element clips what overflows it.

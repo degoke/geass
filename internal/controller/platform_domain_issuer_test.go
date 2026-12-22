@@ -78,7 +78,7 @@ func clusterWithIssuerCondition(status metav1.ConditionStatus, reason, message s
 }
 
 func TestTheDomainMessageSaysSoWhenNoCertificateCanBeIssuedBecauseThereIsNoEmail(t *testing.T) {
-	cluster := clusterWithIssuerCondition(metav1.ConditionFalse, issuerReasonEmailMissing,
+	cluster := clusterWithIssuerCondition(metav1.ConditionFalse, "ACMEEmailMissing",
 		"No ACME contact email is configured, so no certificate can be issued; set spec.addons.certManager.acmeEmail")
 
 	result := pendingHTTPSDomain(t, cluster)

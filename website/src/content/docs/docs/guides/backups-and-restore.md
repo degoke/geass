@@ -46,18 +46,7 @@ These rules apply:
 - **Remove** leaves the stored backups where they are. A database with no backups yet cannot start backups until you choose storage again.
 - Geass names the bucket `geass-backups-` and 12 random characters, in the region of the connection.
 
-To select the bucket name and the region, use the REST API with a workspace admin token:
-
-```bash
-curl -X POST https://geass.example.com/api/projects/proj-1a2b3c4d/backup-storage \
-  -H "Authorization: Bearer $GEASS_TOKEN" \
-  -H "Accept: application/json" \
-  --data-urlencode connection=prod-aws \
-  --data-urlencode bucket=acme-storefront-backups \
-  --data-urlencode region=eu-west-1
-```
-
-To clear the choice, send `remove=on`. If you save again with the same connection and no `bucket`, Geass keeps the bucket. A different connection gets a new bucket name. Viewers cannot see which bucket a project uses.
+The dashboard has no control yet to select the bucket name and the region. If you save again with the same connection, Geass keeps the bucket. A different connection gets a new bucket name. Viewers cannot see which bucket a project uses.
 
 :::caution
 Use the generated name unless you know that the name is yours. If another AWS account owns the bucket, Geass reports the bucket as created, and backups then fail with an access error.
@@ -90,7 +79,7 @@ The keys of the connection need permission for these actions:
 
 These changes apply immediately, without a deploy and without a restart. **Keep backups for** sets how far back you can restore. A longer period uses more storage in your AWS account. If you lower it, Geass can remove backups older than the new period.
 
-Through the API, send `backups=on` or `backups=off`, and `backupRetentionDays` (1 to 365), to `POST /api/databases/<ID>/update`.
+Through the API, send `"backups": "on"` or `"backups": "off"`, and `backupRetentionDays` (1 to 365), in `PATCH /api/v1/databases/<ID>`.
 
 When you turn backups off, Geass stops taking backups. It keeps the backups that it has for seven days, and then removes them. The panel says "Backups from before they were turned off are kept until" and the date. If you turn backups on again, a new set starts.
 
@@ -161,10 +150,10 @@ A restore needs room on the cluster, like any new database.
 
 ### Restore from the API
 
-To find the name of the backups of a database, list them:
+To find the name of the backups of a database, read it from the database:
 
 ```bash
-geass api GET /bootstrap | jq -r '.backupArchives.items[].metadata.name'
+geass api GET /databases/orders | jq -r '.status.backup.archive'
 ```
 
 Then start the restore:
@@ -246,33 +235,11 @@ Do a test restore from time to time. Restore to a new database, check the data, 
 | **Starting** for a long time | The first backup has not finished. A first backup of a large Postgres database takes time | Wait. A daily copy retries after 10 minutes |
 | **At risk**, "A backup was taken before the database could save its log files, so it cannot be restored. A new one is being taken" | The first Postgres backup came too early | Wait. Geass takes another backup, up to three times |
 | **At risk**, "Recent changes are not being saved" | Postgres cannot write to the bucket | Check the bucket, the AWS user, and network access from your servers |
-| **At risk**, "The latest backup failed" | The last backup failed | A daily copy larger than 5 GB fails. An admin can read the job logs. See [Under the hood](#under-the-hood) |
+| **At risk**, "The latest backup failed" | The last backup failed | A daily copy larger than 5 GB fails. To read the reason, open the **Runs** tab of the database and click the failed run, or run `geass databases runs NAME` |
 | The new database stays at "Restoring database from backup" | The restore is still running | Wait. A large Postgres restore takes time |
 | "The restore could not be completed. Check that the backups are still available, then restore again" | The restore failed | Make sure that the restore point still exists, and restore again |
 | Backups still in the bucket after the retention period | Geass could not remove them, for example because the connection is gone | Fix the connection. Geass retries every 15 minutes |
 | An old restore point is missing | Retention removed it | Set a longer **Keep backups for** before you need the restore point |
-
-## Under the hood
-
-This section is for admins who have `kubectl` access to the cluster.
-
-- Each database with backups has a `GeassBackupArchive` in `geass-system`. It records the restore points and the recovery window.
-- PostgreSQL backs up through CloudNativePG. MySQL, SQLite, and MariaDB with one server use a CronJob `<database ID>-backup` in the namespace of the environment. MariaDB with high availability uses the backups of the MariaDB operator.
-- A database manifest sets backups in `spec.backup` (`enabled`, `retentionDays`) and a restore in `spec.restoreFrom` (`archive`, and `restorePoint` or `time`).
-
-```bash
-kubectl get geassbackuparchives -n geass-system
-kubectl get geassdatabase orders -n geass-system -o jsonpath='{.status.backup}{"\n"}'
-
-NS=proj-1a2b3c4d-production
-# PostgreSQL
-kubectl get backups.postgresql.cnpg.io -n "$NS"
-# MySQL, SQLite, and MariaDB with one server
-kubectl get cronjob,jobs -n "$NS" -l geass.dev/backup-for=orders
-# MariaDB with high availability, when the recovery window does not move
-kubectl -n "$NS" get pointintimerecovery
-kubectl -n "$NS" logs orders-0 -c agent
-```
 
 ## Troubleshooting
 
@@ -298,7 +265,7 @@ After six hours, the restore shows "The restore could not be completed". The usu
 This is expected, because the servers restart first. See [MariaDB with high availability](#mariadb-with-high-availability-copies-and-archived-logs).
 
 **The recovery window of MariaDB ends well before now.**
-The window trails by up to about fifteen minutes. If it does not move at all, the logs cannot be archived. An admin can check them. See [Under the hood](#under-the-hood).
+The window trails by up to about fifteen minutes. If it does not move at all, the logs cannot be archived. Check the bucket, the AWS user, and network access from your servers.
 
 **The AWS bill shows a bucket that I did not make.**
 Geass created it for the backup storage of your project. Its name starts with `geass-backups-`. Do not delete the bucket while databases use it.

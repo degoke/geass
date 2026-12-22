@@ -6,7 +6,7 @@ import "@xterm/xterm/css/xterm.css";
 import { Maximize2, Minimize2, Terminal as TerminalIcon } from "lucide-react";
 import { action, api } from "@/lib/api";
 import { canMutate } from "@/lib/dashboard";
-import { alertUser, alertError } from "@/lib/notify";
+import { alertError } from "@/lib/notify";
 import { openSocket } from "@/lib/transport";
 import { Button, Muted, Select } from "@/components/geass-ui";
 
@@ -29,10 +29,6 @@ const THEME = {
   cyan: "#6fd0d8",
   white: "#d4d4d4",
 };
-
-function kubectlCommand(namespace, pod, container) {
-  return `kubectl exec -it -n ${namespace} ${pod} -c ${container} -- sh`;
-}
 
 function socketPath(name, session, terminal) {
   const query = new URLSearchParams({ session, cols: String(terminal.cols), rows: String(terminal.rows) });
@@ -125,7 +121,6 @@ export function ServiceConsole({ item, name, data }) {
   }, [state, endsAt]);
 
   const [podName, container] = target.split("|");
-  const namespace = item.status?.targetNamespace || "";
 
   const connect = async () => {
     const terminal = termRef.current;
@@ -190,13 +185,6 @@ export function ServiceConsole({ item, name, data }) {
     socketRef.current?.close();
   };
 
-  const copyKubectl = () => {
-    navigator.clipboard?.writeText(kubectlCommand(namespace, podName, container)).then(
-      () => alertUser("kubectl command copied"),
-      () => alertUser("Could not copy"),
-    );
-  };
-
   if (!mutable) {
     return <Muted size="sm" className="rw-console-note">Your viewer role cannot open consoles.</Muted>;
   }
@@ -225,9 +213,6 @@ export function ServiceConsole({ item, name, data }) {
           </Button>
         )}
         <span className="rw-console-spacer" />
-        {namespace && podName ? (
-          <button type="button" className="rw-console-link" onClick={copyKubectl}>Copy kubectl command</button>
-        ) : null}
         <button
           type="button"
           className="rw-console-link"

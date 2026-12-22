@@ -45,7 +45,7 @@ Find the names of these permissions in the service token settings of PlanetScale
 1. Open **Settings** → **Connectors**.
 2. On the **PlanetScale** card, click **Configure** or **Manage**.
 3. Enter a **Name**.
-4. Select the **Project**. If organizations are on, you can select an **Organization** instead.
+4. Select the **Project**.
 5. Enter the PlanetScale **Organization** and the **Service token**.
 6. Click **Save connection**.
 
@@ -54,28 +54,23 @@ Find the names of these permissions in the service token settings of PlanetScale
 In the **Database** menu, the **PlanetScale** row is unavailable and reads "Coming soon". Use the
 [REST API](/docs/reference/rest-api/) instead, with an admin token:
 
-1. Send `POST /api/databases/create` with these fields:
-   - `mode=Create`, `provider=PlanetScale`, and `placement=External`.
+1. Send `POST /api/v1/databases` with these fields:
+   - `"mode": "Create"`, `"provider": "PlanetScale"`, and `"placement": "External"`.
    - `engine`: `MySQL` or `Postgres`. A missing or unknown value means Postgres.
    - `connectionRef`: the name of a ready connection of the project.
    - `project`, `environment`, and `name`.
    - Optional: `clusterSize`. See [Choosing a size](#choosing-a-size).
-2. Deploy the database with `POST /api/databases/{name}/deploy`.
+2. Deploy the database with `POST /api/v1/databases/{name}/deploy`.
 
 ```bash title="Create and deploy a PlanetScale database"
-curl -fsS -X POST https://geass.example.com/api/databases/create \
+curl -fsS -X POST https://geass.example.com/api/v1/databases \
   -H "Authorization: Bearer $GEASS_TOKEN" \
-  --data-urlencode "name=orders-db" \
-  --data-urlencode "project=proj-1a2b3c4d" \
-  --data-urlencode "environment=production" \
-  --data-urlencode "engine=Postgres" \
-  --data-urlencode "placement=External" \
-  --data-urlencode "provider=PlanetScale" \
-  --data-urlencode "mode=Create" \
-  --data-urlencode "connectionRef=prod-planetscale"
+  -H "Content-Type: application/json" \
+  -d '{"name": "orders-db", "project": "proj-1a2b3c4d", "environment": "production", "engine": "Postgres",
+       "placement": "External", "provider": "PlanetScale", "mode": "Create", "connectionRef": "prod-planetscale"}'
 
 curl -fsS -X POST -H "Authorization: Bearer $GEASS_TOKEN" \
-  https://geass.example.com/api/databases/orders-db/deploy
+  https://geass.example.com/api/v1/databases/orders-db/deploy
 ```
 
 Geass creates these items in PlanetScale:
@@ -106,21 +101,23 @@ empty. These rules apply:
 - Geass refuses a size that PlanetScale does not offer for the engine. If Geass cannot load the list of sizes,
   PlanetScale checks the size when it creates the database.
 
-To list the sizes that your organization can use, run this command with an admin or observer token. If the
-PlanetScale token can read prices, the list includes the monthly price in US dollars.
-
-```bash title="List PlanetScale cluster sizes"
-curl -fsS -H "Authorization: Bearer $GEASS_TOKEN" \
-  "https://geass.example.com/api/planetscale/cluster-sizes?project=proj-1a2b3c4d&connection=prod-planetscale&engine=postgres" \
-  | jq '.items[] | {name, cpu, ramBytes, monthlyUsd}'
-```
-
-The `engine` is `mysql` or `postgres`. Geass keeps each list for 5 minutes.
+The dashboard has no control yet to list the sizes that your organization can use.
 
 ## Rotate and remove
 
-The dashboard has no **Edit** for a PlanetScale connection, and Geass has no other way to replace the token yet. See
-[Under the hood](#under-the-hood). Databases that exist continue to work after a new token, because each has its own
+To replace the token:
+
+1. Open **Connectors**, and click **Edit** on the PlanetScale connection.
+2. Enter the new token in **Service token**.
+3. Click **Save**.
+
+From the command line, run this command and paste the new token:
+
+```bash
+geass connections update NAME --credential-file token=-
+```
+
+Geass checks the new token at once. Databases that exist continue to work after a new token, because each has its own
 login.
 
 To remove the connection, click **Remove** on it. Geass refuses while a database uses the connection.
@@ -158,28 +155,8 @@ cluster-sizes call returns for that engine.
 
 For the errors of every project connection, see [Cloud connectors](/docs/guides/connectors/#troubleshooting).
 
-## Under the hood
-
-- A PlanetScale connection is a `GeassCloudConnection` in `geass-system`. Its credentials are in the Secret
-  `<name>-credentials`, with the keys `token` and `organization`. See
-  [GeassCloudConnection](/docs/reference/resources/geass-cloud-connection/).
-- You can also create the database as a `GeassDatabase` with `placement: External`, `provider: PlanetScale`,
-  `mode: Create`, and `connectionRef`. Without `mode: Create`, Geass has nothing to connect to. The field
-  `spec.databaseName` sets a PlanetScale name that is different from the Geass name. See
-  [GeassDatabase](/docs/reference/resources/geass-database/).
-- The login is in the Secret `<database>-connection` in the environment of the database.
-- To rotate the token, replace it in the Secret of the connection on the server:
-
-  ```bash title="Replace the PlanetScale token"
-  kubectl -n geass-system create secret generic prod-planetscale-credentials \
-    --from-literal=token=replace-with-the-new-service-token \
-    --from-literal=organization=acme \
-    --dry-run=client -o yaml | kubectl apply -f -
-  ```
-
 ## Related
 
 - [Cloud connectors](/docs/guides/connectors/)
 - [Databases](/docs/guides/databases/)
 - [REST API](/docs/reference/rest-api/)
-- [GeassCloudConnection](/docs/reference/resources/geass-cloud-connection/)

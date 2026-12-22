@@ -1,33 +1,34 @@
 ---
 title: Geass documentation
-description: Install Geass on your own server, open the dashboard, and deploy apps, databases, and buckets without managing the platform underneath.
+description: Geass is a managed cloud on your own servers. Sign up, connect a server, and deploy apps, databases, and buckets. Geass runs the platform.
 tableOfContents: false
 ---
 
 import { CardGrid, LinkCard } from "@astrojs/starlight/components";
 
-Geass gives your own servers the workflow of a managed cloud. You install Geass with one command. Then you do the rest
-in the dashboard:
+Geass is a managed cloud that runs on your own servers. You sign up, and you connect a server. Then you do the rest in
+the dashboard:
 
 1. Create a project.
 2. Add services, databases, and buckets.
 3. Click **Deploy changes**.
 
-Geass runs them, connects them, backs them up, and shows you their logs and metrics. You do not need to know how Geass
-works inside to use it.
+Geass runs them on your servers, connects them, backs them up, and shows you their logs and metrics. Geass runs the
+control plane on its own machines, and from there it watches, repairs, and upgrades the platform. Your apps and data
+stay on your servers.
 
 ## Start here
 
 <CardGrid>
   <LinkCard
-    title="1. Install Geass"
-    href="/docs/getting-started/install/"
-    description="One command on a fresh Linux server."
+    title="1. Sign up and sign in"
+    href="/docs/getting-started/sign-in/"
+    description="Create your Geass account and open the console."
   />
   <LinkCard
-    title="2. Open the dashboard"
-    href="/docs/getting-started/sign-in/"
-    description="Create your login and sign in for the first time."
+    title="2. Connect a server"
+    href="/docs/getting-started/add-servers/"
+    description="Connect a Linux server that you own or rent, over SSH."
   />
   <LinkCard
     title="3. Deploy your first app"
@@ -37,7 +38,7 @@ works inside to use it.
   <LinkCard
     title="4. Put it on your domain"
     href="/docs/getting-started/connect-domain/"
-    description="Move the dashboard and your apps to your own domain with HTTPS."
+    description="Put your apps on your own domain with HTTPS."
   />
 </CardGrid>
 
@@ -152,6 +153,5 @@ Geass uses accounts that you already have. To add one, open **Settings** → **C
 
 ## Under the hood
 
-Geass runs on [K3s](https://k3s.io/), a small Kubernetes distribution. You do not need to know Kubernetes to use
-Geass. If you want to know how Geass works, or you must repair a server, see [How Geass works](/docs/overview/how-it-works/)
-and [Troubleshooting](/docs/operations/troubleshooting/).
+You do not need to know Kubernetes to use Geass. If you want to know how Geass works, see
+[How Geass works](/docs/overview/how-it-works/) and [Troubleshooting](/docs/operations/troubleshooting/).

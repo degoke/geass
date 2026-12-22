@@ -29,6 +29,34 @@ type appInput struct {
 	App string `json:"app" jsonschema:"the service's name, as listed by list_apps"`
 }
 
+type activityInput struct {
+	Kind string `json:"kind,omitempty" jsonschema:"apps (default), databases, object-stores or logical-databases"`
+	Name string `json:"name" jsonschema:"the resource's name"`
+}
+
+type runLogsInput struct {
+	Kind string `json:"kind,omitempty" jsonschema:"apps (default), databases or logical-databases"`
+	Name string `json:"name" jsonschema:"the resource's name"`
+	Run  string `json:"run" jsonschema:"the run, as list_runs names it"`
+}
+
+type updateAppInput struct {
+	App     string    `json:"app" jsonschema:"the service"`
+	Host    *string   `json:"host,omitempty" jsonschema:"the main public hostname. Takes effect at once"`
+	Routes  *[]string `json:"routes,omitempty" jsonschema:"routes beside the main host, each host or host/path. An empty list removes them. Takes effect at once"`
+	Command *string   `json:"command,omitempty" jsonschema:"the start command, split as a shell splits words"`
+	Args    *string   `json:"args,omitempty" jsonschema:"the arguments of the start command, split the same way: quote an argument that holds a space"`
+	Commit  *string   `json:"commit,omitempty" jsonschema:"for a Git service: build this commit only. An empty string follows the branch again"`
+	Deploy  bool      `json:"deploy,omitempty" jsonschema:"deploy now, so that every setting applies"`
+}
+
+func activityKind(kind string) string {
+	if kind == "" {
+		return "apps"
+	}
+	return kind
+}
+
 type nameInput struct {
 	Name string `json:"name" jsonschema:"the resource's name"`
 }
@@ -184,6 +212,7 @@ type deleteInput struct {
 // register offers each tool the token may use.
 func (s *Server) register() {
 	api := s.opts.Client
+	s.registerActivity(api)
 
 	add(s, toolSpec{name: "whoami", description: "Say who this agent acts as, and what it may do.", level: readAccess, readOnly: true},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (any, error) { return s.me, nil })
@@ -595,4 +624,65 @@ func (s *Server) wait(ctx context.Context, req *mcp.CallToolRequest, app string,
 
 func errorsIsDeployFailed(err error) bool {
 	return strings.Contains(err.Error(), client.ErrDeployFailed.Error())
+}
+
+// registerActivity offers the tools that read what a resource ran and what the cluster said about it, and the one that
+// changes a service's routes, start command and commit.
+func (s *Server) registerActivity(api *client.Client) {
+	add(s, toolSpec{name: "resource_events", description: "What the cluster reported about a service, database, bucket or logical database, newest first: why a copy waits for a server, cannot pull its image, is over a limit, or crashed. Read these when something does not start.", level: sensitiveAccess, readOnly: true},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in activityInput) (any, error) {
+			return api.Events(ctx, activityKind(in.Kind), in.Name)
+		})
+
+	add(s, toolSpec{name: "list_runs", description: "List the runs of a function's schedules, of a database's backups and restores, or of a logical database's creation, newest first, with why one failed.", level: sensitiveAccess, readOnly: true},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in activityInput) (any, error) {
+			return api.Runs(ctx, activityKind(in.Kind), in.Name)
+		})
+
+	add(s, toolSpec{name: "run_logs", description: "The output of one run that list_runs names, cut to its last lines.", level: sensitiveAccess, readOnly: true},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in runLogsInput) (any, error) {
+			lines, err := api.RunLogs(ctx, activityKind(in.Kind), in.Name, in.Run)
+			if err != nil {
+				return nil, err
+			}
+			if len(lines) > maxLogLines {
+				lines = lines[len(lines)-maxLogLines:]
+			}
+			var b strings.Builder
+			for _, line := range lines {
+				fmt.Fprintf(&b, "%s %s\n", line.Time.Format(time.RFC3339), line.Text)
+			}
+			if b.Len() == 0 {
+				return "The run has no output left on the server.", nil
+			}
+			return b.String(), nil
+		})
+
+	add(s, toolSpec{name: "update_app", description: "Change a service's main host, its routes beside it, its start command and arguments, or the commit it builds. Name only what changes. The host and routes take effect at once. The rest applies at the next deploy, or now with deploy=true.", level: writeAccess, idempotent: true},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in updateAppInput) (any, error) {
+			fields := map[string]any{}
+			if in.Host != nil {
+				fields["host"] = *in.Host
+			}
+			if in.Routes != nil {
+				fields["routes"] = strings.Join(*in.Routes, "\n")
+			}
+			if in.Command != nil {
+				fields["command"] = *in.Command
+			}
+			if in.Args != nil {
+				fields["args"] = *in.Args
+			}
+			if in.Commit != nil {
+				fields["commit"] = *in.Commit
+			}
+			if len(fields) == 0 {
+				return nil, fmt.Errorf("name something to change: host, routes, command, args or commit")
+			}
+			if in.Deploy {
+				fields["deploy"] = true
+			}
+			return api.UpdateApp(ctx, in.App, fields)
+		})
+
 }

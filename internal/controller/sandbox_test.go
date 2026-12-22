@@ -62,7 +62,7 @@ func readyTenantProject(org string) []client.Object {
 		&geassv1alpha1.GeassCluster{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: platform.SystemNamespace}, Status: geassv1alpha1.GeassClusterStatus{Conditions: ready}},
 		&geassv1alpha1.GeassProject{
 			ObjectMeta: metav1.ObjectMeta{Name: tenantProject, Namespace: platform.SystemNamespace},
-			Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: "default"}, Org: org, Environments: []string{"production"}},
+			Spec:       geassv1alpha1.GeassProjectSpec{Org: org, Environments: []string{"production"}},
 			Status:     geassv1alpha1.GeassProjectStatus{Conditions: ready},
 		},
 	}

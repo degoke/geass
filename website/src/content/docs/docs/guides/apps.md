@@ -80,6 +80,8 @@ tabs:
 | **Variables** | Variables, secrets, references, and shared variables. See [Environment variables and secrets](/docs/guides/environment-variables/). |
 | **Metrics** | Charts for the service. See [Observability](/docs/guides/observability/). |
 | **Console** | A terminal in a running copy of the service. Admins only. See [Observability](/docs/guides/observability/). |
+| **Events** | What the cluster reported about the service in the last hour, newest first. Admins only. See [Events](#events). |
+| **Runs** | Functions with schedules only: each scheduled run, with its status and output. Admins only. See [Functions](/docs/guides/functions/#see-the-runs). |
 | **Settings** | All the settings in the next section. |
 
 ### Statuses
@@ -115,10 +117,12 @@ This section shows what the service runs. Only the block that matches the source
 | Setting | Meaning | Default | Applies |
 | --- | --- | --- | --- |
 | **Image** | The container image reference. | What you entered. | On deploy |
+| **Registry login** | A username and a password or token for the registry of a private image. See [Pull a private image](#pull-a-private-image). | None | On deploy |
 | **Repository** | The GitHub repository, as `owner/name`. | The repository that you selected. | On deploy |
 | **Root directory** | The folder of the repository that the build runs in. See [GitHub and builds](/docs/guides/github-and-builds/#root-directory-and-watch-paths). | Empty | On deploy |
 | **Branch** | The branch that Geass builds. After the first deploy, a push to the branch starts a build. See [Branch deploys and push triggers](/docs/guides/github-and-builds/#branch-deploys-and-push-triggers). | The default branch | On deploy |
 | **Wait for CI** | Start a build only after all GitHub checks of the commit succeed. See [Wait for CI](/docs/guides/github-and-builds/#wait-for-ci). | Off | On deploy |
+| **Commit SHA** (under **Pin a commit**) | Build only this commit, and ignore pushes. Leave it empty to follow the branch. See [Build one commit](/docs/guides/github-and-builds/#build-one-commit). | Empty | On deploy |
 | **Runtime** | Functions only: **Bun (TypeScript)**, **Node.js**, or **Python**. | **Bun (TypeScript)** | On deploy |
 
 ### Networking
@@ -126,6 +130,7 @@ This section shows what the service runs. Only the block that matches the source
 | Setting | Meaning | Default | Applies |
 | --- | --- | --- | --- |
 | **Custom domain** | The hostname that reaches the service, for example `shop.example.com`. Enter the name only, without `https://`. For no public address, leave it empty. | None | Instantly |
+| **More routes** | More hostnames or paths for the same service, one on each line, as `host` or `host/path`. For example, `www.example.com` or `example.com/docs`. | None | Instantly |
 | **Port** | The port that the container listens on, 1 to 65535. | 8080 | On deploy |
 | **HTTPS** | Serve the domain over HTTPS with a Let's Encrypt certificate. See [Domains and TLS](/docs/guides/domains-and-tls/#https-and-certificates). | Off | Instantly |
 | **Verify DNS** | Check that the hostname resolves, and show the result under the URL. This check never holds the service back from **Ready**. | Off | Instantly |
@@ -196,10 +201,11 @@ Only repository services have build settings. For other services, the section sa
 | **Path** (healthcheck) | An HTTP path that Geass calls on the service port to decide that a copy is ready. Empty means no check. | None | On deploy |
 | **Policy** (restart) | Fixed at **Always**. The field is read-only. | Always | |
 | **Enable metrics** | Expose Prometheus metrics from `/metrics` on the service port. Needs the monitoring add-on. | Off | Instantly |
-| **Deploy hook** | A URL that deploys the service when a tool calls it. See [Users and API tokens](/docs/guides/users-and-tokens/#deploy-hooks). | None | |
+| **Deploy hook** | A URL that deploys the service when a tool calls it. See [People and API tokens](/docs/guides/users-and-tokens/#deploy-hooks). | None | |
 
-**Command and arguments.** Geass splits both fields on spaces and does not read quotes. So an argument cannot contain a
-space in these fields. For such an argument, use a manifest. See [Under the hood](#under-the-hood).
+**Command and arguments.** Geass splits both fields into words as a shell does. To keep a space in one argument, put
+the argument in quotes, for example `--name "hello world"`. Geass does not run a shell, so `$`, `*`, and `;` stay as
+they are. To use them, make the command `sh -c '...'`.
 
 **Healthcheck.** Geass sends an HTTP GET to the path every 10 seconds, with a 2-second timeout. After 3 failures, the
 copy gets no traffic, and a rolling deploy waits. Use a cheap path that returns a status below 400 when the service can
@@ -212,7 +218,7 @@ service. See [Delete a service](#delete-a-service).
 
 ### Settings only available through the API
 
-The dashboard has no form for these settings. Send them to `POST /api/apps/{id}/update`. See the
+The dashboard has no form for these settings. Send them in `PATCH /api/v1/apps/{id}`. See the
 [REST API](/docs/reference/rest-api/).
 
 | Field | Meaning |
@@ -228,8 +234,24 @@ A service has no persistent disk. When a copy restarts, the files that it wrote 
 
 ## Pull a private image
 
-The dashboard and the command line have no field for registry logins yet. So you cannot run a private image from the
-dashboard. See [A registry login for a private image](#a-registry-login-for-a-private-image) under Under the hood.
+To run an image from a private registry, give the service a login:
+
+1. In **Settings** → **Source**, enter the **Username** and the **Password or token** under **Registry login**.
+2. Click **Save changes**.
+3. Deploy the service.
+
+The login is for the registry in the image name, for example `ghcr.io`. An image without a registry name is on Docker
+Hub. After you move the image to another registry, enter the login again. To remove the login, click **Remove login**,
+and then deploy the service. Geass deletes the login when no deployed version of the service uses it.
+
+Use a token that can only read images. Your servers must read the login to pull the image, so Geass cannot seal it
+like a secret. Geass keeps it in your cluster and never shows it again.
+
+From the command line, send the password on standard input:
+
+```bash
+echo "$REGISTRY_TOKEN" | geass apps update web --registry-username bot --registry-password-stdin
+```
 
 A repository service does not need a login of its own. Geass gives it the login of the build registry. See
 [GitHub and builds](/docs/guides/github-and-builds/#set-the-registry).
@@ -286,9 +308,12 @@ same way as in the dashboard.
 | Go back to an earlier deploy | `geass rollback web` | `rollback_app` |
 | Build the branch again | `geass build web --wait` | `rebuild_app` |
 | Schedule a function | `geass functions triggers add report nightly "0 3 * * *"` | `set_function_trigger` |
+| Change the routes, the start command, or the pinned commit | `geass apps update web --route www.example.com` | `update_app` |
+| Read the events of a service | `geass apps events web` | `resource_events` |
+| List the scheduled runs of a function, or read one | `geass apps runs report`, `geass apps runs report RUN` | `list_runs`, `run_logs` |
 
 A project token can do these actions for the services of its environment. See
-[Users and API tokens](/docs/guides/users-and-tokens/), [Command line](/docs/guides/command-line/),
+[People and API tokens](/docs/guides/users-and-tokens/), [Command line](/docs/guides/command-line/),
 [MCP server](/docs/guides/mcp-server/), the [CLI reference](/docs/reference/cli/), and the
 [MCP tools](/docs/reference/mcp-tools/).
 
@@ -306,6 +331,20 @@ You can also delete a service from the project. Select **Settings** → **Danger
 When you delete a service, Geass removes the running copies, the domain, the autoscaling, and the function schedules.
 Geass also removes the variables, secrets, builds, and deployment history of the service. A delete does not remove the
 image from your registry. You cannot undo a delete.
+
+## Events
+
+The **Events** tab shows what the cluster reported about the service in the last hour, newest first. Use it when a copy
+does not start. These events are common:
+
+| Reason | Meaning |
+| --- | --- |
+| `FailedScheduling` | No server has room for the copy, or no server matches its tags. See [Usage and capacity](/docs/guides/usage-and-capacity/). |
+| `FailedCreate` with `exceeded quota` | The copy is over a limit of the project. See [Project limits](/docs/guides/project-limits/). |
+| `Failed` or `BackOff` when it pulls an image | The image name is wrong, or the image is private. See [Pull a private image](#pull-a-private-image). |
+| `BackOff` when it restarts a container | The process exits. Read the logs of the run before the restart. See [Observability](/docs/guides/observability/). |
+
+Viewers cannot see events. A project token can read the events of the services of its environment.
 
 ## Troubleshooting
 
@@ -353,7 +392,8 @@ tab.
 capacity. Select a smaller size, lower the replicas or the autoscaling ceiling, or add a server.
 
 **The status says "Provisioning failed after repeated errors" and shows Retry.** Geass stopped after repeated errors.
-Read the error in **Deployments** → **View logs** → **Details**. Fix the cause, and then click **Retry**.
+Read the error in **Deployments** → **View logs** → **Details**. Fix the cause. A change to the settings starts the
+service again. If the cause was outside the settings, click **Retry**.
 
 **Enable metrics fails with "metrics are enabled but Prometheus Operator is not installed in this cluster".** Turn on
 the monitoring add-on, or turn off metrics.
@@ -367,74 +407,15 @@ instantly** take effect on save. The other settings wait for **Deploy changes**.
 **The service has no running copies and the status is Ready.** The service is asleep. The next request to its public
 domain starts it. See [Sleep when idle](/docs/guides/scale-to-zero/).
 
-## Under the hood
+## Through the API
 
-A service is a `GeassApp` object in the `geass-system` namespace, named by the service ID. It runs as a Deployment,
-Service, and Ingress with the same name in the namespace `<project ID>-<environment>`. For every field and condition,
-see [GeassApp](/docs/reference/resources/geass-app/).
+`POST /api/v1/apps` makes a draft from `project`, `environment`, `"source": "image"`, and `image`. For
+a repository, send `"source": "git"` with `repository` and `branch`. For a function, send `"source": "function"` with
+`runtime`. Add `"draft": true` to get a generated ID. `POST /api/v1/apps/{id}/deploy` deploys the draft. See the [REST API](/docs/reference/rest-api/).
 
-```bash title="Inspect a service"
-kubectl -n geass-system get geassapp amber-fern -o yaml
-kubectl -n proj-1a2b3c4d-production get deploy,pods,svc,ingress -l app.kubernetes.io/name=amber-fern
-kubectl -n proj-1a2b3c4d-production logs -l app.kubernetes.io/name=amber-fern -c app --tail=100 --previous
-```
-
-### A registry login for a private image
-
-With access to the cluster, these commands store your registry login in the environment and attach it to the service:
-
-```bash title="Give a service a registry login"
-kubectl -n proj-1a2b3c4d-production create secret docker-registry acme-registry \
-  --docker-server=ghcr.io --docker-username=acme-bot --docker-password="$GHCR_TOKEN"
-
-kubectl -n geass-system patch geassapp amber-fern --type merge \
-  -p '{"spec":{"source":{"image":{"pullSecret":{"name":"acme-registry"}}}}}'
-```
-
-Replace `proj-1a2b3c4d` with the project ID, `production` with the environment, and `amber-fern` with the service ID.
-Then click **Redeploy** on the service, or **Deploy changes** if the service has pending changes.
-
-### Manifest and API
-
-You can create a service as a `GeassApp` manifest. Such a service has no draft step. It runs when
-`spec.deploy.enabled` is `true`, and later edits apply directly. A manifest also gives you settings that the API does
-not have: `spec.ingress.rules` for more hosts and paths, `spec.build.command` and `spec.build.args` for arguments with
-spaces, and `spec.logs.archiveStoreRef` to keep build logs.
-
-```yaml title="storefront.yaml"
-apiVersion: geass.geass.dev/v1alpha1
-kind: GeassApp
-metadata:
-  name: amber-fern
-  namespace: geass-system
-  annotations:
-    geass.dev/display-name: storefront
-spec:
-  project: proj-1a2b3c4d
-  environment: production
-  source:
-    image:
-      image: ghcr.io/acme/storefront:1.4.0
-  port: 3000
-  replicas: 2
-  ingress:
-    host: shop.example.com
-    tlsEnabled: true
-  resources:
-    requests: { cpu: 250m, memory: 256Mi }
-    limits: { cpu: 250m, memory: 256Mi }
-  deploy:
-    enabled: true
-    readinessProbe:
-      httpGet: { path: /healthz, port: 3000 }
-```
-
-`spec.project` is the project ID, not its name. To edit a service made this way in the dashboard, first click
-**Redeploy** on it. The dashboard forms need the copy that a dashboard deploy records.
-
-Through the API, `POST /api/apps/create` makes a draft from `project`, `environment`, and `image`. For a repository, send
-`source=git` with `repository` and `branch`. For a function, send `source=function` with `runtime`. Add `draft=on` to
-get a generated ID. `POST /api/apps/{id}/deploy` deploys the draft. See the [REST API](/docs/reference/rest-api/).
+`PATCH /api/v1/apps/{id}` changes the settings. The fields `routes`, `commit`, `command`, `args`, `registryUsername`,
+`registryPassword`, and `removeRegistryLogin` set the routes, the pin, the start command, and the registry login.
+`GET /api/v1/apps/{id}/events` and `GET /api/v1/apps/{id}/runs` read the events and the runs.
 
 ## Related
 

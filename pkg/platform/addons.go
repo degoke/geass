@@ -27,6 +27,10 @@ const (
 // add-on that are stuck, so that K3s's Helm controller makes new ones. The operator removes it when it has done so.
 const AnnotationRetryAddon = "geass.dev/retry-addon"
 
+// AnnotationLonghornOnSecondNode, set by the installer on a new GeassCluster, has the operator turn Longhorn on when the
+// cluster first has two nodes, unless spec.addons.longhorn.enabled is already set.
+const AnnotationLonghornOnSecondNode = "geass.dev/longhorn-on-second-node"
+
 // AddonChart is one Helm chart that an add-on installs.
 type AddonChart struct {
 	// Label is what the chart is, in words, for a message.

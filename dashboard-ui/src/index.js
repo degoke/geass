@@ -6,5 +6,4 @@ import "./embedded.css";
 export { GeassDashboard } from "./GeassDashboard";
 export { normalizeBasePath } from "./lib/base-path";
 export { geassTheme } from "./theme";
-export { HIDEABLE, SELF_HOSTED_ONLY } from "./lib/options";
 export { ApiError } from "./lib/api";

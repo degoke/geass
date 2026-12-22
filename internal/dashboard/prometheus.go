@@ -29,6 +29,21 @@ type PrometheusClient struct {
 	Header http.Header
 	// External says the client reads a store outside the cluster, which is what a page says when it does not answer.
 	External bool
+	// Params are sent with every query, such as VictoriaMetrics' extra_label, which keeps a query to one tenant.
+	Params url.Values
+}
+
+func (p *PrometheusClient) endpoint(base, path string) (*url.URL, error) {
+	u, err := url.Parse(base + path)
+	if err != nil {
+		return nil, err
+	}
+	q := u.Query()
+	for name, values := range p.Params {
+		q[name] = append(q[name], values...)
+	}
+	u.RawQuery = q.Encode()
+	return u, nil
 }
 
 func defaultPrometheusURL() string {
@@ -47,7 +62,7 @@ func (p *PrometheusClient) QueryInstant(ctx context.Context, query string) (stri
 	if base == "" {
 		base = defaultPrometheusURL()
 	}
-	u, err := url.Parse(base + "/api/v1/query")
+	u, err := p.endpoint(base, "/api/v1/query")
 	if err != nil {
 		return "", err
 	}
@@ -109,6 +124,23 @@ var overviewMetrics = []metricCard{
 	{Title: "CPU cores used (5m rate)", Query: `sum(rate(container_cpu_usage_seconds_total{container!=""}[5m]))`},
 }
 
+// kubeletOverviewMetrics are overviewMetrics from the kubelets' own metrics, for a cluster with no kube-state-metrics.
+var kubeletOverviewMetrics = []metricCard{
+	{Title: "Running pods", Query: `sum(kubelet_running_pods)`},
+	{Title: "Nodes", Query: `count(machine_cpu_cores)`},
+	overviewMetrics[2],
+}
+
+// MetricsTenantLabel holds the customer on every series in the management server's metrics store.
+const MetricsTenantLabel = "geass_tenant"
+
+func (s *Server) overviewMetrics() []metricCard {
+	if s.MetricsStore != "" {
+		return kubeletOverviewMetrics
+	}
+	return overviewMetrics
+}
+
 // metricsClient is the client the dashboard reads metrics with: the one a test set, the metrics store outside the cluster
 // that the platform configuration names, the platform's own Prometheus URL, or the cluster's Prometheus. Without
 // readPlatformConfig (a viewer's overview numbers) the platform configuration is not read at all, and that is the
@@ -116,6 +148,10 @@ var overviewMetrics = []metricCard{
 func (s *Server) metricsClient(ctx context.Context, readPlatformConfig bool) MetricsClient {
 	if s.Metrics != nil {
 		return s.Metrics
+	}
+	if s.MetricsStore != "" {
+		return &PrometheusClient{BaseURL: s.MetricsStore, External: true, HTTPClient: s.MetricsHTTP,
+			Params: url.Values{"extra_label": {MetricsTenantLabel + "=" + s.MetricsTenant}}}
 	}
 	prometheusURL := ""
 	if readPlatformConfig && s.Client != nil {

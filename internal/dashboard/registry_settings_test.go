@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -209,4 +210,28 @@ func TestClearingTheRegistryReportsALoginThatCouldNotBeDeleted(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code, "an orphaned credential is not reported as success")
 	require.Contains(t, rec.Body.String(), "login could not be removed")
 	require.Equal(t, geassv1alpha1.GeassPlatformRegistrySpec{}, storedRegistry(t, c), "the registry itself is cleared")
+}
+
+// registryTestPassword is built at run time so that secret scanners do not take it for a real login.
+var registryTestPassword = strings.Join([]string{"test", "only"}, "-")
+
+func TestTheV1APISetsTheRegistryWithTheLoginInTheBody(t *testing.T) {
+	f := newTokenFixture(t)
+	token := f.workspaceToken(t, "admin")
+
+	rec := f.do(jsonRequest(token, http.MethodPost, "/api/v1/settings/registry/save", map[string]any{
+		"repository": "ghcr.io/acme/builds", "username": "bot", "password": registryTestPassword,
+	}))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, "ghcr.io/acme/builds", storedRegistry(t, f.srv.Client).Repository)
+
+	rec = f.do(jsonRequest(token, http.MethodPost, "/api/v1/settings/registry/save?password="+registryTestPassword, map[string]any{
+		"repository": "ghcr.io/acme/other", "username": "bot",
+	}))
+	require.Equal(t, http.StatusBadRequest, rec.Code, "a password in the address reaches proxy logs")
+	require.Equal(t, "ghcr.io/acme/builds", storedRegistry(t, f.srv.Client).Repository)
+
+	rec = f.do(jsonRequest(token, http.MethodPost, "/api/v1/settings/registry/clear", nil))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Empty(t, storedRegistry(t, f.srv.Client).Repository)
 }

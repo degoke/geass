@@ -47,7 +47,7 @@ geass scale web --sleep-after 10m   # stop after 10 minutes without requests (30
 geass scale web --always-on         # keep it running again
 ```
 
-An AI agent uses the `set_sleep_when_idle` tool. A script calls `POST /api/apps/<service>/update` with `scaleToZero=on`, `idleSeconds` (30 to 86400), and `scaleToZeroMax` (1 to 100). `scaleToZeroMax` is the most copies that run when the service is busy. The default is 3. See [Command line](/docs/guides/command-line/), [MCP server](/docs/guides/mcp-server/), and the [REST API](/docs/reference/rest-api/).
+An AI agent uses the `set_sleep_when_idle` tool. A script calls `PATCH /api/v1/apps/<service>` with `"scaleToZero": "on"`, `idleSeconds` (30 to 86400), and `scaleToZeroMax` (1 to 100). `scaleToZeroMax` is the most copies that run when the service is busy. The default is 3. See [Command line](/docs/guides/command-line/), [MCP server](/docs/guides/mcp-server/), and the [REST API](/docs/reference/rest-api/).
 
 While the service can sleep, **Replicas** does not apply. It applies again when you turn off sleep.
 
@@ -81,7 +81,7 @@ If a service cannot sleep, it runs always on. The reason is one of these:
 
 | Message | Fix |
 | --- | --- |
-| "Scale to zero needs the serverless add-on: set spec.addons.serverless.enabled on the GeassCluster" | [Turn on the add-on](#turn-on-the-add-on), and wait for it to finish. |
+| "Scale to zero needs the serverless add-on: turn it on under Settings > Add-ons" | [Turn on the add-on](#turn-on-the-add-on), and wait for it to finish. |
 | "Scale to zero needs a public host: it is the requests to it that wake the service" | Set a domain on the service, or connect Cloudflare. |
 | "Scale to zero decides how many copies run, so CPU autoscaling has to be turned off" | Turn off **Enable autoscaling**. |
 
@@ -110,7 +110,6 @@ A Cloudflare tunnel also wakes a sleeping service. Geass sends the tunnel route 
 - **Only HTTP requests to a public domain wake a service.**
 - **Geass never removes the add-on.** If you turn off the add-on setting, services continue to sleep. To stop a service from sleeping, turn off **Sleep when idle** on that service, or run `geass scale web --always-on`. The service then starts immediately.
 - **Do not use sleep for work that must run all the time.** A background worker that gets no requests stops.
-- **If you manage your own Traefik settings,** you must allow one more setting yourself. See [Under the hood](#under-the-hood).
 
 ## Troubleshooting
 
@@ -121,7 +120,7 @@ If a reason shows under **Sleep when idle**, see [When a service stays always on
 Open **Settings** → **Add-ons**, and check that **Sleep when idle** says **Ready**. Then click **Redeploy** on the service, so that Geass checks again.
 
 **A visitor gets an error instead of a wait.**
-The ingress controller cannot route to the add-on. This happens when you manage your own Traefik settings. See [Under the hood](#under-the-hood).
+The ingress controller cannot route to the add-on.
 
 **The first request takes very long.**
 The service is slow to start. The dashboard shows **Setting up** while it starts. Look for a large image, a slow readiness check, or a full server.
@@ -137,41 +136,6 @@ This is expected. See [New versions of a sleeping service](#new-versions-of-a-sl
 
 **You turned off the add-on, and services still sleep.**
 See [Limits](#limits). Turn off sleep for each service.
-
-## Under the hood
-
-### The add-on setting
-
-The **Add-ons** page sets `spec.addons.serverless.enabled` on the `GeassCluster` named `default`. The operator writes the state of the add-on to `status.addons`. **Retry install** deletes the stuck install job of the chart, and K3s then makes a new one.
-
-### The path of a request
-
-A request to a service that can sleep goes this way:
-
-```text
-visitor -> Traefik -> web-wake -> KEDA HTTP proxy (keda namespace) -> web Service -> pods
-```
-
-Geass creates an `HTTPScaledObject` and a `<service>-wake` Service in the namespace of the environment. The status of the service has a `ScaleToZero` condition. To check the add-on and a service, run these commands:
-
-```bash
-kubectl -n kube-system get helmcharts geass-keda geass-keda-http
-kubectl -n kube-system logs job/helm-install-geass-keda
-kubectl -n keda get pods
-kubectl get crd httpscaledobjects.http.keda.sh
-kubectl -n geass-system get geassapp web -o jsonpath='{.status.conditions[?(@.type=="ScaleToZero")]}{"\n"}'
-kubectl -n morning-beach-production get httpscaledobject,service,ingress,deploy
-```
-
-Traefik must allow Services of type `ExternalName`. Geass sets this on the Traefik of K3s, but only when no `traefik` HelmChartConfig exists. If you have your own, add this to its values:
-
-```yaml title="traefik values"
-providers:
-  kubernetesIngress:
-    allowExternalNameServices: true
-```
-
-If Traefik blocks it, the Geass log says "Traefik has its own configuration that does not allow external name services".
 
 ## Related
 

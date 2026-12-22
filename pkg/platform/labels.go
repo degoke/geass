@@ -1,10 +1,14 @@
 package platform
 
 const (
-	LabelManagedBy       = "geass.dev/managed-by"
-	LabelProject         = "geass.dev/project"
-	LabelEnvironment     = "geass.dev/environment"
-	LabelApp             = "geass.dev/app"
+	LabelManagedBy   = "geass.dev/managed-by"
+	LabelProject     = "geass.dev/project"
+	LabelEnvironment = "geass.dev/environment"
+	LabelApp         = "geass.dev/app"
+	// LabelKind and LabelName name the Geass object a workload belongs to, such as GeassApp and its name. A service's
+	// pods carry both.
+	LabelKind            = "geass.dev/kind"
+	LabelName            = "geass.dev/name"
 	LabelCluster         = "geass.dev/cluster"
 	LabelLogicalDatabase = "geass.dev/logical-database"
 	// LabelPullRequest is on every service and database made for a pull request environment. Its value is the

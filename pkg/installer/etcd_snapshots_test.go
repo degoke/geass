@@ -280,11 +280,11 @@ func TestEnablingIsRefusedOnAK3sThatDoesNotKnowTheSetting(t *testing.T) {
 	require.NoFileExists(t, path, "nothing was written")
 }
 
-func TestEnablingIsRefusedWithoutEmbeddedEtcd(t *testing.T) {
+func TestAServerOnSQLiteIsNotRefused(t *testing.T) {
 	useSnapshotPaths(t)
 	k3sEtcdDataDirPath = filepath.Join(t.TempDir(), "absent")
 	useHost(t, &fakeHost{})
-	require.ErrorContains(t, (&EtcdSnapshotsHostCheck{}).Run(), "embedded etcd")
+	require.NoError(t, (&EtcdSnapshotsHostCheck{}).Run(), "turning snapshots on moves it to etcd")
 }
 
 func TestDisablingRemovesTheDropInAndRestartsK3sOnlyIfItWasThere(t *testing.T) {

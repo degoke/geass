@@ -24,12 +24,12 @@ command, or `geass help`. To see the help for one command, run `geass help <comm
 | Functions | `functions` |
 | Data and cluster | `projects` (with `quota` and `network`), `databases`, `stores`, `nodes`, `compliance`, `addons` |
 | Clouds and machines | `providers`, `sizes`, `connections`, `pools`, `servers` |
-| Dashboard users | `users` |
 | Raw API and agents | `api`, `openapi`, `mcp` |
 | Built in | `help`, `completion`, `--help` (`-h`), `--version` (`-v`) |
 
 `deploy`, `build`, `status`, `logs`, `env`, `scale`, and `rollback` also exist under `geass apps`, where they do the same
-thing. `metrics` exists only at the top level, and `deployments` only under `geass apps`.
+thing. `metrics` exists only at the top level. `deployments`, `update`, `events`, and `runs` exist only under
+`geass apps`.
 
 ## Global flags
 
@@ -72,6 +72,7 @@ and the default port (`:443` for `https`, `:80` for `http`) make no difference. 
 | `GEASS_PROJECT` | commands that use a project | Same as `--project`. |
 | `GEASS_ENVIRONMENT` | commands that use an environment | Same as `--environment`. |
 | `GEASS_CONTEXT` | every command that uses a saved login | Which saved login to use. Same as `--context`. |
+| `GEASS_ORGANIZATION` | every command that uses a saved login | On the Geass console, the ID of the organization to work in. It replaces the one that `geass login --org` saved. |
 | `GEASS_CONFIG` | every command | Full path of the configuration file. Without it, the file is `geass/config.json` in your configuration directory. |
 | `GEASS_VERSION` | `install-cli.sh` only | Release tag to install. Default: `latest`. |
 | `GEASS_INSTALL_DIR` | `install-cli.sh` only | Directory to install `geass` into. |
@@ -143,17 +144,19 @@ creates its folder with mode `0700`, and replaces it atomically. A file that is 
   `set LOG_LEVEL`, or `The change is pending...` is on standard error. So a program that reads standard output never
   sees it.
 - Lists and statuses print an aligned table by default. With `--json`, they print a JSON object with an `items` array.
+  The `events` and `runs` lists are an exception. With `--json`, they print a JSON array.
 - `geass apps get`, `geass projects get`, `geass databases get`, `geass stores get`, `geass api`, and `geass openapi`
   always print JSON.
 - With `--json`, `geass deploy` and `geass build` print `{"deployed": [...]}` or `{"building": [...]}` when they do not
   wait. When they wait, they print `{"items": [...]}`, which holds the services' statuses.
 - Some commands print plain text lines whatever `--json` says. These commands are `scale`, `rollback`, `env set`,
-  `env unset`, `apps create`, `apps delete`, `nodes tag`, `compliance set`, `compliance clear`, `projects network set`,
-  `functions triggers add`, `functions triggers remove`, `logout`, `config use-context`, and `config set-context`.
+  `env unset`, `apps create`, `apps update`, `apps delete`, `nodes tag`, `compliance set`, `compliance clear`,
+  `projects network set`, `functions triggers add`, `functions triggers remove`, `logout`, `config use-context`, and
+  `config set-context`.
   The commands that change connections, pools, and servers also print plain text: `connections add`, `update`,
   `remove`, and `verify`, `pools create`, `update`, `delete`, and `resume`, and `servers add` and `remove`.
-- With `--json`, `geass logs` prints one indented JSON object per log line. The objects are not on one line each. So
-  read them as a stream (`jq -c .` reads them).
+- With `--json`, `geass logs` and `runs NAME RUN` print one indented JSON object per log line. The objects are not
+  on one line each. So read them as a stream (`jq -c .` reads them).
 - Ages in tables are `30s`, `5m`, `3h` (under 48 hours), or `4d`.
 
 ## Exit codes
@@ -186,6 +189,7 @@ geass login [--url URL] [--token-stdin] [--no-browser] [--name NAME]
 | `--token-stdin` | boolean | `false` | Read the token from the first line of standard input. |
 | `--no-browser` | boolean | `false` | Do not open the browser. The command prints the address either way. |
 | `--name` | string | the `--context` value, else the host of the address | What to call this login. |
+| `--org` | string | your first organization | On the Geass console, the ID of the organization to work in. |
 
 The command also uses the global flags `--url`, `--token`, and `--context`.
 
@@ -204,8 +208,7 @@ The command also uses the global flags `--url`, `--token`, and `--context`.
   earlier login was for the same address. A name that points to another address starts with no defaults, because a
   project ID from one Geass means nothing on another. The command saves the token's expiry time with it.
 - **Output.** `Signed in to <url> as <user> (<access>)`, where access is `admin`, `read-only, with logs`, `read-only`,
-  or `project token for <project>/<environment>`. When [organizations](/docs/guides/organizations-and-workspaces/) are
-  on, the access says where you work: `admin of Acme`, `read-only of Acme / Payments team`, or `admin of the platform`.
+  or `project token for <project>/<environment>`.
   With `--json`: `{"context", "url", "user", "role"}`, and `expiresAt` when the token expires.
 
 **API calls:** `POST /auth/device`, `POST /auth/token` (repeated), `GET /me`. The first two need no token.
@@ -213,8 +216,8 @@ The command also uses the global flags `--url`, `--token`, and `--context`.
 `--token` only has to be valid.
 
 ```bash
-geass login --url https://geass.example.com
-echo "$TOKEN" | geass login --url https://geass.example.com --token-stdin --name ci
+geass login --url https://console.example.com
+echo "$TOKEN" | geass login --url https://console.example.com --token-stdin --name ci
 ```
 
 ### `geass logout`
@@ -255,8 +258,6 @@ With `--json`, it prints the identity that the API returns. The identity has the
 - `project` and `environment`, for project tokens only.
 - `canMutate`, `canReadSensitive`, and `authentication` (`token`).
 - `expiresAt`, which is absent for a token that never expires.
-- When the platform has organizations on: `org`, `orgName`, `workspace`, `workspaceName`, or `platformAdmin`. The
-  `access` line then ends with where you work, for example `read-only of Acme / Payments team`.
 
 **API calls:** `GET /me`. **Needs:** any signed-in token.
 
@@ -394,7 +395,7 @@ api   failed  0/1    Failed     -                        Kaniko completed withou
 | Column | Meaning |
 | --- | --- |
 | `STATE` | `ready`, `pending`, `failed`, `draft`, or `deleting`. |
-| `READY` | Running copies over wanted copies, such as `2/2`. A service that sleeps when idle and has stopped shows `0/0 (asleep)`. `-` when the service has no Deployment yet. |
+| `READY` | Running copies over wanted copies, such as `2/2`. A service that sleeps when idle and has stopped shows `0/0 (asleep)`. `-` when the service has not been deployed yet. |
 | `BUILD` | The phase of the latest build: `Pending`, `WaitingForCI`, `Running`, `Succeeded`, `Failed`, or `Cancelled`. `-` for a service that has no build. |
 | `MESSAGE` | Why the service is not ready, when the service says. |
 
@@ -550,6 +551,60 @@ or a project token (for its own services). A **Read only** (viewer) token gets `
 ```bash
 geass logs web -f --level error --since 15m
 ```
+
+### `geass apps events`
+
+Shows what the cluster reported about a service, newest first. The events tell why a copy waits for a server, cannot
+pull its image, is over a limit, or was stopped.
+
+```text
+geass apps events NAME
+```
+
+```text
+AGE  TYPE     REASON   OBJECT                   MESSAGE
+2m   Warning  BackOff  Pod web-6d9c7b8f5-x2k4p  Back-off restarting failed container
+5m   Normal   Pulled   Pod web-6d9c7b8f5-x2k4p  Successfully pulled image "nginx:1.27"
+```
+
+`TYPE` is `Normal` or `Warning`. `OBJECT` is the part of the service that the event is about. The cluster keeps events
+for about an hour, and the list has at most 100 events. When there are none, the command prints
+`No events. The cluster keeps events for about an hour.` on standard error. With `--json`, it prints a JSON array. Each
+event has `time`, `type`, `reason`, `message`, `object`, and `count`.
+
+`geass databases events NAME` and `geass stores events NAME` work the same way for a database and a bucket.
+
+**API calls:** `GET /apps/{name}/events`. **Needs:** the same access as `geass logs`: Read only, with logs, Full access,
+or a project token (for its own services). A **Read only** (viewer) token gets `403`.
+
+### `geass apps runs`
+
+Lists the scheduled runs of a function, or shows the output of one run.
+
+```text
+geass apps runs NAME [RUN]
+```
+
+Without `RUN`, the command lists the runs, newest first, at most 50:
+
+```text
+RUN                     WHAT              STATUS     STARTED  MESSAGE
+report-nightly-2941530  Schedule nightly  Succeeded  9h
+report-nightly-2940090  Schedule nightly  Failed     33h      Job has reached the specified backoff limit
+```
+
+`STATUS` is `Pending`, `Running`, `Succeeded`, or `Failed`. `MESSAGE` tells why a run failed. A note on standard error
+gives the command that shows the output of a run. With `--json`, it prints a JSON array. Each run has `name`, `what`,
+`status`, `message`, `startedAt`, and `finishedAt`.
+
+With `RUN`, the command prints the output lines of that run as `HH:MM:SS <text>`. With `--json`, each line is a JSON
+object, as for `geass logs`. The cluster keeps the output only until it removes the run. When nothing is left, the
+command prints `The run has no output left on the server.` on standard error.
+
+`geass databases runs NAME [RUN]` works the same way for the backup and restore runs of a database.
+
+**API calls:** `GET /apps/{name}/runs`, or `GET /apps/{name}/runs/{run}/logs` with `RUN`. **Needs:** the same access as
+`geass logs`.
 
 ### `geass env`
 
@@ -729,6 +784,47 @@ draft without a link.
 - `port`.
 
 **Needs:** Full access.
+
+### `geass apps update`
+
+Changes a service's host, routes, start command, commit pin, or registry login.
+
+```text
+geass apps update NAME [--host HOST] [--route ROUTE]... [--command CMD] [--args ARGS] [--commit SHA]
+                       [--registry-username USER --registry-password-stdin] [--remove-registry-login] [--deploy]
+```
+
+| Flag | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `--host` | string | none | The main public hostname. |
+| `--route` | list of strings | none | A route beside the main host, as `host` or `host/path`. Repeat the flag for more routes. An empty value removes all of them. |
+| `--command` | string | none | The start command. |
+| `--args` | string | none | The arguments of the start command. |
+| `--commit` | string | none | For a service built from a repository: build only this commit, and ignore later pushes. An empty value follows the branch again. |
+| `--registry-username` | string | none | For a service that runs an image: the username of a login to the image's registry. Give it with `--registry-password-stdin`. |
+| `--registry-password-stdin` | boolean | `false` | Read the registry password or token from standard input. Give it with `--registry-username`. |
+| `--remove-registry-login` | boolean | `false` | Remove the registry login at the next deploy. |
+| `--deploy` | boolean | `false` | Deploy the service immediately. |
+
+A setting that you do not name keeps its value. The command splits `--command` and `--args` as a shell splits words.
+To keep a space inside an argument, quote that argument. The host and the routes take effect immediately. The other
+settings apply at the next deploy. To apply them now, add `--deploy`.
+
+```bash
+geass apps update web --route www.example.com --route example.com/docs
+geass apps update web --args '--name "hello world"'
+geass apps update api --commit 3f9c2ab
+echo "$TOKEN" | geass apps update web --registry-username bot --registry-password-stdin
+```
+
+The command prints `Updated NAME.` With `--deploy`, it prints
+``Updated NAME and started deploying it. Follow it with `geass status NAME`.`` If you name nothing to change, the
+command stops with exit `2`. It also stops with exit `2` when you give only one of `--registry-username` and
+`--registry-password-stdin`.
+
+**API calls:** `PATCH /apps/{name}` with `host`, `routes` (one route on each line), `command`, `args`, `commit`,
+`registryUsername`, `registryPassword`, `removeRegistryLogin`, and `deploy`, for the flags that you give.
+**Needs:** Full access or a project token.
 
 ### `geass apps delete`
 
@@ -962,6 +1058,8 @@ Lists databases and shows how to connect to them. Also `geass database`, `geass 
 geass databases list
 geass databases get NAME
 geass databases connection NAME [--reveal]
+geass databases events NAME
+geass databases runs NAME [RUN]
 ```
 
 `list` (also `ls`) and `get` work as for projects. The `DETAIL` column of `list` is the database engine.
@@ -983,10 +1081,15 @@ the database name and the user who asked.
 | --- | --- | --- | --- |
 | `--reveal` | boolean | `false` | Include the password and the connection string. |
 
+`events` shows what the cluster reported about the database, as [`geass apps events`](#geass-apps-events) does for a
+service. `runs` lists the backup and restore runs of the database, or shows the output of one run, as
+[`geass apps runs`](#geass-apps-runs) does. `WHAT` is `Backup` or `Restore`.
+
 **API calls:** `GET /databases`, `GET /databases/{name}`, and `GET /databases/{name}/connection` (with `?reveal=true`
-for `--reveal`). **Needs:** any workspace token for `list` and `get`. Full access for `connection`, with or without
-`--reveal`. Until the database is ready, the command fails with
-`no connection details yet: the resource has not finished setting up`.
+for `--reveal`). `GET /databases/{name}/events`, `GET /databases/{name}/runs`, and
+`GET /databases/{name}/runs/{run}/logs`. **Needs:** any workspace token for `list` and `get`. Full access for
+`connection`, with or without `--reveal`. Read only, with logs, or Full access for `events` and `runs`. Until the
+database is ready, `connection` fails with `no connection details yet: the resource has not finished setting up`.
 
 ### `geass stores`
 
@@ -995,13 +1098,16 @@ Lists object storage buckets. Also `geass buckets` and `geass object-stores`.
 ```text
 geass stores list
 geass stores get NAME
+geass stores events NAME
 ```
 
 `list` (also `ls`) and `get` work as for projects, with one difference. `DETAIL` shows the bucket's message, if there is
 one. For projects and databases, `DETAIL` shows their environments or engine. There is no command for the connection
-details of a bucket.
+details of a bucket. `events` shows what the cluster reported about the bucket, as
+[`geass apps events`](#geass-apps-events) does for a service.
 
-**API calls:** `GET /object-stores`, `GET /object-stores/{name}`. **Needs:** any workspace token.
+**API calls:** `GET /object-stores`, `GET /object-stores/{name}`, and `GET /object-stores/{name}/events`. **Needs:**
+any workspace token for `list` and `get`. Read only, with logs, or Full access for `events`.
 
 ### `geass nodes`
 
@@ -1286,13 +1392,15 @@ when the credentials expire, each warning, and what uses the connection.
 
 `add` does these steps:
 
-1. It stores the credentials in a Secret.
+1. It stores the credentials.
 2. It asks the cloud immediately whether the cloud accepts them.
 3. It waits a few seconds for the answer.
 4. It prints the answer with the cloud's warnings.
 
 `add` fails with the cloud's message when the cloud refuses the credentials. `update` changes only what you name. After
-`update` replaces credentials, it asks the cloud again. `verify` asks again. `remove` asks you to confirm (`--yes` skips
+`update` replaces credentials, it asks the cloud again. `update` also replaces the `token` of a PlanetScale
+connection, and Geass checks the new token immediately. `update` refuses a connection to any other service where
+Geass cannot create machines. `verify` asks again. `remove` asks you to confirm (`--yes` skips
 the question). It refuses while a pool or a machine uses the connection, so that Geass can still delete those machines
 at the cloud. It does not revoke the credentials at the cloud.
 
@@ -1316,6 +1424,7 @@ GEASS_CREDENTIAL_TOKEN=$(pass hetzner/geass) geass connections add hetzner --pro
 geass connections add aws-compute --provider AWS --region eu-north-1 \
   --credential accessKeyId=AKIA... --credential-file secretAccessKey=./secret.txt
 geass connections update hetzner --credential-file token=./new-token.txt
+geass connections update planetscale --credential-file token=- < ./planetscale-token.txt
 ```
 
 **API calls:**
@@ -1370,7 +1479,7 @@ failed machines in a row, and forgets those failures.
 | --- | --- | --- | --- |
 | `--connection` | string | none | The connection that creates the machines. On `update`, another connection for machines made from now on. |
 | `--inventory-file` | path | none | Your own servers instead of a cloud: a JSON list of `{"name", "address", "sshUser", "sshPort"?, "sshKeySecret"?}` (`-` reads standard input). An unknown field is an error. |
-| `--inventory-key-file` | path | none | The SSH private key of those servers, stored as a Secret. Use it with `--inventory-file`. |
+| `--inventory-key-file` | path | none | The SSH private key of those servers. Geass stores it. Use it with `--inventory-file`. |
 | `--region` | string | the connection's | The cloud's region or location. |
 | `--size` | string | none | The cloud's name for a machine size. Required for a cloud. |
 | `--fallback-size`, `--fallback-region` | list of strings | none | Sizes and regions to try, in order, when the cloud has no room. Up to five each. Empty clears them. |
@@ -1416,7 +1525,7 @@ geass pools resume burst
 
 ### `geass servers`
 
-Adds one server to the cluster, shows why one did not join, retries it, or removes it. Also `geass server`. See [Add servers](/docs/getting-started/add-servers/).
+Adds one server to the cluster, shows why one did not join, retries it, or removes it. Also `geass server`. See [Connect a server](/docs/getting-started/add-servers/).
 
 ```text
 geass servers list
@@ -1467,7 +1576,7 @@ required, and Geass joins the server over SSH as `--ssh-user`.
 
 `remove` (also `rm` and `delete`) asks you to confirm (`--yes` skips the question). Then it moves the server's
 services elsewhere if there is room, and deletes a machine that Geass made for the server. It refuses a node that
-belongs to a pool, and the control plane.
+belongs to a pool.
 
 | Flag | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -1476,8 +1585,8 @@ belongs to a pool, and the control plane.
 | `--address` | string | none | For a server that you have: where Geass reaches it over SSH. |
 | `--ssh-user` | string | none | For a server that you have: `root`, or a user that can use `sudo` without a password. |
 | `--ssh-port` | integer | 22 | For a server that you have. |
-| `--ssh-key-file` | path | none | For a server that you have: the private key, stored as a Secret named `NAME-ssh` (`-` reads standard input). |
-| `--ssh-key-secret` | string | none | For a server that you have: a Secret that already holds the key. |
+| `--ssh-key-file` | path | none | For a server that you have: the private key, which Geass stores as `NAME-ssh` (`-` reads standard input). |
+| `--ssh-key-secret` | string | none | For a server that you have: the name of a key that Geass already stores, for example `NAME-ssh` of another server. |
 | `--known-hosts-file` | path | none | For a server that you have: its host keys, to pin it. |
 | `--placement-region`, `--placement-zone`, `--tag`, `--reserved-tag` | string, list | none | The region, site, and tags that the node carries. |
 | `--storage` | string | `allow` | `allow` or `none`: whether databases and volumes can run on it. |
@@ -1489,48 +1598,6 @@ geass servers remove edge-1
 ```
 
 **API calls:** `POST /servers`, `DELETE /servers/{name}?confirmName={name}`. **Needs:** Full access.
-
-## Dashboard users
-
-### `geass users`
-
-Lists, adds, changes, and removes the users who sign in to the dashboard with a password. Also `geass user`. These
-commands do the same as **Settings** → **Users**. See [Manage users](/docs/guides/users-and-tokens/#manage-users).
-
-```text
-geass users list
-geass users add USERNAME [--role admin|viewer] [--password-file FILE]
-geass users set-role USERNAME admin|viewer
-geass users reset-password USERNAME [--password-file FILE]
-geass users remove USERNAME
-geass users sign-out-all
-```
-
-`add` and `reset-password` print a password that Geass makes, one time, on standard output. Geass cannot show the
-password again. With `--password-file`, the command reads the password from the file (`-` reads standard input) and
-prints nothing. A password has 12 to 72 characters. No flag takes the password as an argument, because the process list
-and the shell history show arguments.
-
-`remove` (also `rm` and `delete`) and `sign-out-all` ask you to confirm (`--yes` skips the question). `sign-out-all`
-ends every dashboard session, yours too. API tokens, including the token of the command line, keep working. Geass
-refuses to remove the last admin or to make the last admin a viewer.
-
-| Flag | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `--role` | string | `viewer` | For `add`: `admin` or `viewer`. |
-| `--password-file` | path | none | For `add` and `reset-password`: read the password from this file (`-` reads standard input). |
-
-```bash
-geass users add maria --role viewer
-printf '%s' "$PASSWORD" | geass users add ops --role admin --password-file -
-geass users set-role maria admin
-geass --yes users remove maria
-```
-
-**API calls:** `GET /users`, `POST /users`, `POST /users/{name}/role`, `POST /users/{name}/password`,
-`DELETE /users/{name}`, `POST /users/sign-out-all`. **Needs:** Full access with an install-wide token. A project token
-or an organization token cannot manage users. A token manages viewers only: it cannot make an admin, make a viewer an
-admin, or set the password of an admin. Geass answers `403` `a token can manage viewers only`. Do these in the dashboard.
 
 ## Raw API and agents
 
@@ -1629,4 +1696,4 @@ But `geass env list --json` and `geass apps get` (with a Full access token) prin
 - [MCP server](/docs/guides/mcp-server/)
 - [MCP tools](/docs/reference/mcp-tools/)
 - [REST API](/docs/reference/rest-api/)
-- [Users and API tokens](/docs/guides/users-and-tokens/)
+- [People and API tokens](/docs/guides/users-and-tokens/)

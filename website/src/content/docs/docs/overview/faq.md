@@ -1,6 +1,6 @@
 ---
 title: "FAQ"
-description: "Answers to the questions that newcomers ask: servers, installing, upgrades, data, backups, cloud accounts, security, licensing, and uninstalling."
+description: "Answers to the questions that newcomers ask: the account, servers, data, backups, cloud accounts, security, scaling, and where things run."
 ---
 
 These answers describe what Geass does today. When a question has a longer page, the answer links to it.
@@ -9,14 +9,23 @@ These answers describe what Geass does today. When a question has a longer page,
 
 ### Is Geass a managed service?
 
-No. Geass is software that you run on servers that you own or rent. Nobody operates those servers for you. See
-[What is Geass](/docs/overview/introduction/#license).
+Yes. Geass is a managed cloud that runs on your servers. Geass runs the control plane of your cluster and your
+dashboard on its own machines. From there, it deploys your work, keeps it running, takes the backups, and upgrades the
+platform.
+
+Your apps and data run on servers that you own or rent. You keep the operating system of those servers up to date. See
+[What you do and what Geass does](/docs/overview/introduction/#what-you-do-and-what-geass-does).
+
+### Can I install Geass on my own server?
+
+No. There is no self-hosted Geass. You sign up, and you connect your servers. See
+[Sign up and sign in](/docs/getting-started/sign-in/).
 
 ### Do I need to know Kubernetes?
 
 No. You create projects, services, databases, and buckets in the dashboard or with the `geass` command line.
 
-Geass runs on K3s, a small Kubernetes, but you do not use K3s yourself. A few tasks have no dashboard option or command
+Geass runs your cluster on K3s, a small Kubernetes, but you do not use K3s yourself. A few tasks have no dashboard option or command
 yet. The page of each task tells you what to do. See
 [How Geass works](/docs/overview/how-it-works/).
 
@@ -24,7 +33,7 @@ yet. The page of each task tells you what to do. See
 
 Yes, both, in one program called `geass`. With the command line, you can deploy, scale, and roll back services, read
 logs and metrics, and edit variables. `geass mcp` gives the same operations to AI agents as a Model Context Protocol
-server. You install `geass` on your own computer after the install. See [Command line](/docs/guides/command-line/) and
+server. You install `geass` on your own computer. See [Command line](/docs/guides/command-line/) and
 [MCP server for AI agents](/docs/guides/mcp-server/).
 
 ### Can I automate Geass or let an AI agent run it?
@@ -37,131 +46,95 @@ exactly the rights of its token:
   anything.
 - A project token limits a deploy job to one environment of one project.
 
-See [Users and API tokens](/docs/guides/users-and-tokens/) and the [REST API](/docs/reference/rest-api/).
+See [People and API tokens](/docs/guides/users-and-tokens/) and the [REST API](/docs/reference/rest-api/).
 
 ### How does the command line sign in?
 
-Run `geass login --url https://geass.example.com`. The command shows a code. An admin approves that code in the
-dashboard, and selects the access level and how long it lasts. You enter no password in the terminal. See
+Run `geass login --url https://console.example.com`. The command shows a code. You approve that code in the console.
+You enter no password in the terminal. See
 [Sign in from the command line](/docs/getting-started/sign-in/#sign-in-from-the-command-line).
 
-### Does Geass send data to its authors?
+### Does my app traffic go through Geass?
 
-No. Geass has no telemetry and no analytics. Geass connects only to these hosts:
+No. DNS points straight at your servers, and visitors connect to your servers. Your servers connect to the control
+plane on Geass machines to get their work. See [How Geass works](/docs/overview/how-it-works/).
 
-- GitHub and `get.k3s.io`, for the install, and public hosts for container images and add-ons.
+### Which hosts do my servers connect to?
+
+- The control plane of your cluster, on Geass machines.
+- Public hosts for the agent, container images, and the parts that Geass adds.
 - The services that you connect: GitHub, Cloudflare, AWS, PlanetScale, and clouds for machines.
-- Let's Encrypt, after you set a certificate email.
-- `api.ipify.org` or `ifconfig.me`, only when Geass needs the public address of the server and cannot find it.
+- Let's Encrypt, for HTTPS certificates.
 
 The `geass` command line talks only to the address that you give it. See
-[Requirements](/docs/getting-started/requirements/#outbound-network-access).
-
-### Which license does Geass use, and can I use it at work?
-
-Geass uses the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). You can use, change, and give away
-Geass for any purpose, at work and commercially included. You must keep the copyright and license notices, include the
-license with any copy that you give away, and say which files you changed. If something is not clear, read the license
-or ask a lawyer.
+[Server requirements](/docs/getting-started/requirements/#outbound-network-access).
 
 ## Servers
 
 ### Do I need one server or several?
 
-One server is a complete install. To get more capacity, add servers that you have, or let Geass create machines at a
-cloud. See [Add servers](/docs/getting-started/add-servers/) and
+One server is enough to start. To get more capacity, connect more servers, or let Geass create machines at a cloud. See
+[Connect a server](/docs/getting-started/add-servers/) and
 [Node pools and autoscaling](/docs/guides/node-pools/).
 
-### Is there a highly available control plane?
+### What happens when I lose a server?
 
-Yes, after you add two more control plane servers. A new install has one. If that server stops, the dashboard stops
-until it returns. With three, the cluster continues after the loss of one server.
-
-A PostgreSQL, MySQL, or MariaDB database can also run as three copies on three servers. See
-[High availability](/docs/operations/high-availability/).
-
-### Can I install Geass on a machine that already runs Kubernetes?
-
-No. On a machine that has K3s already, the installer stops and says why. There are two exceptions:
-
-- If Geass already runs there, the installer updates it.
-- If you add `--reinstall`, the installer removes that K3s after you confirm. You lose its data.
-
-See [Install Geass](/docs/getting-started/install/#run-the-installer-again).
+The services on it start on your other servers, if they have room. A database whose only copy was on the server waits
+for the server. A PostgreSQL, MySQL, or MariaDB database can run as three copies on three servers, and it continues to
+serve. See [High availability](/docs/operations/high-availability/).
 
 ### Which providers and operating systems work?
 
 Any Linux server on `amd64` or `arm64` that K3s supports, at any provider. Geass can also create machines at Amazon
-EC2, Azure, DigitalOcean, Google Cloud, Hetzner, Linode, Oracle Cloud, OVHcloud, Scaleway, UpCloud, and Vultr, or through
-a webhook. The creation of machines is experimental. A cluster with servers at different providers is also experimental.
-See [Requirements](/docs/getting-started/requirements/) and
+EC2, DigitalOcean, and Hetzner, or through a webhook. The creation of machines is experimental.
+See [Server requirements](/docs/getting-started/requirements/) and
 [Cloud connections for machines](/docs/guides/connectors/clouds/).
 
-### Why does the installer reject my 2 GB server?
+### How much memory does a server need?
 
-The installer needs at least 1700 MiB of memory, as the kernel reports it. The kernel reports less than the size of
-the plan. Most "2 GB" servers report 1.7 to 1.95 GiB, so they pass. A 1 GB server does not. To check, run `grep MemTotal /proc/meminfo`. The installer also needs 10 GiB
-free on `/`. These numbers are a minimum. See [Requirements](/docs/getting-started/requirements/#memory-and-disk).
+Your servers run only your work and a few parts that Geass adds. The control plane runs on Geass machines. See
+[Server requirements](/docs/getting-started/requirements/#memory-and-disk).
 
-### Can I run it on a server without a public IP?
+### Can I use a server without a public IP?
 
-Yes. You reach the dashboard with the `ssh` command that the installer prints. To publish services without open ports, use a Cloudflare Tunnel.
-That needs a Cloudflare account. The first server must still reach other servers over SSH. See
-[Sign in to the dashboard](/docs/getting-started/sign-in/) and [Connect a domain](/docs/getting-started/connect-domain/).
+Geass must reach the server over SSH to connect it. To publish services without open ports, use a Cloudflare Tunnel.
+That needs a Cloudflare account. See [Connect a domain](/docs/getting-started/connect-domain/).
 
 ### What happens when the server reboots?
 
-Geass and your services start again with the server. Data on volumes stays on the disk.
+Your services start again with the server. Data on volumes stays on the disk.
 
 ### Does it run on ARM?
 
-Yes. Each release has an `arm64` installer with an `arm64` build of Geass.
+Yes. Your servers can use `amd64` or `arm64`.
 
-## Installing and upgrading
+## Your account
 
-### Does the installer set up the dashboard login?
+### How do people sign in to the console?
 
-The installer prints a setup link. You open the link, and you choose the username and the password of your admin. The
-link works one time, for 24 hours. The installer prints no password. An update prints a link only when the dashboard has
-no users. See [Open the dashboard](/docs/getting-started/sign-in/#open-the-dashboard).
+With their Geass account. The console has no passwords of its own. An owner or an admin of your organization is an
+admin. A member is a viewer. See [Sign up and sign in](/docs/getting-started/sign-in/).
 
-### What if I lose the setup link or every password?
+### How do I add or remove people?
 
-Run the `dashboard-link` command of the installer on the server. It prints a new setup link. See
-[Get a new setup link](/docs/guides/users-and-tokens/#get-a-new-setup-link).
+Open the organization menu in the console, and select **People**. See
+[Add and remove people](/docs/getting-started/sign-in/#add-and-remove-people).
 
-### How is the dashboard reached after the install?
+### Who updates Geass?
 
-Before it has a domain, the dashboard is at `https://<public IP>` of the server, with a Let's Encrypt certificate for
-that address. The link that the installer prints opens it. Ports 80 and 443 must be open. Then set a domain under
-**Settings → Domain**. After the domain is verified, the IP address no longer answers. See
-[Open the dashboard](/docs/getting-started/sign-in/#open-the-dashboard).
-
-If the server has no public IPv4 address, the installer prints an `ssh` command and a link to `http://localhost:8085`.
+Geass. Geass updates the control plane, the dashboard, and the agent on your servers. You keep the operating system of
+your servers up to date.
 
 ### Do I need a domain?
 
-Not to install Geass, sign in, or run a service. You need a domain to publish services on HTTPS, to give the dashboard
-a name, and to connect GitHub. See [Connect a domain](/docs/getting-started/connect-domain/).
+Not to sign in or to run a service. You need a domain to publish services on HTTPS. See
+[Connect a domain](/docs/getting-started/connect-domain/).
 
 ### Is HTTPS automatic?
 
-For the dashboard at its IP address, yes. For a domain, yes, after you give Geass an email for Let's Encrypt. Give it to the installer as `GEASS_ACME_EMAIL`, or enter it later
-under **Settings** → **Domain** → **Certificate email**. Ports 80 and 443 must be open. With a Cloudflare Tunnel, Cloudflare serves HTTPS instead.
-See [Set the certificate email](/docs/getting-started/connect-domain/#1-set-the-certificate-email) and
+For a domain, yes. Turn on **HTTPS** for the service. Ports 80 and 443 must be open. With a Cloudflare Tunnel,
+Cloudflare serves HTTPS instead. See [Check the certificate issuer](/docs/getting-started/connect-domain/#1-check-the-certificate-issuer) and
 [Domains and TLS](/docs/guides/domains-and-tls/).
-
-### What does running the installer a second time do?
-
-It updates Geass and keeps your data. Only `--reinstall` deletes the cluster, after you confirm. A reinstall deletes the
-projects, services, secrets, users, tokens, and the volumes on that server. See
-[Install Geass](/docs/getting-started/install/#run-the-installer-again).
-
-### How do I upgrade Geass?
-
-Run the installer of the new release on the server. It checks the cluster, saves a copy of the cluster state, and
-replaces Geass. Your projects, services, databases, and settings stay. To also upgrade K3s, add `--k3s-version`. See
-[Upgrade Geass](/docs/operations/upgrading/).
 
 ### How do I know which version I run?
 
@@ -172,12 +145,12 @@ shows the K3s version of each server. `geass version` shows the version of the c
 
 ### What does Geass need from my cloud accounts?
 
-Nothing to install Geass or to deploy a service. Each account adds features:
+Nothing to connect a server or to deploy a service. Each account adds features:
 
 | Account | Adds | What Geass needs |
 | --- | --- | --- |
 | Cloudflare | DNS records for the dashboard and services, and Cloudflare Tunnel | An API token with Account → Cloudflare Tunnel → Edit, Zone → DNS → Edit, and Zone → Zone → Read |
-| GitHub | Deploys from a repository, push to deploy, and pull request environments | A GitHub App that Geass registers. The dashboard needs a public domain first |
+| GitHub | Deploys from a repository, push to deploy, and pull request environments | A GitHub App that Geass registers |
 | AWS | S3 buckets and database backups | An access key that can manage S3 buckets and objects, and IAM users with their keys and policy |
 | PlanetScale | PlanetScale databases | A service token and the organization name |
 | A cloud for machines | Servers and pools that Geass creates (experimental) | Credentials that can create and delete machines. See [Cloud connections for machines](/docs/guides/connectors/clouds/) |
@@ -185,7 +158,7 @@ Nothing to install Geass or to deploy a service. Each account adds features:
 AWS and PlanetScale credentials belong to one project. Credentials for machines belong to the cluster, and only an admin
 can use them. See [Cloud connectors](/docs/guides/connectors/).
 
-### Does Geass create servers, or work with Google Cloud or Azure?
+### Does Geass create servers at a cloud?
 
 Yes, as an experimental feature. With a [connection for machines](/docs/guides/connectors/clouds/), Geass creates
 servers at the clouds in the previous answer. Click **Add server** on the **Usage** page for one server, or create a
@@ -198,12 +171,13 @@ from any provider can also join over SSH.
 
 | Data | Where |
 | --- | --- |
-| Projects, services, settings, and secrets | On the disk of the control plane server |
+| Projects, services, and settings | In the control plane of your cluster, on Geass machines |
+| Secrets of your services | In the control plane of your cluster, on Geass machines |
 | PostgreSQL, MySQL, MariaDB, and SQLite data | Volumes on your servers, copied to up to three servers when replicated storage is on |
 | Redis data | Memory only. Redis does not save to disk |
 | Buckets in the cluster | A volume on your servers |
 | AWS S3 buckets and database backups | Your AWS account |
-| Metrics and logs | Volumes on your servers: 15 days of metrics and 7 days of logs by default |
+| Metrics and logs | Volumes on your servers: 15 days of metrics and 7 days of logs by default. Metrics are off until you turn them on |
 
 See [How Geass works](/docs/overview/how-it-works/#where-state-lives).
 
@@ -216,16 +190,6 @@ Only if you turn on backups. Backups go to a bucket in your AWS account:
 
 Redis and external databases have no backups in Geass. See [Backups and restore](/docs/guides/backups-and-restore/).
 
-### Is Geass itself backed up?
-
-Only on the same disk, unless you add a bucket. K3s saves the cluster state twice a day on the disk of the server. Geass
-saves one more copy before each update. These copies do not survive the loss of the disk, and they do not include your
-database data.
-
-To keep copies off the server, set a bucket in **Cluster backup** on the **Usage** page. The installer also asks about
-it. With those copies, you can rebuild the cluster on a new server. See
-[Disaster recovery](/docs/operations/disaster-recovery/).
-
 ### Can I restore my backups on a new cluster?
 
 Yes, if the bucket still exists. On the new cluster, open **Recover databases from a bucket** on the **Usage** page.
@@ -233,33 +197,29 @@ Geass creates the projects again with their old names, and offers each database 
 never ran this release cannot be found this way. Before you retire such a cluster, export the databases with their own
 tools. See [Disaster recovery](/docs/operations/disaster-recovery/#recover-databases-from-a-bucket).
 
-### What happens to my data when I uninstall?
+### What happens to my data when I remove a server?
 
-The cluster state and the volumes on the servers are deleted. Things outside the cluster stay: S3 buckets, backups, DNS
-records, the Cloudflare Tunnel, and the GitHub App. To remove an S3 bucket, delete it in the dashboard before you
-uninstall. See [Uninstall Geass](/docs/operations/uninstall/).
+The data whose only copy is on the server is lost. Before you confirm, the **Remove server** dialog lists that data.
+Things outside the cluster stay: S3 buckets, backups, DNS records, the Cloudflare Tunnel, and the GitHub App. See
+[Remove a node](/docs/getting-started/add-servers/#remove-a-node).
 
 ## Security and access
 
-### Who can sign in, and can I use single sign-on?
+### Who can sign in?
 
-By default, each user is an admin or a viewer. An admin adds and removes users under **Settings** → **Users**. See
-[Users and API tokens](/docs/guides/users-and-tokens/). For invitations,
-sign-in by email, organizations, and teams, connect an OpenID Connect identity provider under **Settings** →
-**Sign-in**. Examples are Better Auth, Keycloak, and Okta. See
-[Sign in with an identity provider](/docs/guides/external-sign-in/).
+The people in your organization, with their Geass account. Each person is an admin or a viewer. See
+[Roles](/docs/getting-started/sign-in/#roles).
 
 There are no permissions for each project. Scripts and agents use API tokens: **Full access**, **Read only, with
 logs**, **Read only**, or a project token for one environment. See
-[Users and API tokens](/docs/guides/users-and-tokens/).
+[People and API tokens](/docs/guides/users-and-tokens/).
 
 ### Are my secrets safe?
 
-On a cluster that the installer built, secret variables are encrypted on disk. The dashboard never shows them after
-you save them. Viewers do not see any
+The dashboard never shows secret variables after you save them. Viewers do not see any
 variable values. A **Read only, with logs** token sees plain variables and every log line, so do not print secrets to
-the log. Dashboard passwords are stored as hashes. Anyone with root access to the control plane server can read the
-secrets, so limit that access. See [Security](/docs/operations/security/).
+the log. A service gets its secrets on your servers, so anyone with root access to those servers can read them. Limit
+that access. See [Security](/docs/operations/security/).
 
 ### Can one project reach another?
 
@@ -313,9 +273,8 @@ terminal, run `geass logs web -f`. To read the logs, you need an admin login or 
 ### Something is not working.
 
 Start with [Troubleshooting](/docs/operations/troubleshooting/). Each getting-started page also ends with its known
-problems: [Install Geass](/docs/getting-started/install/#troubleshooting),
-[Sign in to the dashboard](/docs/getting-started/sign-in/#troubleshooting),
-[Add servers](/docs/getting-started/add-servers/#troubleshooting), and
+problems: [Sign up and sign in](/docs/getting-started/sign-in/#troubleshooting),
+[Connect a server](/docs/getting-started/add-servers/#troubleshooting), and
 [Deploy your first app](/docs/getting-started/first-app/#troubleshooting).
 
 ## Related

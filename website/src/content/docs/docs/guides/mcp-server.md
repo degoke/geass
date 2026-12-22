@@ -8,11 +8,11 @@ an MCP server that is part of the [`geass` command line](/docs/guides/command-li
 operations as the command line:
 
 - See what runs.
-- Read status and metrics.
+- Read status, metrics, events, and the output of runs.
 - Deploy, and wait for the result.
 - Scale.
 - Roll back.
-- Change variables.
+- Change variables, routes, and the start command.
 - Schedule and call functions.
 
 The agent acts as an API token, and the server shows the agent only the tools that the token can use. A read-only token
@@ -33,7 +33,7 @@ You need these things:
 
 Give an agent its own token, not your token. To create the token, do these steps:
 
-1. Open **Settings** → **Tokens**. See [Users and API tokens](/docs/guides/users-and-tokens/).
+1. Open **Settings** → **Tokens**. See [People and API tokens](/docs/guides/users-and-tokens/).
 2. Create a token, and name it after the agent.
 3. Give the token the shortest expiry that you can accept.
 
@@ -43,9 +43,9 @@ token.
 | You want the agent to | Token | Tools it sees |
 | --- | --- | --- |
 | Look at what runs, and read status, metrics, and the list of resources | **Read only** | 18 |
-| Also read logs and the names of variables | **Read only, with logs** | 21 |
-| Deploy, scale, and change variables and schedules in one environment | A project token for that environment | 19 |
-| Do all of that across every project, create services, and read database connection details | **Full access** | 38 (40 with `--allow-delete`) |
+| Also read logs, events, runs, and the names of variables | **Read only, with logs** | 24 |
+| Deploy, scale, and change variables, routes, and schedules in one environment | A project token for that environment | 23 |
+| Do all of that across every project, create services, and read database connection details | **Full access** | 42 (44 with `--allow-delete`) |
 
 **Read only, with logs** is the correct choice for an agent that only watches. A project token is the correct choice
 for an agent that deploys. A project token can reach one environment of one project and nothing else.
@@ -60,7 +60,7 @@ An agent host uses this mode. The host starts `geass mcp` as a child process, an
 through its standard input and output.
 
 ```bash
-geass login --url https://geass.example.com
+geass login --url https://console.example.com
 geass mcp
 ```
 
@@ -70,7 +70,7 @@ Before it starts, the server checks the token with Geass. It writes what it offe
 output carries the protocol:
 
 ```text
-geass MCP server ready with 38 tools: whoami, list_projects, list_apps, get_app, app_status, app_deployments, list_databases, get_database, database_connection, list_buckets, list_nodes, project_compliance, project_network, project_quota, set_project_quota, app_metrics, get_logs, list_variables, deployment_logs, deploy_app, rebuild_app, scale_app, set_sleep_when_idle, set_function_trigger, remove_function_trigger, invoke_function, rollback_app, set_variable, unset_variable, create_app, compute_providers, cloud_connections, node_pools, node_pool, cloud_sizes, create_node_pool, update_node_pool, resume_node_pool
+geass MCP server ready with 42 tools: resource_events, list_runs, run_logs, update_app, whoami, list_projects, list_apps, get_app, app_status, app_deployments, list_databases, get_database, database_connection, list_buckets, list_nodes, project_compliance, project_network, project_quota, set_project_quota, app_metrics, get_logs, list_variables, deployment_logs, deploy_app, rebuild_app, scale_app, set_sleep_when_idle, set_function_trigger, remove_function_trigger, invoke_function, rollback_app, set_variable, unset_variable, create_app, compute_providers, cloud_connections, node_pools, node_pool, cloud_sizes, create_node_pool, update_node_pool, resume_node_pool
 ```
 
 The server decides the tools one time, when it starts. To give the agent a different role, start a new server with
@@ -219,11 +219,12 @@ send your Geass API token as a Bearer token
 | Who it is | `whoami` |
 | See what runs | `list_projects`, `list_apps`, `get_app`, `app_status`, `app_deployments`, `app_metrics` |
 | Read logs and variable names | `get_logs`, `deployment_logs`, `list_variables` |
+| Find out why something does not start | `resource_events`, `list_runs`, `run_logs` |
 | Databases, buckets, servers, and compliance | `list_databases`, `get_database`, `database_connection`, `list_buckets`, `list_nodes`, `project_compliance` |
 | Project limits and network | `project_quota`, `project_network`, and `set_project_quota` (an admin token, not read-only) |
 | Clouds and pools | `compute_providers`, `cloud_connections`, `node_pools`, and `node_pool` need any workspace token. `cloud_sizes` needs an admin token. `create_node_pool`, `update_node_pool`, and `resume_node_pool` need an admin token that is not read-only. `delete_node_pool` is available only with `--allow-delete` |
 | Deploy and recover | `deploy_app`, `rebuild_app`, `rollback_app` |
-| Scale and configure | `scale_app`, `set_sleep_when_idle`, `set_variable`, `unset_variable` |
+| Scale and configure | `scale_app`, `set_sleep_when_idle`, `set_variable`, `unset_variable`, `update_app` |
 | Functions | `set_function_trigger`, `remove_function_trigger`, `invoke_function` |
 | Create and delete | `create_app`, `delete_resource` (only with `--allow-delete`) |
 
@@ -238,9 +239,10 @@ The server has only the tools above. No tool exists for these actions, so an age
 - Create projects, environments, databases, or buckets. Delete projects or environments. Change the settings of a
   project other than its resource limits. Restore a backup. With `--allow-delete`, `delete_resource` can delete a
   service, database, bucket, or logical database.
-- Change the image, source, size, domain, or any other setting of a service. The exceptions are its replicas, whether
-  it sleeps when idle, its variables, and the schedules of a function. An agent also cannot edit the code of a function
-  or create a function.
+- Change the image, source, size, or any other setting of a service. The exceptions are its replicas, whether it
+  sleeps when idle, its variables, the schedules of a function, and what `update_app` changes: the host, the routes,
+  the start command, and the commit. An agent also cannot edit the code of a function or create a function.
+- Give a service a login to its registry. `update_app` never takes a registry password.
 - Open a terminal in a service, or read its files.
 - Tag servers, or change the compliance tags of a project or who can reach its services. An agent can only read these
   settings. With an admin token, an agent can change the resource limits of a project with `set_project_quota`.
@@ -302,7 +304,7 @@ An agent can still spend up to the most of every pool that it creates, on any co
 the service. But nothing reaches the running service until `deploy_app`, unless the agent passes `deploy` to
 `set_variable` or `unset_variable`. The instructions that the server sends to the agent tell it this.
 
-**Results are bounded.** A tool result is cut at 60,000 characters. `get_logs` returns at most 500 lines. A wait for a
+**Results are bounded.** A tool result is cut at 60,000 characters. `get_logs` and `run_logs` return at most 500 lines. A wait for a
 deploy ends after at most 900 seconds.
 
 **What an agent with write access can still do.** A **Full access** or project token can deploy, scale to zero copies
@@ -376,13 +378,13 @@ configuration of the host.
 `geass MCP server ready with N tools` on standard error. The tool counts are these:
 
 - A **Read only** token sees 18.
-- A **Read only, with logs** token sees 21.
-- A project token sees 19.
-- A **Full access** token sees 38.
+- A **Read only, with logs** token sees 24.
+- A project token sees 23, or 12 with `--read-only`.
+- A **Full access** token sees 42.
 
-`--read-only` removes the tools that change anything. Then **Full access** sees the 21 tools of **Read only, with
-logs**, plus `database_connection` and `cloud_sizes`, which makes 23. `delete_resource` and `delete_node_pool` need
-`--allow-delete`, which makes 40 in all. See [MCP tools](/docs/reference/mcp-tools/#which-tools-an-agent-sees).
+`--read-only` removes the tools that change anything. Then **Full access** sees the 24 tools of **Read only, with
+logs**, plus `database_connection` and `cloud_sizes`, which makes 26. `delete_resource` and `delete_node_pool` need
+`--allow-delete`, which makes 44 in all. See [MCP tools](/docs/reference/mcp-tools/#which-tools-an-agent-sees).
 
 **I changed the token's role and the agent did not notice.** A session keeps the tools that it started with. Restart the
 server, or reconnect the agent. Over HTTP, wait 5 minutes or restart the server too.
@@ -430,25 +432,10 @@ MCP client sends `Content-Type: application/json`, and an `Accept` header that l
 
 **`listen tcp 127.0.0.1:8765: bind: address already in use`.** Another process uses the port. Use another address.
 
-## Under the hood
-
-- `geass mcp` calls the same `/api/v1` API as the command line. Each tool is one or two API calls. There is no
-  separate state.
-- When a session starts, the server calls `GET /me` with the token, and registers only the tools that its role can
-  use. Each tool call still goes to Geass with the token. So a revoked token stops working immediately, although its
-  tools stay listed until the session ends.
-- A deploy that waits reads the status of the service every 3 seconds, and sends progress notifications when the
-  client asks for them.
-- The Geass log records each API call with its method, path, and status, but not the caller:
-
-  ```bash
-  kubectl -n geass-system logs deployment/geass-controller-manager -c manager
-  ```
-
 ## Related
 
 - [MCP tools](/docs/reference/mcp-tools/)
 - [Command line](/docs/guides/command-line/)
 - [CLI commands](/docs/reference/cli/)
-- [Users and API tokens](/docs/guides/users-and-tokens/)
+- [People and API tokens](/docs/guides/users-and-tokens/)
 - [Security](/docs/operations/security/)

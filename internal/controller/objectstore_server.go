@@ -154,7 +154,7 @@ func (r *GeassObjectStoreReconciler) clusterServerPlacement(ctx context.Context,
 	}
 	region := store.Spec.ServerRegion
 	if region == "" {
-		if region, err = platform.DefaultRegion(ctx, r.Client, ""); err != nil {
+		if region, err = platform.DefaultRegion(ctx, r.Client); err != nil {
 			return platform.Placement{}, false, err
 		}
 	}

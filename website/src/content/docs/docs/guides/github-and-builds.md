@@ -38,9 +38,6 @@ path does not use the build system of Geass.
 A push to the branch does the cycle again. On GitHub, the commit shows a `geass/build/<service name>` status, and the
 deploy shows as a GitHub Deployment. See [Reporting back to GitHub](#reporting-back-to-github).
 
-For a project of an [organization](/docs/guides/organizations-and-workspaces/#builds-and-the-registry), the build runs
-apart from the builds of other organizations. The organization can have its own registry.
-
 ## Link a project to GitHub
 
 You link each project separately. So each project can use a different GitHub account.
@@ -115,31 +112,24 @@ apply immediately when you save them.
 
 A build needs a place to push its image, and Geass has no registry of its own. Until a registry is set, a repository
 service does not build. The service shows
-`no container registry is set for builds: set one under Settings > Registry, or set spec.build.registry.repository on the service`.
+`no container registry is set for builds: set one under Settings > Registry`.
 
-Geass uses the first of these registries that is set:
+Geass uses the platform registry. An admin sets it under **Settings** → **Registry**. A registry for one service is
+not available yet.
 
-1. The registry of the service itself. Only a manifest can set it. See [Under the hood](#under-the-hood).
-2. For a project of an [organization](/docs/guides/organizations-and-workspaces/#builds-and-the-registry), the registry
-   of the organization. An organization admin sets it under **Settings** → **Registry**.
-3. The platform registry. A platform admin sets it through the API.
+To set the platform registry, do these steps:
 
-The dashboard has no form for the platform registry yet. To set it, use the API with a workspace admin token. The login
-is optional:
+1. Click **Settings** → **Registry**.
+2. Click **Set a registry**.
+3. In **Repository**, enter the repository that builds push to, such as `ghcr.io/acme/builds`.
+4. If the registry needs a login, enter **Username** and **Password or token**.
+5. Click **Save**.
 
-```bash title="Set one registry for all builds"
-curl --fail -X POST https://geass.example.com/api/settings/registry/save \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json" \
-  -d repository=ghcr.io/acme/geass-builds -d username=acme-bot --data-urlencode password="$GHCR_TOKEN"
-
-curl https://geass.example.com/api/settings/registry -H "Authorization: Bearer $GEASS_TOKEN"
-# {"repository":"ghcr.io/acme/geass-builds","configured":true,"hasLogin":true}
-```
-
-`POST /api/settings/registry/clear` removes the registry and its login. To change the repository and keep the login,
-send `keepExisting=on` and no username or password. Geass never returns the login.
+To remove the platform registry and its login, click **Remove registry**.
 
 Know these facts about the registry:
+
+- Geass never returns the login of a registry.
 
 - Geass pushes to the repository with the tag `latest`. All services that share a repository push into it. The service
   runs its image by digest, so a later push does not change what runs.
@@ -224,11 +214,19 @@ These events start a build:
 **Redeploy** does not start a build. It restarts the service on the same image. A deploy of pending changes, from the
 dashboard or with a project token, also does not build a newer commit.
 
-To cancel the current build while it waits or runs, call `POST /api/apps/{id}/build/cancel`. You cannot cancel a build
+To cancel the current build while it waits or runs, call `POST /api/v1/apps/{id}/build/cancel`. You cannot cancel a build
 that has finished.
 
-**Build one commit.** To build one commit and ignore later pushes, pin it. The dashboard and the command line have no
-field for it yet. See [Pin a commit](#pin-a-commit) under Under the hood.
+### Build one commit
+
+To build one commit and ignore later pushes, do these steps:
+
+1. Open the service, and then click **Settings** → **Source**.
+2. Under **Pin a commit**, enter the **Commit SHA**, with 7 to 40 characters.
+3. Click **Save changes**, and then deploy the service.
+
+While the pin is set, a push to the branch does not start a build. To follow the branch again, clear the field and
+deploy. From the command line, run `geass apps update web --commit 3f9c2ab`, or `--commit ""` to remove the pin.
 
 ### Wait for CI
 
@@ -339,7 +337,7 @@ do not change.
 
 ### From GitHub to Geass
 
-GitHub calls `<dashboard URL>/webhooks/github`. Geass checks the signature of each call. Geass handles these events:
+GitHub calls `<organization address>/webhooks/github`. Geass checks the signature of each call. Geass handles these events:
 
 | Event | What Geass does | Answer |
 | --- | --- | --- |
@@ -357,10 +355,6 @@ push runs the builds again.
 - The webhook URL of the app matches the dashboard address.
 - The app has the [permissions](#permissions) that Geass needs.
 
-The GitHub App can also be an app that a provider runs. In that case, the provider forwards the events. See
-[GitHub through a provider](/docs/guides/connectors/github/#github-through-a-provider) and
-[Forwarded GitHub events](/docs/reference/rest-api/#forwarded-github-events).
-
 ### From your CI to Geass
 
 If your CI can send a header, use an API token:
@@ -370,7 +364,7 @@ If your CI can send a header, use an API token:
 3. Call the API or the command line.
 
 A project token works only on the services of its own environment. See
-[Users and API tokens](/docs/guides/users-and-tokens/).
+[People and API tokens](/docs/guides/users-and-tokens/).
 
 Some tools can only call a URL, for example a registry that announces a pushed image. For these tools, use a
 **deploy hook**. Create it under **Settings** → **Deploy** → **Deploy hook** of the service. A call to the hook
@@ -380,12 +374,12 @@ seconds. See [Deploy hooks](/docs/guides/users-and-tokens/#deploy-hooks).
 For a service that runs an image, set the new image and deploy in one call. This is the usual CI step:
 
 ```bash title="Deploy a new image from CI"
-curl --fail -X POST https://geass.example.com/api/apps/amber-fern/update \
-  -H "Authorization: Bearer $GEASS_TOKEN" -H "Accept: application/json" \
-  -d image=ghcr.io/acme/storefront:$GIT_SHA -d deploy=on
+curl --fail -X PATCH https://geass.example.com/api/v1/apps/amber-fern \
+  -H "Authorization: Bearer $GEASS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"image": "ghcr.io/acme/storefront:'"$GIT_SHA"'", "deploy": true}'
 ```
 
-To deploy all that is pending in the environment of the token, call `POST /api/token/deploy`. With the command line,
+To deploy all that is pending in the environment of the token, call `POST /api/v1/token/deploy`. With the command line,
 `geass deploy amber-fern --wait` deploys and waits. If the service does not come up, the command exits with `5` or `6`.
 See [Command line](/docs/guides/command-line/#scripts-and-ci).
 
@@ -409,7 +403,7 @@ jobs:
     steps:
       - name: Install the geass command line
         run: |
-          curl -sfL https://github.com/degoke/geass/releases/latest/download/install-cli.sh \
+          curl -sfL https://rungeass.com/install-cli.sh \
             | GEASS_INSTALL_DIR="$HOME/.local/bin" sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Build and roll out
@@ -507,8 +501,7 @@ or more is final. Geass does not follow redirects.
 cloud metadata address. A webhook also cannot point at a private network address, unless the platform allows it with
 `GEASS_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`. See [Configuration](/docs/reference/configuration/).
 
-Through the API, use `POST /api/projects/{project}/webhooks/save` with `url`, repeated `event`, `disabled`, and `id` to
-update. `…/delete`, `…/rotate`, and `…/test` each take `id`. See the [REST API](/docs/reference/rest-api/).
+To manage webhooks, use **Settings** → **Webhooks** of the project.
 
 ## Troubleshooting
 
@@ -570,54 +563,16 @@ service that was never deployed does not build on a push.
 **A required check named `geass/build` never appears.** Each service reports as `geass/build/<service name>`. Require
 that name. See [The commit status of a build](#the-commit-status-of-a-build).
 
-**A webhook delivery fails with "webhook URL cannot point at a private network address".** Use a public URL, or ask the
-platform admin to allow private addresses.
+**A webhook delivery fails with "webhook URL cannot point at a private network address".** Use a public URL.
 
 **A webhook shows `receiver answered HTTP 4xx`.** Your receiver rejected the request. Fix the receiver, and click
 **Send test**. Geass does not retry a `4xx`.
-
-## Under the hood
-
-- A build is a `GeassBuild` object in `geass-system`, named `<service ID>-build-<hash>`. It runs as the Job
-  `<build>-kaniko`, with a `git` and a `kaniko` container. For an organization, the Job runs in the namespace
-  `geass-build-<organization>`.
-- The link of a project to GitHub is the `GeassGitHubConnection` `<project ID>-github`. Its `GitHubReporting`
-  condition says whether GitHub accepts the reports.
-- The platform registry is `spec.registry` on the `GeassPlatformConfig` `platform`. Geass copies the registry login to
-  the Secret `<service ID>-registry-pull` in the environment namespace.
-- A manifest can set the registry of one service with `spec.build.registry`. It can keep every build log in a bucket
-  with `spec.logs.archiveStoreRef`.
-
-```bash title="Inspect builds"
-kubectl -n geass-system get geassbuilds -l geass.dev/app=amber-fern
-kubectl -n geass-system logs job/amber-fern-build-3f9a1c2b7d4e-kaniko -c kaniko
-kubectl -n geass-system get geassapp amber-fern -o jsonpath='{.status.resolvedImage}{"\n"}'
-kubectl -n geass-system get geassgithubconnection proj-1a2b3c4d-github -o jsonpath='{.status.conditions[?(@.type=="GitHubReporting")]}{"\n"}'
-```
-
-To match a GitHub delivery to the log, search for its delivery ID:
-
-```bash
-kubectl -n geass-system logs deployment/geass-controller-manager -c manager | grep 72d3162e-cc78-11e3-81ab-4c9367dc0958
-```
-
-### Pin a commit
-
-With access to the cluster, this command pins the commit of a service:
-
-```bash title="Build one commit"
-kubectl -n geass-system patch geassapp amber-fern --type merge \
-  -p '{"spec":{"source":{"git":{"commit":"0123456789abcdef0123456789abcdef01234567"}}}}'
-```
-
-Run the command while the service shows **Up to date**. A service with pending changes ignores it. Then click
-**Redeploy** on the service. If you do not, a later edit in the dashboard puts the old commit back.
 
 ## Related
 
 - [Apps](/docs/guides/apps/)
 - [Pull request environments](/docs/guides/pull-request-environments/)
 - [Connect GitHub](/docs/guides/connectors/github/)
-- [Users and API tokens](/docs/guides/users-and-tokens/)
+- [People and API tokens](/docs/guides/users-and-tokens/)
 - [Domains and TLS](/docs/guides/domains-and-tls/)
 - [REST API](/docs/reference/rest-api/)

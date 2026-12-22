@@ -29,6 +29,15 @@ type Context struct {
 	User        string     `json:"user,omitempty"`
 	Role        string     `json:"role,omitempty"`
 	ExpiresAt   *time.Time `json:"expiresAt,omitempty"`
+	// A login at a hosted cluster's geass-auth keeps its refresh token, and Token is an access token that is renewed
+	// with it shortly before TokenExpiresAt.
+	RefreshToken   string     `json:"refreshToken,omitempty"`
+	TokenEndpoint  string     `json:"tokenEndpoint,omitempty"`
+	ClientID       string     `json:"clientId,omitempty"`
+	Resource       string     `json:"resource,omitempty"`
+	TokenExpiresAt *time.Time `json:"tokenExpiresAt,omitempty"`
+	// Organization is the organization a hosted Geass login works in.
+	Organization string `json:"organization,omitempty"`
 }
 
 // ConfigPath is where the configuration is kept: GEASS_CONFIG, or config.json in the user's config directory.
@@ -112,11 +121,12 @@ func contextName(address string) string {
 
 // Resolved is what a command runs with, once flags, environment and the saved context have been combined.
 type Resolved struct {
-	ContextName string
-	URL         string
-	Token       string
-	Project     string
-	Environment string
+	ContextName  string
+	URL          string
+	Token        string
+	Project      string
+	Environment  string
+	Organization string
 }
 
 // Resolve combines, in order of precedence, the flags, the environment and the saved context. A flag is
@@ -141,11 +151,12 @@ func (c Config) Resolve(flags Resolved, contextFlag string, getenv func(string) 
 		}
 	}
 	return Resolved{
-		ContextName: name,
-		URL:         address,
-		Token:       firstSet(flags.Token, getenv("GEASS_TOKEN"), saved.Token),
-		Project:     firstSet(flags.Project, getenv("GEASS_PROJECT"), saved.Project),
-		Environment: firstSet(flags.Environment, getenv("GEASS_ENVIRONMENT"), saved.Environment),
+		ContextName:  name,
+		URL:          address,
+		Token:        firstSet(flags.Token, getenv("GEASS_TOKEN"), saved.Token),
+		Project:      firstSet(flags.Project, getenv("GEASS_PROJECT"), saved.Project),
+		Environment:  firstSet(flags.Environment, getenv("GEASS_ENVIRONMENT"), saved.Environment),
+		Organization: firstSet(flags.Organization, getenv("GEASS_ORGANIZATION"), saved.Organization),
 	}
 }
 

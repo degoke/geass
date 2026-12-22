@@ -2,6 +2,9 @@ package platform
 
 import (
 	"context"
+	"errors"
+	"slices"
+	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -48,7 +51,7 @@ func ProjectRequiredTags(ctx context.Context, c client.Reader, project string) (
 // A project that does not exist has neither.
 func projectScope(ctx context.Context, c client.Reader, project string) (string, []string, error) {
 	if project == "" {
-		region, err := DefaultRegion(ctx, c, "")
+		region, err := DefaultRegion(ctx, c)
 		return region, nil, err
 	}
 	var p geassv1alpha1.GeassProject
@@ -68,20 +71,25 @@ func projectScope(ctx context.Context, c client.Reader, project string) (string,
 	if region := EffectiveRegion(&p, org); region != "" {
 		return region, required, nil
 	}
-	region, err := DefaultRegion(ctx, c, p.Spec.ClusterRef.Name)
+	region, err := DefaultRegion(ctx, c)
 	return region, required, err
 }
 
-// DefaultRegion is where projects with no region run. With no cluster named it reads the first cluster,
-// which is the only one in practice.
-func DefaultRegion(ctx context.Context, c client.Reader, cluster string) (string, error) {
-	if cluster != "" {
-		var found geassv1alpha1.GeassCluster
-		if err := c.Get(ctx, client.ObjectKey{Name: cluster, Namespace: SystemNamespace}, &found); err != nil {
-			return "", client.IgnoreNotFound(err)
-		}
-		return found.Spec.DefaultRegion, nil
+// TheCluster is the cluster this install runs: the one GeassCluster it has.
+func TheCluster(ctx context.Context, c client.Reader) (*geassv1alpha1.GeassCluster, error) {
+	var clusters geassv1alpha1.GeassClusterList
+	if err := c.List(ctx, &clusters, client.InNamespace(SystemNamespace)); err != nil {
+		return nil, err
 	}
+	if len(clusters.Items) == 0 {
+		return nil, errors.New("no GeassCluster exists")
+	}
+	slices.SortFunc(clusters.Items, func(a, b geassv1alpha1.GeassCluster) int { return strings.Compare(a.Name, b.Name) })
+	return &clusters.Items[0], nil
+}
+
+// DefaultRegion is where projects with no region run.
+func DefaultRegion(ctx context.Context, c client.Reader) (string, error) {
 	var clusters geassv1alpha1.GeassClusterList
 	if err := c.List(ctx, &clusters, client.InNamespace(SystemNamespace)); err != nil {
 		return "", err

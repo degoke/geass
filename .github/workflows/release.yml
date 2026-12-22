@@ -1,8 +1,9 @@
 name: Release
 
 # A release is a version tag. Pushing v0.2.0 (or v0.2.0-rc.1, for a pre-release) checks the tag, checks that CI passed
-# on the commit, builds the installer, the command line (which carries the MCP server) and the install scripts, and
-# publishes them with a SHA256SUMS file and signed build provenance. docs/releasing.md says how to cut one.
+# on the commit, builds the command line (which carries the MCP server) and its install script, and publishes them with a
+# SHA256SUMS file and signed build provenance. It also builds the installer for Geass's management servers, which it
+# keeps as a workflow artifact and does not publish. docs/releasing.md says how to cut one.
 #
 # Run it by hand (Actions > Release > Run workflow) with a version such as v0.0.0-dryrun to rehearse: it builds every
 # file, attests them, and creates the GitHub release as a draft that it deletes again, so every step that publishes runs
@@ -119,8 +120,8 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # The installer for amd64 and arm64 (each embeds the operator image built for it, which the Dockerfile
-      # cross-compiles, so nothing is emulated), the command line for Linux, macOS and Windows, the two install
-      # scripts, and SHA256SUMS over all of them.
+      # cross-compiles, so nothing is emulated), the command line for Linux, macOS and Windows, its install script,
+      # and the checksums.
       - name: Build the installers, the command line and the checksums
         env:
           VERSION: ${{ needs.verify.outputs.version }}
@@ -140,13 +141,22 @@ jobs:
         with:
           name: geass-release
           path: |
-            bin/geass-linux-*
             bin/geass-cli-*
-            bin/install.sh
             bin/install-cli.sh
             bin/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+
+      # Only the people who can read this repository can download it.
+      - name: Keep the installer for the management servers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: geass-installer
+          path: |
+            bin/geass-linux-*
+            bin/SHA256SUMS.installer
+          if-no-files-found: error
+          retention-days: 90
 
   image:
     name: Publish the operator image
@@ -186,6 +196,10 @@ jobs:
           docker buildx build "${push[@]}" --platform linux/amd64,linux/arm64 \
             --build-arg VERSION="$VERSION" --tag "$image" .
           echo "Built $image (pushed: $PUBLISH)"
+          # Customer servers pull the secrets agent, so its package on ghcr.io is public. The operator's stays private.
+          agent="ghcr.io/${REPOSITORY,,}-secrets:$VERSION"
+          docker buildx build "${push[@]}" --platform linux/amd64,linux/arm64 --target secrets --tag "$agent" .
+          echo "Built $agent (pushed: $PUBLISH)"
 
   publish:
     name: Publish the release
@@ -238,7 +252,7 @@ jobs:
 
           ---
 
-          **Check what you download.** Every file is listed in \`SHA256SUMS\` (the install scripts check it for you), and
+          **Check what you download.** Every file is listed in \`SHA256SUMS\` (the install script checks it for you), and
           carries signed build provenance: \`gh attestation verify <file> --repo ${GH_REPO}\`.
           EOF
           # The notes are the CHANGELOG section, then GitHub's list of merged pull requests and new contributors.
@@ -255,3 +269,30 @@ jobs:
             gh release create "$VERSION" release/* --verify-tag \
               --title "Geass $VERSION" --notes-file "$notes" "${flags[@]}"
           fi
+
+      # Customers download the command line from https://rungeass.com/cli/, which redirects to this bucket. The
+      # repository variables CLI_BUCKET and CLI_BUCKET_ENDPOINT, and the secrets CLI_BUCKET_ACCESS_KEY_ID and
+      # CLI_BUCKET_SECRET_ACCESS_KEY, name it. Without them the step only says so.
+      - name: Upload the command line to the download bucket
+        if: needs.verify.outputs.publish == 'true'
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+          BUCKET: ${{ vars.CLI_BUCKET }}
+          ENDPOINT: ${{ vars.CLI_BUCKET_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.CLI_BUCKET_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.CLI_BUCKET_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          set -euo pipefail
+          if [ -z "$BUCKET" ] || [ -z "$AWS_ACCESS_KEY_ID" ]; then
+            echo "::warning::CLI_BUCKET is not set, so the command line was not uploaded for download"
+            exit 0
+          fi
+          upload() {
+            for file in release/geass-cli-* release/install-cli.sh release/SHA256SUMS; do
+              aws s3 cp --endpoint-url "$ENDPOINT" --no-progress "$file" "s3://$BUCKET/cli/$1/$(basename "$file")"
+            done
+          }
+          upload "$VERSION"
+          if [ "$PRERELEASE" != true ]; then upload latest; fi

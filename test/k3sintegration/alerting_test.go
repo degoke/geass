@@ -396,7 +396,7 @@ func TestAlertingOnK3s(t *testing.T) {
 
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: "p1", Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{DisplayName: "Morning Beach", ClusterRef: corev1.LocalObjectReference{Name: "default"}, Environments: []string{"production", "staging"}},
+		Spec:       geassv1alpha1.GeassProjectSpec{DisplayName: "Morning Beach", Environments: []string{"production", "staging"}},
 	}
 	if err := c.Create(ctx, project); err != nil && !apierrors.IsAlreadyExists(err) {
 		t.Fatal(err)

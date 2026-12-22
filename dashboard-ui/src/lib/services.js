@@ -180,14 +180,6 @@ export function latestProvisionFailureDetail(item) {
   return "";
 }
 
-export function formatProvisionAttemptLabel(attempt) {
-  const started = attempt?.startedAt ? new Date(attempt.startedAt) : null;
-  const when = started && !Number.isNaN(started.getTime())
-    ? started.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
-    : "Deploy";
-  return when;
-}
-
 export function formatRelativeTime(value) {
   const date = value ? new Date(value) : null;
   if (!date || Number.isNaN(date.getTime())) return "";
@@ -339,11 +331,6 @@ export function railwayDeploymentLayout(item, geassDeployments = []) {
   const active = rows.find((row) => row.isActive) ?? null;
   const history = active ? rows.filter((row) => row !== active) : rows;
   return { active, history };
-}
-
-/** @deprecated use resourceDeploymentList */
-export function deploymentHistoryRows(item, geassDeployments = []) {
-  return resourceDeploymentList(item, geassDeployments);
 }
 
 function projectEnvMatch(item, projectName, environment) {

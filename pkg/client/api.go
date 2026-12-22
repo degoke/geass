@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -9,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/degoke/geass/pkg/sealed"
 )
 
 // Resource is the summary every kind of resource is listed as.
@@ -324,6 +327,11 @@ func (c *Client) SetVariable(ctx context.Context, app, key, value string, secret
 	action := "config/set"
 	if secret {
 		action = "secrets/set"
+		sealedValue, err := c.seal(ctx, value)
+		if err != nil {
+			return err
+		}
+		value = sealedValue
 	}
 	return c.Do(ctx, http.MethodPost, "/apps/"+url.PathEscape(app)+"/"+action, nil, map[string]any{"key": key, "value": value}, nil)
 }
@@ -567,6 +575,17 @@ type DeviceLogin struct {
 	VerificationURIComplete string `json:"verificationUriComplete"`
 	ExpiresIn               int    `json:"expiresIn"`
 	Interval                int    `json:"interval"`
+	// Provider is set by a hosted cluster, whose command line signs in at geass-auth instead, and there is no code.
+	Provider *DeviceProvider `json:"provider,omitempty"`
+}
+
+// DeviceProvider is the OAuth device authorization (RFC 8628) a hosted cluster's command line signs in with.
+type DeviceProvider struct {
+	Issuer              string `json:"issuer"`
+	ClientID            string `json:"clientId"`
+	Resource            string `json:"resource"`
+	DeviceAuthorization string `json:"deviceAuthorizationEndpoint"`
+	Token               string `json:"tokenEndpoint"`
 }
 
 // StartDeviceLogin asks for a code for a person to approve in the dashboard.
@@ -778,4 +797,71 @@ func (c *Client) RetryAddon(ctx context.Context, name string) (Addons, error) {
 		return Addons{}, err
 	}
 	return c.Addons(ctx)
+}
+
+// seal encrypts a secret to the public key of a hosted customer's servers, which alone can open it. A cluster with no
+// such key takes the value as it is.
+func (c *Client) seal(ctx context.Context, value string) (string, error) {
+	var key struct {
+		PublicKey string `json:"publicKey"`
+	}
+	if err := c.Do(ctx, http.MethodGet, "/secrets/key", nil, nil, &key); err != nil {
+		var apiErr *Error
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+			return value, nil
+		}
+		return "", err
+	}
+	if key.PublicKey == "" {
+		return value, nil
+	}
+	to, err := sealed.ParsePublic(key.PublicKey)
+	if err != nil {
+		return "", fmt.Errorf("the servers' public key: %w", err)
+	}
+	return sealed.Seal(to, []byte(value))
+}
+
+// Event is one thing the cluster reported about a resource's objects.
+type Event struct {
+	Time    time.Time `json:"time"`
+	Type    string    `json:"type"`
+	Reason  string    `json:"reason"`
+	Message string    `json:"message"`
+	Object  string    `json:"object"`
+	Count   int32     `json:"count,omitempty"`
+}
+
+// Events lists what the cluster reported about a service, database, bucket or logical database, newest first.
+func (c *Client) Events(ctx context.Context, kind, name string) ([]Event, error) {
+	var out struct {
+		Items []Event `json:"items"`
+	}
+	return out.Items, c.Do(ctx, http.MethodGet, "/"+kind+"/"+url.PathEscape(name)+"/events", nil, nil, &out)
+}
+
+// Run is one run of a job a resource ran: a function's schedule, a backup, or the creation of a logical database.
+type Run struct {
+	Name       string     `json:"name"`
+	What       string     `json:"what"`
+	Status     string     `json:"status"`
+	Message    string     `json:"message,omitempty"`
+	StartedAt  *time.Time `json:"startedAt,omitempty"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+}
+
+// Runs lists a resource's runs, newest first.
+func (c *Client) Runs(ctx context.Context, kind, name string) ([]Run, error) {
+	var out struct {
+		Items []Run `json:"items"`
+	}
+	return out.Items, c.Do(ctx, http.MethodGet, "/"+kind+"/"+url.PathEscape(name)+"/runs", nil, nil, &out)
+}
+
+// RunLogs reads the output of one run.
+func (c *Client) RunLogs(ctx context.Context, kind, name, run string) ([]LogLine, error) {
+	var out struct {
+		Lines []LogLine `json:"lines"`
+	}
+	return out.Lines, c.Do(ctx, http.MethodGet, "/"+kind+"/"+url.PathEscape(name)+"/runs/"+url.PathEscape(run)+"/logs", nil, nil, &out)
 }

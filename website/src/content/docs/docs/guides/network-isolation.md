@@ -85,7 +85,7 @@ To fix these cases, do one of these steps:
 - Turn off the switch for the project.
 
 :::note
-The switch was tested with the network plugin of K3s. Another network plugin might not obey it. See [Under the hood](#under-the-hood) for a test.
+The switch was tested with the network plugin of K3s. Another network plugin might not obey it.
 :::
 
 ## From the command line
@@ -100,7 +100,7 @@ geass projects network set morning-beach --allow-from quiet-river
 geass projects network set morning-beach --isolation none         # open it to all projects
 ```
 
-An AI agent can read this setting with the `project_network` tool. It cannot change it, because a person must decide to open a project. A script calls `POST /api/projects/<project>/network` with `isolation`, `allowFromProjects`, and `blockNodeAddresses`. A request without `blockNodeAddresses` keeps its value. See the [REST API](/docs/reference/rest-api/).
+An AI agent can read this setting with the `project_network` tool. It cannot change it, because a person must decide to open a project. A script calls `POST /api/v1/projects/<project>/network` with `isolation`, `allowFromProjects`, and `blockNodeAddresses`. A request without `blockNodeAddresses` keeps its value. See the [REST API](/docs/reference/rest-api/).
 
 ## What holds whatever you choose
 
@@ -130,17 +130,16 @@ The **Usage** page shows the result under **Network isolation**:
 | **Not enforced** | The rules have no effect. This includes isolation, the server block, and the protection of the metrics and log stores. See [Troubleshooting](#troubleshooting). |
 | **Unknown** | The test could not get a result. Geass tries again after 30 minutes. |
 
-The page shows nothing until the first test has run. Geass has no dashboard or command-line way to run the test again immediately, for example after a fix. See [Under the hood](#under-the-hood).
+The page shows nothing until the first test has run. You cannot run the test again immediately yet, for example after a fix.
 
 When the network does not enforce the rules, Geass also sends a **Cluster problem** [alert](/docs/guides/alerts/).
 
 ## What isolation does not cover
 
-- **Outbound traffic.** Services can reach the internet and other private networks. Geass blocks only the cloud credentials address, and the servers when you turn on that switch. On a cluster that organizations share, the platform can close more ports. See [Outbound limits](/docs/guides/outbound-limits/).
+- **Outbound traffic.** Services can reach the internet and other private networks. Geass blocks only the cloud credentials address, and the servers when you turn on that switch.
 - **Shared database servers.** Every project can connect to them. Each project gets its own database and login, and a login can reach only its own database. See [Shared database servers](/docs/guides/shared-database-servers/).
 - **The object storage server.** Every project can connect to it. The login of each project can reach only its own bucket. See [Object storage](/docs/guides/object-storage/).
 - **Geass and its add-ons.** They can reach every project.
-- **Builds of an organization.** Nothing can connect to a build. A build can reach the cluster DNS and the internet, but no private address. So a build cannot reach a registry on a private address. See [Organizations and workspaces](/docs/guides/organizations-and-workspaces/#builds-and-the-registry).
 - **Traffic in one project.** All traffic in a project is open, across environments.
 - **Ports.** The rules cover whole services, not single ports.
 
@@ -162,61 +161,17 @@ Geass allows only the ingress controller of K3s. Use that ingress controller, or
 This is expected. Call the other service by its private address, or turn off the switch for the project.
 
 **The Usage page says "Not enforced".**
-On a cluster that Geass installed, K3s enforces the rules, unless a server started with `--disable-network-policy`. Geass has no dashboard or command-line way to fix this. See [Under the hood](#under-the-hood).
+K3s on your servers enforces the rules.
 
 **The Usage page says "Unknown".**
-The test could not run. Usually the network of the cluster does not work at all. See [Under the hood](#under-the-hood).
+The test could not run. Usually the network of the cluster does not work at all.
 
 **The dashboard says "project does not exist" when you save.**
 You selected a project that does not exist. Reload the page, and select again.
 
-## Under the hood
-
-Isolation is made of Kubernetes NetworkPolicies. Geass keeps these policies, and puts them back if you change them. To add rules of your own, create policies with other names. Policies add up, so your policies can open more, but cannot close what Geass opens.
-
-| Policy | Namespace | What it does |
-| --- | --- | --- |
-| `geass-project-isolation` | Each environment | Allows connections only from the project, the allowed projects, and the namespaces of Geass and its add-ons. Only when the project is private. |
-| `geass-block-cloud-metadata` | Each environment | Blocks `169.254.0.0/16`. With the server block on, it also blocks each server address, but leaves the Kubernetes API (port 6443) open on the control plane. |
-| `geass-restrict-metrics-store` | `monitoring` | Allows only Geass to reach Prometheus. |
-| `geass-restrict-log-store` | `geass-logging` | Allows only Geass and monitoring to reach the log store. |
-| `geass-s3` | `geass-system` | Opens only the S3 port of the object storage server. |
-
-The namespace of an environment is `<project>-<environment>`, with the label `geass.dev/project`. The test of the cluster runs in a namespace `geass-netcheck`, and records the condition `NetworkPolicyEnforced` on the cluster.
-
-To see the rules, and to prove that isolation works, run these commands. The call from another project must time out:
-
-```bash
-kubectl get networkpolicy -n morning-beach-production
-kubectl -n geass-system get geasscluster default -o jsonpath='{.status.conditions[?(@.type=="NetworkPolicyEnforced")]}{"\n"}'
-kubectl -n geass-netcheck get pods -o wide        # while a test runs
-kubectl run probe --rm -it --restart=Never -n quiet-river-production \
-  --image=curlimages/curl:8.10.1 -- \
-  curl -sS -m 5 http://api.morning-beach-production.svc.cluster.local:8080
-```
-
-To test the server block, call the kubelet of a server from the project. With the block off, the command prints `401`. With the block on, it prints `000`:
-
-```bash
-kubectl run probe --rm -it --restart=Never -n morning-beach-production \
-  --image=curlimages/curl:8.10.1 -- \
-  curl -sk -m 5 -o /dev/null -w '%{http_code}\n' https://10.0.0.5:10250/healthz
-```
-
-To run the test of the cluster again immediately, run this command on the control plane server:
-
-```bash
-sudo k3s kubectl -n geass-system annotate geasscluster default geass.dev/recheck-network-policy=now --overwrite
-```
-
-When the **Usage** page says **Not enforced**, look for the flag `--disable-network-policy` in `/etc/rancher/k3s/config.yaml` and in `systemctl cat k3s` on each server. Remove the flag, and restart K3s. Then run the test again.
-
-The settings are in `spec.network` of the project: `isolation` (`Project` or `None`), `allowFromProjects`, and `blockNodeAddresses`. See [GeassProject](/docs/reference/resources/geass-project/).
-
 ## Related
 
 - [Projects and environments](/docs/guides/projects-and-environments/)
-- [Outbound limits](/docs/guides/outbound-limits/)
 - [Logs, metrics and terminal](/docs/guides/observability/)
 - [Shared database servers](/docs/guides/shared-database-servers/)
 - [Sleep when idle](/docs/guides/scale-to-zero/)

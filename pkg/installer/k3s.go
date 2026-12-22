@@ -7,12 +7,13 @@ import (
 	"strings"
 
 	"github.com/degoke/geass/pkg/mesh"
+	"github.com/degoke/geass/pkg/release"
 )
 
 const k3sKubeconfigEnv = "KUBECONFIG=/etc/rancher/k3s/k3s.yaml"
 
 type K3sInstall struct {
-	Version string // optional, defaults to upstream installer channel resolution
+	Version string // optional, defaults to release.DefaultK3s
 	Network Network
 }
 
@@ -20,18 +21,11 @@ func (s *K3sInstall) Name() string { return "install k3s (server)" }
 
 func (s *K3sInstall) Run() error {
 	version := strings.TrimSpace(s.Version)
-	trace := installTraceEnabled()
-
 	if version == "" {
-		Logf(s.Name(), "Preparing k3s installation with upstream default channel resolution")
-	} else if strings.EqualFold(version, "latest") {
-		Logf(s.Name(),
-			"Version %q is not a valid k3s release tag, falling back to upstream default channel resolution",
-			version)
-		version = ""
-	} else {
-		Logf(s.Name(), "Preparing k3s installation for version %s", version)
+		version = release.DefaultK3s
 	}
+	trace := installTraceEnabled()
+	Logf(s.Name(), "Preparing k3s installation for version %s", version)
 	if trace {
 		Logf(s.Name(), "Installer shell tracing enabled")
 	}
@@ -63,15 +57,7 @@ func (s *K3sInstall) Run() error {
 		shArgs = []string{"-x", "-s", "-"}
 	}
 
-	env := append([]string{}, os.Environ()...)
-	envLog := []string{"INSTALL_K3S_EXEC=server --cluster-init"}
-	if version != "" {
-		env = append(env, "INSTALL_K3S_VERSION="+version)
-		envLog = append(envLog, "INSTALL_K3S_VERSION="+version)
-	}
-	env = append(env, "INSTALL_K3S_EXEC=server --cluster-init")
-
-	// INSTALL_K3S_EXEC=server runs the control plane + embedded etcd.
+	env, envLog := k3sInstallEnv(os.Environ(), version)
 	return runCommandWithOptions(s.Name(), commandOptions{
 		env:        env,
 		envLog:     envLog,
@@ -79,6 +65,14 @@ func (s *K3sInstall) Run() error {
 		echoStdout: true,
 		echoStderr: true,
 	}, "sh", shArgs...)
+}
+
+// k3sInstallEnv is the environment of K3s's install script. The server starts on SQLite, or on etcd when a drop-in
+// written before it asks for it (see datastore.go).
+func k3sInstallEnv(base []string, version string) (env, envLog []string) {
+	env = append(environWithout(base, "INSTALL_K3S_EXEC", "INSTALL_K3S_VERSION"),
+		"INSTALL_K3S_VERSION="+version, "INSTALL_K3S_EXEC=server")
+	return env, []string{"INSTALL_K3S_EXEC=server", "INSTALL_K3S_VERSION=" + version}
 }
 
 // writeK3sConfig installs the server's configuration file before k3s starts, so every setting is in

@@ -32,7 +32,6 @@ rules:
   - geassgithubconnections
   - geasshareadinesses
   - geasslogicaldatabases
-  - geassnetworklogs
   - geassnodepools
   - geassnodes
   - geassobjectstores

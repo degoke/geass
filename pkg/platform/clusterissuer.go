@@ -51,7 +51,8 @@ func ValidACMEEmail(email string) bool {
 // as unstructured.
 var ClusterIssuerGVK = schema.GroupVersionKind{Group: "cert-manager.io", Version: "v1", Kind: "ClusterIssuer"}
 
-// ClusterIssuer is the issuer Geass wants: ACME over HTTP-01, solved through the Traefik ingress class.
+// ClusterIssuer is the issuer Geass wants: ACME over HTTP-01, solved through the Traefik ingress class. An empty
+// email registers the ACME account with no contact address.
 // It carries the managed-by label, which is how the operator tells it from an issuer of the same name that
 // somebody created by hand and must not be overwritten, and the name of the GeassCluster that owns it, since
 // the issuer is cluster-wide and only one GeassCluster may decide what it says.
@@ -73,6 +74,9 @@ func ClusterIssuer(email, owner string) *unstructured.Unstructured {
 			},
 		},
 	}}
+	if email == "" {
+		unstructured.RemoveNestedField(issuer.Object, "spec", "acme", "email")
+	}
 	issuer.SetGroupVersionKind(ClusterIssuerGVK)
 	issuer.SetName(ClusterIssuerName)
 	issuer.SetLabels(map[string]string{LabelManagedBy: ManagedByValue, LabelCluster: owner})
@@ -131,8 +135,11 @@ func ClusterIssuerSpecCurrent(existing, desired *unstructured.Unstructured) bool
 func MergeClusterIssuerSpec(existing, desired *unstructured.Unstructured) error {
 	for _, field := range clusterIssuerManagedFields {
 		want, found, err := unstructured.NestedFieldCopy(desired.Object, "spec", "acme", field)
-		if err != nil || !found {
+		if err != nil {
 			return err
+		}
+		if !found {
+			continue
 		}
 		if err := unstructured.SetNestedField(existing.Object, want, "spec", "acme", field); err != nil {
 			return err

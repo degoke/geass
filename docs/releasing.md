@@ -5,7 +5,7 @@ How versions are numbered, what a release contains, and how a maintainer cuts on
 
 ## One release, one version
 
-The installer, the operator, the command line and its MCP server, and the install scripts are one release with one
+The installer, the operator, the command line and its MCP server, and the install script are one release with one
 version, tagged `vMAJOR.MINOR.PATCH` on `main`. They are not versioned apart because they depend on each other:
 
 - the installer carries the operator it installs, and the operator reports the release it runs on the `GeassCluster`
@@ -44,32 +44,34 @@ A published tag is never moved, deleted or reused.
 
 ## What a release contains
 
-The [release workflow](../.github/workflows/release.yml) builds these into the GitHub release:
+The [release workflow](../.github/workflows/release.yml) builds these into the GitHub release. The repository is private,
+so customers download the command line files from `https://rungeass.com/cli/<version>/` and `https://rungeass.com/cli/latest/`
+instead. The workflow uploads them to the download bucket, and the website sends `/cli/*` to that bucket:
 
 | File | What it is |
 | --- | --- |
-| `geass-linux-amd64`, `geass-linux-arm64` | The installer. It embeds the operator image and manifests, so it fetches nothing else from Geass. `install.sh` downloads it. |
 | `geass-cli-linux-amd64`, `geass-cli-linux-arm64`, `geass-cli-darwin-amd64`, `geass-cli-darwin-arm64`, `geass-cli-windows-amd64.exe` | The command line, with the MCP server (`geass mcp`). `install-cli.sh` installs it as `geass`. |
-| `install.sh`, `install-cli.sh` | The scripts behind the one-line installs. They check what they download against `SHA256SUMS`. |
+| `install-cli.sh` | The script behind the one-line install of the command line. It checks what it downloads against `SHA256SUMS`. |
 | `SHA256SUMS` | The checksum of every file above. |
+
+The release does not publish the installer, because Geass is hosted. The workflow keeps the installer
+(`geass-linux-amd64`, `geass-linux-arm64`, and `SHA256SUMS.installer`) as the workflow artifact `geass-installer` for 90
+days. Only people who can read the repository can download it. Use it to install or update a management server (see
+[hosted-architecture.md](hosted-architecture.md)).
 
 Every file also has signed build provenance (a GitHub attestation of the workflow run and commit that built it), checked
 with `gh attestation verify <file> --repo degoke/geass`. The release notes are the version's section of
 [CHANGELOG.md](../CHANGELOG.md).
 
-The release workflow also pushes the operator image to `ghcr.io/degoke/geass:vMAJOR.MINOR.PATCH` for `linux/amd64` and
-`linux/arm64`. A pre-release gets an image too. The image has the version tag only, with no `latest` tag.
+The release workflow also pushes two images for `linux/amd64` and `linux/arm64`, with the version tag only:
 
-The installer has its own copy of the image. The image is for a cluster whose K3s server is hosted elsewhere, because the
-nodes of that cluster pull it from `ghcr.io`. The manifests are in `config/external-control-plane`. The image is not a
-file of the GitHub release, and `SHA256SUMS` does not list it.
+| Image | Who pulls it | Visibility |
+| --- | --- | --- |
+| `ghcr.io/degoke/geass:vMAJOR.MINOR.PATCH` | Nobody. The installer has its own copy for the management server. | Private |
+| `ghcr.io/degoke/geass-secrets:vMAJOR.MINOR.PATCH` | Every customer server, for the secrets agent. | Public |
 
-A manual run builds the image but does not push it. The first real tag is therefore the first test of the push and of the
-package visibility. Step 6 checks that anyone can pull the image without a login. If the pull fails, make the package
-public in its settings on GitHub.
-
-`dist/install.yaml` is kept current by CI for people who read or customise the manifests. It names a placeholder image
-and is not published: the supported way to install is the installer.
+A manual run builds the images but does not push them. The first real tag is therefore the first test of the push and of
+the package visibility. Step 6 checks that anyone can pull the secrets image without a login.
 
 ## Cutting a release
 
@@ -110,14 +112,14 @@ You need push access to `main` and tags. Nothing in these scripts pushes for you
    ```bash
    gh release download v0.2.0 --repo degoke/geass --dir /tmp/geass-release && cd /tmp/geass-release
    sha256sum --check SHA256SUMS
-   gh attestation verify geass-linux-amd64 --repo degoke/geass
+   gh attestation verify geass-cli-linux-amd64 --repo degoke/geass
    chmod +x geass-cli-linux-amd64 && ./geass-cli-linux-amd64 version        # geass v0.2.0
-   docker logout ghcr.io; docker pull ghcr.io/degoke/geass:v0.2.0          # the operator image, with no login
+   docker logout ghcr.io; docker pull ghcr.io/degoke/geass-secrets:v0.2.0  # the secrets agent, with no login
+   curl -sfL https://rungeass.com/install-cli.sh | GEASS_VERSION=v0.2.0 sh  # the command line, from the bucket
    ```
 
-   Then install it on a real server: `curl -sfL .../releases/latest/download/install.sh | sudo sh` on a fresh one, and
-   the installer of the new release on a cluster that runs the previous one (the update path is what most people will
-   hit).
+   Then download the `geass-installer` artifact of the run, and update a test management server that runs the previous
+   release with `sudo ./geass-linux-amd64 upgrade`.
 7. **Move the CRD baseline** so the next release is held to what this one shipped, in a pull request:
 
    ```bash
@@ -156,4 +158,11 @@ These are settings on GitHub rather than files, so a pull request cannot make th
 - **A ruleset on tags matching `v*`**: restrict creation, update and deletion to maintainers, so that a release tag cannot
   be moved or removed.
 - **Repository details**: the website `https://rungeass.com`, and topics.
+- **The secrets agent package**: after the first release, open the `geass-secrets` package on GitHub. In
+  **Package settings**, clear **Inherit access from source repository**, and change the visibility to **Public**. Keep
+  the `geass` package private.
+- **The download bucket**: make a bucket that the public can read, for example Cloudflare R2 with a public domain. Set
+  the repository variables `CLI_BUCKET` and `CLI_BUCKET_ENDPOINT`, and the repository secrets
+  `CLI_BUCKET_ACCESS_KEY_ID` and `CLI_BUCKET_SECRET_ACCESS_KEY`, to a key that can only write to that bucket.
+- **The website build**: set `CLI_DOWNLOAD_URL` to the bucket's public address in the Cloudflare Pages project.
 - **Actions**: leave the default workflow permission at read only; the workflows ask for what they need per job.

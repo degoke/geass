@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -75,7 +76,7 @@ func TestPlanBackupsProvisionsStorageArchiveAndCredentials(t *testing.T) {
 
 	// The bucket and a bucket-scoped IAM user are created with the project's own AWS credentials.
 	require.Equal(t, []string{testBackupBucket}, env.storage.ensuredBuckets)
-	require.Equal(t, []fakeClientCreds{{"AKIAROOT", "root-secret", testBackupRegion}}, env.storage.constructed)
+	require.Equal(t, fakeClientCreds{"AKIAROOT", "root-secret", testBackupRegion}, env.storage.constructed[0])
 	require.Len(t, env.storage.userRequests, 1)
 	require.Equal(t, []string{testBackupBucket}, env.storage.userRequests[0].buckets)
 	require.Equal(t, platform.BackupStorageUserName(testBackupBucket), env.storage.userRequests[0].user)
@@ -695,4 +696,25 @@ func TestARestoreStartsFromTheNewestRestorePointThatFinishedBeforeTheMoment(t *t
 	require.NotEmpty(t, target.TargetTime)
 	require.Empty(t, pick(&geassv1alpha1.GeassDatabaseRestoreSpec{Time: timePtr(at(2))}).BackupID, "before every restore point there is no copy to pin: the restore picks as it always did")
 	require.Nil(t, recoveryTarget(&geassv1alpha1.GeassDatabaseRestoreSpec{}, &geassv1alpha1.GeassBackupArchive{}), "an archive that lists none has nothing to pin")
+}
+
+func TestPlanBackupsWaitsUntilAWSAcceptsTheNewKey(t *testing.T) {
+	env := newBackupEnv(t)
+	env.storage.listErr = errors.New("InvalidAccessKeyId: The AWS Access Key Id you provided does not exist in our records")
+	plan, err := env.r.planBackups(context.Background(), env.db, env.wsNS)
+	require.NoError(t, err)
+	require.False(t, plan.health.StorageReady, "no backup runs with a key AWS refuses")
+	require.Nil(t, plan.access)
+	require.Contains(t, plan.health.StorageError, "not active yet")
+
+	env.storage.listErr = nil
+	plan, err = env.r.planBackups(context.Background(), env.db, env.wsNS)
+	require.NoError(t, err)
+	require.True(t, plan.health.StorageReady)
+	require.Len(t, env.storage.userRequests, 1, "the same key is checked again, not replaced")
+
+	listed := len(env.storage.listed)
+	_, err = env.r.planBackups(context.Background(), env.db, env.wsNS)
+	require.NoError(t, err)
+	require.Len(t, env.storage.listed, listed, "a key that worked once is not checked again")
 }

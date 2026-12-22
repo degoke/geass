@@ -47,8 +47,6 @@ var v1Operations = []v1Operation{
 	{http.MethodGet, "/openapi.json", "This description of the API", accessViewer, tagService, nil, false},
 	{http.MethodGet, "/events", "A stream that says when anything changes, so a caller need not poll", accessViewer, tagService, nil, true},
 	{http.MethodGet, "/usage", "Resource use across the cluster", accessViewer, tagService, nil, false},
-	{http.MethodGet, "/usage/hours", "What each organization reserved, hour by hour, for billing (spec.usage.enabled). Send ?from= and ?to= (RFC 3339) and optionally ?org=. The platform's administrators only", accessAdmin, tagService, nil, false},
-	{http.MethodGet, "/mail/usage", "What each organization sent through the platform's mail relay (spec.tenancy.mail.relay), and what it was refused, since the relay started: counts kept in the relay's memory. Send ?org= for one. The platform's administrators only", accessAdmin, tagService, nil, false},
 
 	{http.MethodGet, "/settings/addons", "The add-ons that can be turned on and off (sleep when idle, replicated storage, metrics, logs): whether each is on, how it is doing (Off, Installing, Ready or Failed, with the reason), and what can be done to it. An admin only", accessAdmin, tagService, nil, false},
 	{http.MethodPost, "/settings/addons/{name}/save", "Turn an add-on on or off, or change its options. {name} is serverless, longhorn, monitoring or logging. Replicated storage (longhorn) cannot be turned off, because Geass never removes it and databases keep their data on it. Turning metrics or logs off removes them and what they kept. A field that is not sent stays as it is. An admin only", accessAdmin, tagService, []v1Field{
@@ -56,6 +54,14 @@ var v1Operations = []v1Operation{
 		{"profile", jsonString, "For monitoring: lite or full", false},
 		{"retentionDays", jsonInteger, "For logging: how many days logs are kept, 1 to 90", false},
 	}, false},
+	{http.MethodGet, "/settings/registry", "Where repository builds push their images when a service names no registry, and whether they log in. The login is never returned. An admin only", accessAdmin, tagService, nil, false},
+	{http.MethodPost, "/settings/registry/save", "Set where repository builds push their images. The login is optional, and is stored in a Secret. An admin only", accessAdmin, tagService, []v1Field{
+		{"repository", jsonString, "The repository images are pushed to, such as ghcr.io/acme/builds", true},
+		{formUsername, jsonString, "The registry username. Send it with password, or send neither", false},
+		{"password", jsonString, "The registry password or token. Send it in the body, never in the address", false},
+		{"keepExisting", jsonBoolean, "true to keep the saved login when username and password are empty", false},
+	}, false},
+	{http.MethodPost, "/settings/registry/clear", "Remove the registry and its saved login. Builds of services that name no registry stop until one is set. An admin only", accessAdmin, tagService, nil, false},
 	{http.MethodPost, "/settings/addons/{name}/retry", "Start the install of an add-on over, when it is Failed because its install job failed or was suspended. The operator deletes the stuck job and K3s makes a new one. An admin only", accessAdmin, tagService, nil, false},
 
 	// ---- signing in ----
@@ -189,6 +195,14 @@ var v1Operations = []v1Operation{
 		{"scaleToZero", jsonString, "on to stop the service when idle and start it on the next request, off to keep it running. Takes effect at once", false},
 		{"idleSeconds", jsonInteger, "How long without requests before it stops, 30 to 86400 (default 300)", false},
 		{"scaleToZeroMax", jsonInteger, "At most how many copies run when awake, 1 to 100 (default 3)", false},
+		{"host", jsonString, "The main public hostname. Takes effect at once", false},
+		{formRoutes, jsonString, "More routes beside the main host, one host or host/path on each line. An empty string removes them. Takes effect at once", false},
+		{"command", jsonString, "The start command, split as a shell splits words: quote an argument that holds a space", false},
+		{"args", jsonString, "The arguments of the start command, split the same way", false},
+		{formCommit, jsonString, "For a Git service: build this commit only, and ignore later pushes. An empty string follows the branch again", false},
+		{formRegistryUsername, jsonString, "For an image service: the username of a login to the image's registry, sent with registryPassword", false},
+		{formRegistryPassword, jsonString, "The password or token of that login. It is never returned", false},
+		{formRemoveRegistryLogin, jsonBoolean, "Remove the registry login", false},
 	}, false},
 	{http.MethodDelete, "/apps/{name}", "Delete a service", accessAdmin, kindApps, []v1Field{fieldConfirm}, false},
 	{http.MethodGet, "/apps/{name}/status", "Everything a deploy leaves behind, in one read: state, replicas, build, last attempt", accessProject, kindApps, nil, false},
@@ -202,12 +216,16 @@ var v1Operations = []v1Operation{
 	{http.MethodPost, "/apps/{name}/retry-provision", "Try again after a failed deploy", accessProject, kindApps, nil, false},
 	{http.MethodPost, "/apps/{name}/config/set", "Set a configuration value", accessProject, kindApps, []v1Field{{"key", jsonString, "The name", true}, {"value", jsonString, "The value", true}}, false},
 	{http.MethodPost, "/apps/{name}/config/delete", "Remove a configuration value", accessProject, kindApps, []v1Field{{"key", jsonString, "The name", true}}, false},
+	{http.MethodGet, "/secrets/key", "The public key a secret is sealed with before it is set", accessProject, kindApps, nil, false},
 	{http.MethodPost, "/apps/{name}/secrets/set", "Set a secret", accessProject, kindApps, []v1Field{{"key", jsonString, "The name", true}, {"value", jsonString, "The value", true}}, false},
 	{http.MethodPost, "/apps/{name}/secrets/delete", "Remove a secret", accessProject, kindApps, []v1Field{{"key", jsonString, "The name", true}}, false},
 	{http.MethodGet, "/apps/{name}/variables", "A service's variables: secrets and attached references by name, plain configuration with its values. Secret values are never returned", accessObserver, kindApps, nil, false},
 	{http.MethodGet, "/apps/{name}/logs", "Recent logs of a service, as {\"lines\": [...]} with one entry per line. Narrow them with ?tail=, ?since=, ?level= and ?q=", accessProject, kindApps, nil, false},
 	{http.MethodGet, "/apps/{name}/logs/stream", "Follow a service's logs", accessProject, kindApps, nil, true},
 	{http.MethodGet, "/apps/{name}/runtime", "A service's pods", accessProject, kindApps, nil, false},
+	{http.MethodGet, "/apps/{name}/events", "What the cluster reported about the service, newest first: why a copy waits, fails to start or was stopped", accessProject, kindApps, nil, false},
+	{http.MethodGet, "/apps/{name}/runs", "The runs of a function's schedules, newest first", accessProject, kindApps, nil, false},
+	{http.MethodGet, "/apps/{name}/runs/{run}/logs", "The output of one run, as {\"lines\": [...]}", accessProject, kindApps, nil, false},
 	{http.MethodGet, "/apps/{name}/metrics", "CPU, memory, network and requests over time", accessProject, kindApps, nil, false},
 
 	// ---- databases ----
@@ -222,6 +240,9 @@ var v1Operations = []v1Operation{
 	{http.MethodPost, "/databases/{name}/deploy", "Deploy a database's pending changes", accessAdmin, kindDatabases, nil, false},
 	{http.MethodGet, "/databases/{name}/connection", "How to connect. The password and URI only with ?reveal=true, to a workspace admin", accessAdmin, kindDatabases, nil, false},
 	{http.MethodGet, "/databases/{name}/metrics", "CPU, memory, disk and network over time", accessViewer, kindDatabases, nil, false},
+	{http.MethodGet, "/databases/{name}/events", "What the cluster reported about the database, newest first", accessObserver, kindDatabases, nil, false},
+	{http.MethodGet, "/databases/{name}/runs", "The database's backup and restore runs, newest first", accessObserver, kindDatabases, nil, false},
+	{http.MethodGet, "/databases/{name}/runs/{run}/logs", "The output of one run", accessObserver, kindDatabases, nil, false},
 	{http.MethodPost, "/databases/restore", "Restore a backup into a new database", accessAdmin, kindDatabases, []v1Field{
 		{"archive", jsonString, "The backup archive", true}, {"restorePoint", jsonString, "The restore point", false},
 	}, false},
@@ -232,9 +253,13 @@ var v1Operations = []v1Operation{
 	{http.MethodGet, "/logical-databases/{name}", "One logical database", accessViewer, kindDatabases, nil, false},
 	{http.MethodDelete, "/logical-databases/{name}", "Delete a logical database", accessAdmin, kindDatabases, []v1Field{fieldConfirm}, false},
 	{http.MethodGet, "/logical-databases/{name}/connection", "How to connect, as for a database", accessAdmin, kindDatabases, nil, false},
+	{http.MethodGet, "/logical-databases/{name}/events", "What the cluster reported about the logical database", accessObserver, kindDatabases, nil, false},
+	{http.MethodGet, "/logical-databases/{name}/runs", "The runs that create and remove the logical database", accessObserver, kindDatabases, nil, false},
+	{http.MethodGet, "/logical-databases/{name}/runs/{run}/logs", "The output of one run", accessObserver, kindDatabases, nil, false},
 	{http.MethodGet, "/object-stores", "List buckets", accessViewer, kindObjectStores, nil, false},
 	{http.MethodPost, "/object-stores", "Create a bucket", accessAdmin, kindObjectStores, nil, false},
 	{http.MethodGet, "/object-stores/{name}", "One bucket", accessViewer, kindObjectStores, nil, false},
+	{http.MethodGet, "/object-stores/{name}/events", "What the cluster reported about the bucket", accessObserver, kindObjectStores, nil, false},
 	{http.MethodDelete, "/object-stores/{name}", "Delete a bucket", accessAdmin, kindObjectStores, []v1Field{fieldConfirm}, false},
 
 	// ---- nodes ----
@@ -332,49 +357,8 @@ var v1Operations = []v1Operation{
 	{http.MethodGet, "/cluster/metrics", "What services use across the cluster, and what the machines are doing", accessViewer, tagNodes, nil, false},
 	{http.MethodGet, "/operator/metrics", "How the operator is doing", accessViewer, tagNodes, nil, false},
 
-	// ---- GitHub through an App a provider runs (external mode) ----
-	{http.MethodGet, "/github/connections", "The connections of GitHub Apps that a provider outside the cluster runs, each with its installations and the state of their tokens. The platform's administrators only", accessViewer, tagGitHub, nil, false},
-	{http.MethodPut, "/github/connections/{name}", "Make or change the connection of a GitHub App a provider runs: Geass then never mints a token or holds the App's key. The webhook secret is kept in a Secret and never shown again. The platform's administrators only", accessAdmin, tagGitHub, []v1Field{
-		{formProvider, jsonString, "Who runs the App, as the dashboard names it. Required when the connection is made", false},
-		{formAppSlug, jsonString, "The App's slug on GitHub (github.com/apps/<appSlug>)", false},
-		{formInstallURL, jsonString, "An https address where a person installs the App; connecting a project with no installation sends them there", false},
-		{formWebhookSecret, jsonString, "The secret the provider signs forwarded events with, 32 to 512 characters. Required when the connection is made; send it again to change it", false},
-	}, false},
-	{http.MethodGet, "/github/connections/{name}", "One connection of a GitHub App a provider runs. The platform's administrators only", accessViewer, tagGitHub, nil, false},
-	{http.MethodDelete, "/github/connections/{name}", "Remove a connection of a GitHub App a provider runs, with its tokens. Refused while a project is connected through it", accessAdmin, tagGitHub, []v1Field{fieldConfirm}, false},
-	{http.MethodGet, "/github/connections/{name}/installations", "The installations of the App that belong to this cluster, with the state and expiry of each one's token", accessViewer, tagGitHub, nil, false},
-	{http.MethodPut, "/github/connections/{name}/installations/{id}", "Record an installation of the App as this cluster's, and the organization whose projects may connect to it", accessAdmin, tagGitHub, []v1Field{
-		{formAccount, jsonString, "The login of the GitHub user or organization the App is installed on", true},
-		{formAccountType, jsonString, "User, Organization or Enterprise", false},
-		{formOrg, jsonString, "The organization whose projects may connect to it. Empty is the platform's: projects of no organization", false},
-	}, false},
-	{http.MethodDelete, "/github/connections/{name}/installations/{id}", "Remove an installation and its token. The projects connected through it are named in the answer, and stop building from GitHub until connected again", accessAdmin, tagGitHub, nil, false},
-	{http.MethodPut, "/github/connections/{name}/installations/{id}/token", "Give Geass the installation's access token, which it uses for everything it does on GitHub for that installation. Stored in a Secret, never returned", accessAdmin, tagGitHub, []v1Field{
-		{formToken, jsonString, "The installation access token GitHub issued", true},
-		{formExpiresAt, jsonString, "When it expires (RFC 3339), as GitHub said with it", true},
-	}, false},
-	{http.MethodPost, "/projects/{name}/github/install", "Connect a project to GitHub. With the cluster's own App, the answer is where to install it; with a provider's, the project is connected to an installation of it (the only one its organization has, or the one sent)", accessAdmin, kindProjects, []v1Field{
+	{http.MethodPost, "/projects/{name}/github/install", "Connect a project to GitHub. The answer is where to install the cluster's App", accessAdmin, kindProjects, []v1Field{
 		{formEnvironment, jsonString, "The environment the person came from", false},
-		{formInstallation, jsonInteger, "With a provider's App: the installation to connect to", false},
-	}, false},
-	{http.MethodGet, "/projects/{name}/github/installations", "With a provider's App: the GitHub accounts a project can be connected to", accessAdmin, kindProjects, nil, false},
-
-	// ---- abuse detection (spec.tenancy.abuse), the platform's alone ----
-	{http.MethodGet, "/abuse/suspects", "The services suspected of abuse, with their evidence (a signal, not proof), those the CPU signal is counting, and those that were cleared. Send ?org= for one organization's. The platform's administrators only", accessAdmin, tagAbuse, nil, false},
-	{http.MethodPost, "/abuse/suspects/{name}/clear", "Clear a service that was reviewed: the suspicion goes (a suspended service runs again), and the CPU signal leaves it alone for some days. A service that is not suspected can be cleared ahead of a heavy job. The platform's administrators only", accessAdmin, tagAbuse, []v1Field{
-		{formAbuseDays, jsonInteger, "How many days the CPU signal leaves it alone, 1 to 365. Default: spec.tenancy.abuse.reviewExemptionDays, or 30", false},
-		{formAbuseNote, jsonString, "Why, for the record", false},
-	}, false},
-	{http.MethodPost, "/abuse/suspects/{name}/release", "Let a suspended service run again. It stays suspected until it is cleared. The platform's administrators only", accessAdmin, tagAbuse, nil, false},
-	{http.MethodPost, "/abuse/reports", "Report a workload from a detector outside Geass (Falco through falcosidekick's webhook output, or a provider's own tooling): the same suspicion, condition, event and action as the CPU signal's. A token of the platform's administrators only", accessAdmin, tagAbuse, []v1Field{
-		{formAbuseService, jsonString, "The service, by name. Or send namespace and pod", false},
-		{formAbuseNS, jsonString, "The namespace of the pod (Falco: output_fields.k8s.ns.name)", false},
-		{formAbusePod, jsonString, "A pod that is a copy of the service (Falco: output_fields.k8s.pod.name)", false},
-		{formAbuseReporter, jsonString, "Who reports it, such as falco. Default for a Falco event: falco", false},
-		{formAbuseReason, jsonString, "What was seen, such as a rule's name. Default for a Falco event: its rule. It is shown to the organization on its service", false},
-		{formAbusePriority, jsonString, "How urgent the reporter thinks it is", false},
-		{formAbuseTime, jsonString, "When it was seen (RFC 3339)", false},
-		{formFalcoFields, "object", "Falco's output_fields, as falcosidekick sends them: the namespace and pod are read from it", false},
 	}, false},
 
 	// ---- templates ----

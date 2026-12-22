@@ -8,8 +8,8 @@ tasks:
 
 - List projects and services.
 - Deploy, and wait for the result.
-- Read logs.
-- Change variables.
+- Read logs, events, and runs.
+- Change variables, routes, and the start command.
 - Scale and roll back.
 - Schedule functions.
 - Call any endpoint of the API.
@@ -17,25 +17,24 @@ tasks:
 Commands print a table for a person, and most commands can print JSON for a program. Every command ends with an exit
 code that a script can act on.
 
-The command line is not the installer. You run the installer one time to set up Geass. See
-[Install Geass](/docs/getting-started/install/). The command line talks to a Geass that already runs, through the same
-[REST API](/docs/reference/rest-api/) as the dashboard. [CLI commands](/docs/reference/cli/) lists every command and
+The command line talks to your Geass dashboard through the same [REST API](/docs/reference/rest-api/) as the
+dashboard. [CLI commands](/docs/reference/cli/) lists every command and
 flag.
 
 ## Before you start
 
 You need these things:
 
-- The address of your dashboard. See [Sign in](/docs/getting-started/sign-in/).
+- The address of your dashboard. See [Sign up and sign in](/docs/getting-started/sign-in/).
 - A dashboard login with the **admin** role, to approve the sign-in of the command line.
 - `curl` and `sh` on the machine where you install the command line.
 
 ## Install
 
-Run the install script from the latest release:
+Run the install script:
 
 ```bash
-curl -sfL https://github.com/degoke/geass/releases/latest/download/install-cli.sh | sh
+curl -sfL https://rungeass.com/install-cli.sh | sh
 ```
 
 The script works on Linux and macOS, on `amd64` and `arm64`. It installs `geass` in `/usr/local/bin` when you can
@@ -57,14 +56,12 @@ match. The script reads these variables:
 | --- | --- | --- |
 | `GEASS_VERSION` | The release tag to install. | `latest` |
 | `GEASS_INSTALL_DIR` | The folder to install `geass` into. The script creates the folder if it does not exist. | `/usr/local/bin` if writable, otherwise `~/.local/bin` |
-| `GEASS_REPO` | The GitHub `owner/name` to download releases from, for a fork. | `degoke/geass` |
-| `GEASS_DOWNLOAD_BASE` | A different location to download the release files from: a mirror, or a directory as `file:///path`. It must hold `geass-cli-<os>-<arch>` and `SHA256SUMS`. | the release on GitHub |
 
 Set the variables after the pipe, for `sh`. To install a specific release into a folder that you select, run this
 command:
 
 ```bash
-curl -sfL https://github.com/degoke/geass/releases/download/v0.2.0/install-cli.sh | GEASS_VERSION=v0.2.0 GEASS_INSTALL_DIR="$HOME/bin" sh
+curl -sfL https://rungeass.com/install-cli.sh | GEASS_VERSION=v0.2.0 GEASS_INSTALL_DIR="$HOME/bin" sh
 ```
 
 To install for every user, use `... | sudo env GEASS_VERSION=v0.2.0 sh`. To update, run the install script again.
@@ -78,26 +75,26 @@ To install for every user, use `... | sudo env GEASS_VERSION=v0.2.0 sh`. To upda
 | `geass-cli-windows-amd64.exe` | Windows (the install script does not support Windows) |
 
 ```bash
-curl -sfL https://github.com/degoke/geass/releases/latest/download/geass-cli-linux-amd64 -o geass
+curl -sfL https://rungeass.com/cli/latest/geass-cli-linux-amd64 -o geass
 chmod +x geass
 sudo mv geass /usr/local/bin/geass
 ```
 
-On Windows, download `geass-cli-windows-amd64.exe` from the release page. Rename it to `geass.exe`, and put it in a
-folder on your `PATH`.
+For a specific release, download from `https://rungeass.com/cli/<version>/<file>`, for example
+`https://rungeass.com/cli/v0.2.0/geass-cli-linux-amd64`.
 
-**Build from source.** From a checkout of the repository, with Go installed, run
-`make build-cli CLI_GOOS=linux CLI_GOARCH=arm64`. The command writes `bin/geass-cli-linux-arm64`.
+On Windows, download `https://rungeass.com/cli/latest/geass-cli-windows-amd64.exe`. Rename it to `geass.exe`, and put
+it in a folder on your `PATH`.
 
 ## Sign in
 
-The command line signs in with a code that you approve in the dashboard. You never type a password or paste a token
+The command line signs in with a code that you approve in the console. You never type a password or paste a token
 into the terminal.
 
-1. Run `geass login` with the address of your dashboard:
+1. Run `geass login` with the address of the console:
 
    ```bash
-   geass login --url https://geass.example.com
+   geass login --url https://console.example.com
    ```
 
    The command prints a code and the address of the approval page. When the command runs in a terminal, it also opens
@@ -106,42 +103,32 @@ into the terminal.
    ```text
    To sign in, open:
 
-       https://geass.example.com/device
+       https://console.example.com/auth/device
 
    and check that the code is  BCDF-GHJK
 
    Waiting for approval...
    ```
 
-2. In the browser, if the dashboard asks, sign in as an admin. The page **Sign in the command line** opens.
-3. If you opened the address yourself, enter the code in **Code**.
-4. Check the code on the page. The page names the machine that asks, for example `geass CLI on laptop`, and shows the
-   code that it found. Make sure that this code is the code in your terminal. Approve only a code that you started.
-5. Select the **Access** that the command line gets:
-
-   | Choice | Role | What the command line can do |
-   | --- | --- | --- |
-   | **Read only, including logs (recommended)** | `observer` | Read everything, including logs and the names of variables. Change nothing. |
-   | **Read only, without logs** | `viewer` | Read resources. No logs, no variables. Change nothing. |
-   | **Full access** | `admin` | Everything that the dashboard can do. |
-
-6. Select when the access **Expires**: **7 days**, **30 days** (the default), or **90 days**.
-7. Click **Approve**. The page says `Approved. You can close this page: the command line is signed in.` and the
-   terminal finishes:
+2. In the browser, sign in to your Geass account if it asks. The page **Sign in the command line** opens, with the
+   code filled in. If you opened the address yourself, enter the code, and click **Continue**.
+3. Make sure that the code is the code in your terminal. Approve only a code that you started.
+4. Click **Approve**. The page says `Approved. Go back to the command line.` and the terminal finishes:
 
    ```text
-   Signed in to https://geass.example.com as token:CLI: geass CLI on laptop (read-only, with logs)
+   Signed in to https://console.example.com as ada@example.com (admin)
    ```
 
-To refuse the request, click **Refuse**. The terminal then stops with `the sign-in was refused in the dashboard`.
+To refuse the request, click **Deny**. The terminal then stops with `the sign-in was refused`.
 
-When you approve, Geass creates an API token for the command line. The token shows in **Settings** → **Tokens** as
-`CLI: geass CLI on <your machine's name>`. You can revoke it there. The code is valid for 10 minutes. If nobody
+The command line acts as you, with your role in your first organization. To work in another organization, add
+`--org ORGANIZATION_ID`, or set `GEASS_ORGANIZATION`. It stays signed in: it renews its access by itself.
+It stops working when you leave the organization or someone removes you. The code is valid for 30 minutes. If nobody
 approves it in that time, the command ends with exit code `6`. Run `geass login` again.
 
 :::note
-Only a person signed in to the dashboard can approve a sign-in. A token cannot approve one, not even a
-**Full access** token. So a leaked token cannot make another token that lives longer than it.
+Only a person signed in to their Geass account can approve a sign-in. A token cannot approve one. So a leaked token
+cannot make another token that lives longer than it.
 :::
 
 ### Check who you are
@@ -164,12 +151,12 @@ never expires has no `expiresAt`. `geass config get-contexts` shows the expiry d
 ### Sign in with a token you made
 
 For a script, or when you cannot open a browser, create a token under **Settings** → **Tokens** (see
-[Users and API tokens](/docs/guides/users-and-tokens/)). Then give the token to `geass login`. Give the token through
+[People and API tokens](/docs/guides/users-and-tokens/)). Then give the token to `geass login`. Give the token through
 standard input or an environment variable, not with `--token`. The process list shows the value of `--token`.
 
 ```bash
-echo "$TOKEN" | geass login --url https://geass.example.com --token-stdin
-GEASS_TOKEN=gsw_1a2b3c4d_0123456789abcdef0123456789abcdef01234567 geass login --url https://geass.example.com
+echo "$TOKEN" | geass login --url https://console.example.com --token-stdin
+GEASS_TOKEN=gsw_1a2b3c4d_0123456789abcdef0123456789abcdef01234567 geass login --url https://console.example.com
 ```
 
 The command line checks the token with the server before it saves the token. It does not save a token that does not
@@ -354,6 +341,22 @@ The command does not apply changes that you saved to the service and did not dep
 pipeline that builds on a schedule, see
 [Build from GitHub Actions](/docs/guides/github-and-builds/#build-from-github-actions).
 
+### Change routes, the start command, or the commit
+
+`geass apps update` changes the settings that have no command of their own. Name only what changes:
+
+```bash
+geass apps update web --route www.example.com --route example.com/docs
+geass apps update web --command node --args 'server.js --port 8080'
+geass apps update api --commit 3f9c2ab --deploy
+echo "$TOKEN" | geass apps update web --registry-username bot --registry-password-stdin
+```
+
+The host and the routes take effect immediately. The other settings apply at the next deploy, or now with `--deploy`.
+An empty `--route ''` removes all of the routes, and an empty `--commit ''` follows the branch again. Give a registry
+password or token on standard input, never on the command line. See
+[`geass apps update`](/docs/reference/cli/#geass-apps-update).
+
 ## Read logs
 
 ```bash
@@ -387,6 +390,34 @@ Then read the logs of one deployment by its ID with the raw API:
 ```bash
 geass api GET /apps/web/deployments/web-abc12/logs | jq -r '.sections[] | "== " + .title, .lines'
 ```
+
+### Read events and runs
+
+When a service does not start, read what the cluster reported about it:
+
+```bash
+geass apps events web
+```
+
+```text
+AGE  TYPE     REASON   OBJECT                   MESSAGE
+2m   Warning  BackOff  Pod web-6d9c7b8f5-x2k4p  Back-off restarting failed container
+```
+
+The events tell why a copy waits for a server, cannot pull its image, is over a limit, or was stopped. The newest event
+is first. The cluster keeps events for about an hour. `geass databases events` and `geass stores events` do the same
+for a database and a bucket.
+
+Each scheduled call of a function is a run. Each backup and restore of a database is a run too. List the runs, then
+read the output of one run:
+
+```bash
+geass apps runs report
+geass apps runs report report-nightly-2941530
+geass databases runs orders
+```
+
+Events and runs need the same access as logs.
 
 ## Variables and secrets
 
@@ -463,7 +494,8 @@ Variables, the port, and all other settings stay as they are now. This has these
 - An older image that needs a variable that you removed since then does not start.
 
 To go back to older variables too, set them back with `geass env set` and `geass env unset`. A service that Geass
-builds from a repository continues to run the code that it has. To run older code, pin the commit.
+builds from a repository continues to run the code that it has. To run older code, pin the commit with
+`geass apps update web --commit SHA`.
 
 ## Functions and schedules
 
@@ -629,7 +661,7 @@ A script does not need `geass login` or a configuration file. Set two environmen
 If the script works in one environment, also add `GEASS_PROJECT` and `GEASS_ENVIRONMENT`.
 
 **Use the smallest token.** Create the token under **Settings** → **Tokens** (see
-[Users and API tokens](/docs/guides/users-and-tokens/)). Keep it in the secret store of your CI system.
+[People and API tokens](/docs/guides/users-and-tokens/)). Keep it in the secret store of your CI system.
 
 | Token | Use it for |
 | --- | --- |
@@ -656,7 +688,7 @@ jobs:
     steps:
       - name: Install the geass command line
         run: |
-          curl -sfL https://github.com/degoke/geass/releases/latest/download/install-cli.sh \
+          curl -sfL https://rungeass.com/install-cli.sh \
             | GEASS_INSTALL_DIR="$HOME/.local/bin" sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Deploy
@@ -710,16 +742,14 @@ there was nobody to ask. Add `--yes`.
 address.
 
 **`the API answered something that is not JSON`.** The address is not the Geass dashboard, or something in front of
-the dashboard returns a web page. Open the address in a browser. See [Sign in](/docs/getting-started/sign-in/).
+the dashboard returns a web page. Open the address in a browser. See [Sign up and sign in](/docs/getting-started/sign-in/).
 
 **`the API answered in a shape this client does not know (...): is Geass a different version?`** The address is a
-Geass dashboard, but this command line does not expect its answer. Usually, the dashboard is older than the command
-line. Update the one that is older.
+Geass dashboard, but this command line does not expect its answer. Usually, the command line is old. Install it again.
 
 **A certificate error, for example `x509: certificate signed by unknown authority`.** The command line always checks
-the certificate of the server. Fix the certificate (see [Domains and TLS](/docs/guides/domains-and-tls/)), or trust
-your certificate authority on this machine. Before you have a domain, use the `https://` address of the dashboard at
-the public IP address of the server. See [Sign in](/docs/getting-started/sign-in/).
+the certificate of the server. Make sure that the address is the address of your dashboard. Something on your network
+can also put its own certificate in front of the dashboard. Trust that certificate authority on this machine.
 
 **The approval page shows `No sign-in request has that code. It may have expired: start again from the command line.`**
 The code is wrong, the code expired after 10 minutes, or Geass restarted. Run `geass login` again.
@@ -771,19 +801,11 @@ configuration file or its folder. Fix the permissions, or set `GEASS_CONFIG`.
 **`geass: command not found`.** The install folder is not on your `PATH`. The install script prints the folder that it
 used.
 
-## Under the hood
-
-- Every command calls `<address>/api/v1` over HTTPS, with `Authorization: Bearer <token>`. The same rules apply as in
-  the dashboard. A call times out after 60 seconds, except for a log that you follow.
-- Geass keeps pending sign-ins in memory for 10 minutes. A restart of Geass cancels them.
-- The Geass log records each API call with its method, path, and status, but not the caller. **Last used** in
-  **Settings** → **Tokens** shows when a token was used. Use one token for each script or person.
-
 ## Related
 
 - [CLI commands](/docs/reference/cli/)
 - [MCP server for AI agents](/docs/guides/mcp-server/)
-- [Users and API tokens](/docs/guides/users-and-tokens/)
+- [People and API tokens](/docs/guides/users-and-tokens/)
 - [REST API](/docs/reference/rest-api/)
 - [Projects and environments](/docs/guides/projects-and-environments/)
 - [Functions](/docs/guides/functions/)

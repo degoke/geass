@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -56,6 +57,20 @@ func readyConditionOf(t *testing.T, r *GeassAppReconciler, app *geassv1alpha1.Ge
 
 // gateRuns reconciles a service whose copy is stuck as many times as it takes to give up on one that is failing. A
 // reconcile comes with every change to the Deployment and its copies, so that many come in seconds.
+// ageFailureStreak makes a service's failure streak as old as the shortest streak that can end its provisioning, so a
+// test that retries within a second sees what minutes of retries give.
+func ageFailureStreak(t *testing.T, c client.Client, app client.Object) {
+	t.Helper()
+	var latest geassv1alpha1.GeassApp
+	require.NoError(t, c.Get(context.Background(), client.ObjectKeyFromObject(app), &latest))
+	if latest.Status.ReconcileRetry.ReconcileFailureStarted == nil {
+		return
+	}
+	started := metav1.NewTime(time.Now().Add(-platform.ReconcileFailureMinDuration))
+	latest.Status.ReconcileRetry.ReconcileFailureStarted = &started
+	require.NoError(t, c.Status().Update(context.Background(), &latest))
+}
+
 func gateRuns(t *testing.T, objects []client.Object, why string) *metav1.Condition {
 	t.Helper()
 	ctx := context.Background()
@@ -71,6 +86,7 @@ func gateRuns(t *testing.T, objects []client.Object, why string) *metav1.Conditi
 		settled, _, err := r.startGate(ctx, app, sleepyNS, deploy, plan, 1)
 		require.NoError(t, err)
 		require.True(t, settled)
+		ageFailureStreak(t, r.Client, app)
 	}
 	return readyConditionOf(t, r, app)
 }

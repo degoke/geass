@@ -30,7 +30,7 @@ func backupObjects(mutate ...func(*geassv1alpha1.GeassProject)) []client.Object 
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
-			ClusterRef: corev1.LocalObjectReference{Name: "default"}, Environments: []string{"production", "staging"},
+			Environments: []string{"production", "staging"},
 		},
 		Status: geassv1alpha1.GeassProjectStatus{Conditions: []metav1.Condition{{Type: platform.ConditionReady, Status: metav1.ConditionTrue}}},
 	}

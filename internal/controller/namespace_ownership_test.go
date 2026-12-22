@@ -45,7 +45,6 @@ func ownershipProject(name string, environments ...string) *geassv1alpha1.GeassP
 	return &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: platform.SystemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
-			ClusterRef:   corev1.LocalObjectReference{Name: testClusterName},
 			Environments: environments,
 		},
 	}

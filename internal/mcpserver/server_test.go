@@ -793,12 +793,12 @@ func TestHowManyToolsEachKindOfTokenSees(t *testing.T) {
 		count   int
 	}{
 		"a viewer":                          {me: viewer(), count: 18},
-		"an observer":                       {me: observer(), count: 21},
-		"a project token":                   {me: projectToken(), count: 19},
-		"an admin":                          {me: admin(), count: 38},
-		"an admin who allows deleting":      {me: admin(), options: Options{AllowDelete: true}, count: 40},
-		"an admin in read-only mode":        {me: admin(), options: Options{ReadOnly: true}, count: 23},
-		"a project token in read-only mode": {me: projectToken(), options: Options{ReadOnly: true}, count: 9},
+		"an observer":                       {me: observer(), count: 24},
+		"a project token":                   {me: projectToken(), count: 23},
+		"an admin":                          {me: admin(), count: 42},
+		"an admin who allows deleting":      {me: admin(), options: Options{AllowDelete: true}, count: 44},
+		"an admin in read-only mode":        {me: admin(), options: Options{ReadOnly: true}, count: 26},
+		"a project token in read-only mode": {me: projectToken(), options: Options{ReadOnly: true}, count: 12},
 	} {
 		tt.options.Client = (&stub{me: tt.me}).serve(t)
 		server, err := New(context.Background(), tt.options)

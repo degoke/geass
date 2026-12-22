@@ -20,7 +20,8 @@ func (a *App) appsCmd() *cobra.Command {
 	cmd.AddCommand(
 		a.listCmd("apps", "list", "ls"), a.getCmd("apps", "get NAME"),
 		a.statusCmd(), a.deployCmd(), a.buildCmd(), a.deploymentsCmd(), a.logsCmd(), a.envCmd(), a.scaleCmd(), a.rollbackCmd(),
-		a.createAppCmd(), a.deleteCmd("apps"),
+		a.createAppCmd(), a.updateAppCmd(), a.deleteCmd("apps"),
+		a.eventsCmd("apps", "service"), a.runsCmd("apps", "service", "scheduled runs"),
 	)
 	return cmd
 }

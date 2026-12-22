@@ -70,9 +70,6 @@ func (r *GeassHAReadinessReconciler) Reconcile(ctx context.Context, req ctrl.Req
 		return ctrl.Result{}, err
 	}
 	for _, cluster := range clusters.Items {
-		if readiness.Spec.ClusterRef != "" && cluster.Name != readiness.Spec.ClusterRef {
-			continue
-		}
 		clusterReady = conditionStatus(cluster.Status.Conditions, platform.ConditionReady) == string(metav1.ConditionTrue)
 		addonsReady = conditionStatus(cluster.Status.Conditions, platform.ConditionAddonsReady) == string(metav1.ConditionTrue)
 		break

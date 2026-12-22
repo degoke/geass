@@ -34,14 +34,33 @@ COPY --from=dashboard /workspace/internal/dashboard/frontend/dist internal/dashb
 # of Podman, provides them and BUILDPLATFORM.
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -a -ldflags "-X github.com/degoke/geass/pkg/release.Version=${VERSION}" -o manager ./cmd/main.go
 
+# The secrets agent that customer servers pull: docker build --target secrets. It has no dashboard and no controllers.
+FROM --platform=$BUILDPLATFORM golang:1.26 AS secrets-builder
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /workspace
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd/geass-secrets/ cmd/geass-secrets/
+COPY internal/netcheck/ internal/netcheck/
+COPY pkg/ pkg/
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags "-s -w" -o geass-secrets ./cmd/geass-secrets
+
+FROM gcr.io/distroless/static:nonroot AS secrets
+LABEL org.opencontainers.image.description="The Geass secrets agent" \
+      org.opencontainers.image.licenses="LicenseRef-Proprietary"
+COPY --from=secrets-builder /workspace/geass-secrets /geass-secrets
+USER 65532:65532
+ENTRYPOINT ["/geass-secrets"]
+
 # Use distroless as minimal base image to package the manager binary
 # Refer to https://github.com/GoogleContainerTools/distroless for more details
 FROM gcr.io/distroless/static:nonroot
 # GitHub connects the package it publishes on ghcr.io to the repository named in "source", and the package then follows
-# that repository's access. Nodes of a cluster whose control plane is hosted elsewhere pull this image from there.
+# that repository's access. Only management servers pull this image.
 LABEL org.opencontainers.image.source="https://github.com/degoke/geass" \
       org.opencontainers.image.description="The Geass operator, with the dashboard" \
-      org.opencontainers.image.licenses="Apache-2.0"
+      org.opencontainers.image.licenses="LicenseRef-Proprietary"
 WORKDIR /
 COPY --from=builder /workspace/manager .
 USER 65532:65532

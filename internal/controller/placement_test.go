@@ -11,7 +11,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	"sigs.k8s.io/yaml"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	"github.com/degoke/geass/pkg/platform"
@@ -21,7 +20,7 @@ func projectInRegion(region string) *geassv1alpha1.GeassProject {
 	return &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: "payments", Namespace: platform.SystemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
-			ClusterRef: corev1.LocalObjectReference{Name: "default"}, Region: region, Environments: []string{"production"},
+			Region: region, Environments: []string{"production"},
 		},
 	}
 }
@@ -88,32 +87,6 @@ func placedDatabase(engine geassv1alpha1.GeassDatabaseEngine, placement platform
 	db := storageTestDB(engine, false)
 	db.Annotations = map[string]string{platform.AnnotationNodePlacement: placement.Encode()}
 	return db
-}
-
-// The Bitnami MySQL chart only still runs databases made before Geass ran the server itself; Redis is placed
-// by its own StatefulSet (see TestServerFollowsThePlacementOfItsDatabase).
-func TestMySQLChartValuesCarryThePlacementInsideTheirSections(t *testing.T) {
-	placement := platform.NewPlacement("us", []string{"storage"})
-
-	mysql := mysqlValues(storageTestDB(geassv1alpha1.DatabaseEngineMySQL, false), "", placement)
-	var parsed map[string]any
-	require.NoError(t, yaml.Unmarshal([]byte(mysql), &parsed), mysql)
-	primary := parsed["primary"].(map[string]any)
-	require.Equal(t, map[string]any{platform.LabelRegion: "us", "tag.geass.dev/storage": "true"}, primary["nodeSelector"])
-	require.NotEmpty(t, primary["tolerations"])
-	require.NotNil(t, primary["resources"], "placement must not replace the section's other values")
-	require.NotNil(t, primary["persistence"])
-
-	ha := mysqlValues(storageTestDB(geassv1alpha1.DatabaseEngineMySQL, true), "", placement)
-	require.NoError(t, yaml.Unmarshal([]byte(ha), &parsed), ha)
-	secondary := parsed["secondary"].(map[string]any)
-	require.Equal(t, map[string]any{platform.LabelRegion: "us", "tag.geass.dev/storage": "true"}, secondary["nodeSelector"], "secondaries stay with the primary")
-	require.NotNil(t, secondary["persistence"])
-}
-
-func TestValuesAreUnchangedWithoutAPlacement(t *testing.T) {
-	db := storageTestDB(geassv1alpha1.DatabaseEngineMySQL, false)
-	require.NotContains(t, mysqlValues(db, "", platform.Placement{}), "nodeSelector")
 }
 
 func TestBackupJobsRunInTheDatabasesRegionButNotOnItsReservedNodes(t *testing.T) {

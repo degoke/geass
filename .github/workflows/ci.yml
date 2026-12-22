@@ -75,16 +75,6 @@ jobs:
       - name: Check the CRDs are compatible with the baseline release
         run: make crd-compat
 
-      # dist/install.yaml is what people who do not use the installer apply, and it went stale for several releases because
-      # nothing said so.
-      - name: Check dist/install.yaml is generated from the manifests
-        run: |
-          make build-installer
-          git diff --exit-code -- dist/install.yaml config/manager/kustomization.yaml || {
-            echo "::error::dist/install.yaml is out of date with config/: run make build-installer and commit the result"
-            exit 1
-          }
-
   # The dashboard is also a package that another app mounts (docs/development.md, "The dashboard as a library"): its tests
   # run here, and so does the library build, which the operator's own build does not need.
   dashboard-ui:

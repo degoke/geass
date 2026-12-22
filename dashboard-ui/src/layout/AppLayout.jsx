@@ -17,12 +17,12 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  ShieldCheck,
   Sun,
 } from "lucide-react";
 import { action, list, resourceName } from "@/lib/api";
 import { alertError } from "@/lib/notify";
-import { useDashboardOptions, useHidden, visibleSettingsLinks } from "@/lib/options";
-import { canMutate, currentScope, dashboardSession, isPlatformSession, scopeLabel, sessionScopes, useBootstrap } from "@/lib/dashboard";
+import { canMutate, currentScope, dashboardSession, isPlatformSession, scopeLabel, sessionScopes, useBootstrap, isHosted } from "@/lib/dashboard";
 import { openResourceDialog } from "@/lib/services";
 import {
   ACCOUNT_POOLS,
@@ -37,6 +37,9 @@ import { GeassLogo } from "@/components/GeassLogo";
 import { DeployControls } from "@/components/DeployControls";
 import { ClusterStartingBanner } from "@/components/ClusterStartingBanner";
 import { DomainSetupBanner } from "@/components/DomainSetupBanner";
+import { OrganizationMenu } from "@/components/OrganizationMenu";
+import { signOutOfConsole, useConsole } from "@/lib/console";
+import { useDashboardOptions } from "@/lib/options";
 
 const NAV_ICONS = {
   projects: FolderKanban,
@@ -142,6 +145,7 @@ function ScopeSwitcher({ data }) {
 
 export function AppLayout({ children }) {
   const { data, refetch } = useBootstrap();
+  const { data: consoleInfo } = useConsole(!useDashboardOptions().embedded);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const search = useRouterState({ select: (state) => state.location.search || {} });
   const navigate = useNavigate();
@@ -174,6 +178,10 @@ export function AppLayout({ children }) {
   };
 
   const signOut = () => {
+    if (consoleInfo) {
+      signOutOfConsole();
+      return;
+    }
     action("/logout")
       .then(() => window.location.reload())
       .catch((error) => alertError(error.message));
@@ -183,6 +191,7 @@ export function AppLayout({ children }) {
     <div className="rw-shell">
       <TopBar
         data={data}
+        consoleInfo={consoleInfo}
         project={project}
         projectSlug={projectSlug}
         projects={projects}
@@ -237,6 +246,7 @@ export function AppLayout({ children }) {
 
 function TopBar({
   data,
+  consoleInfo,
   project,
   projectSlug,
   projects,
@@ -251,21 +261,17 @@ function TopBar({
   onToggleNav,
 }) {
   const { colorScheme, setColorScheme } = useMantineColorScheme();
-  const hideBrand = useHidden("brand");
-  const hideAccount = useHidden("account");
   const inProject = Boolean(project && projectSlug);
   const environments = project?.spec?.environments || [];
   const pullRequests = project?.status?.pullRequests || [];
   return (
     <header className="rw-top">
       <Burger className="rw-top-burger" opened={navOpened} onClick={onToggleNav} hiddenFrom="sm" size="sm" aria-label="Open navigation" />
-      {hideBrand ? null : (
-        <Link to="/projects" className="rw-top-brand" aria-label="Geass home">
-          <GeassLogo height={24} width={91} />
-        </Link>
-      )}
+      <Link to="/projects" className="rw-top-brand" aria-label="Geass home">
+        <GeassLogo height={24} width={91} />
+      </Link>
 
-      {hideAccount ? null : <ScopeSwitcher data={data} />}
+      {consoleInfo ? <OrganizationMenu info={consoleInfo} /> : <ScopeSwitcher data={data} />}
 
       {inProject ? (
         <>
@@ -320,33 +326,34 @@ function TopBar({
 
       <div className="rw-top-end">
         {inProject ? <DeployControls projectName={projectSlug} environment={environment} data={data} reload={reload} /> : null}
-        {hideAccount ? null : (
-          <Menu position="bottom-end" width={200}>
-            <Menu.Target>
-              <button type="button" className="rw-top-avatar" aria-label="Account menu" title={username}>
-                {initial(username)}
-              </button>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Label>{username}</Menu.Label>
-              <Menu.Divider />
-              <Menu.Label>Theme</Menu.Label>
-              {THEME_CHOICES.map(({ value, label, Icon }) => (
-                <Menu.Item
-                  key={value}
-                  aria-current={colorScheme === value ? "true" : undefined}
-                  leftSection={<Icon size={14} />}
-                  rightSection={colorScheme === value ? <Check size={14} /> : null}
-                  onClick={() => setColorScheme(value)}
-                >
-                  {label}
-                </Menu.Item>
-              ))}
-              <Menu.Divider />
-              <Menu.Item leftSection={<LogOut size={14} />} color="red" onClick={onSignOut}>Sign out</Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
-        )}
+        <Menu position="bottom-end" width={200}>
+          <Menu.Target>
+            <button type="button" className="rw-top-avatar" aria-label="Account menu" title={username}>
+              {initial(username)}
+            </button>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Label>{username}</Menu.Label>
+            <Menu.Divider />
+            <Menu.Label>Theme</Menu.Label>
+            {THEME_CHOICES.map(({ value, label, Icon }) => (
+              <Menu.Item
+                key={value}
+                aria-current={colorScheme === value ? "true" : undefined}
+                leftSection={<Icon size={14} />}
+                rightSection={colorScheme === value ? <Check size={14} /> : null}
+                onClick={() => setColorScheme(value)}
+              >
+                {label}
+              </Menu.Item>
+            ))}
+            <Menu.Divider />
+            {consoleInfo ? (
+              <Menu.Item leftSection={<ShieldCheck size={14} />} component="a" href="/auth/security">Sign-in security</Menu.Item>
+            ) : null}
+            <Menu.Item leftSection={<LogOut size={14} />} color="red" onClick={onSignOut}>Sign out</Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
       </div>
     </header>
   );
@@ -390,8 +397,7 @@ function AccountNav({ pathname, collapsed, onToggleCollapsed, data }) {
   // The cluster's usage and the platform's settings are for the platform's administrators. An organization is offered its
   // own API tokens under Settings.
   const platformSession = isPlatformSession(data);
-  const { hidden } = useDashboardOptions();
-  const settingsLinks = visibleSettingsLinks(settingsLinksFor(platformSession), hidden);
+  const settingsLinks = settingsLinksFor(platformSession, isHosted(data));
   const usageActive = ACCOUNT_USAGE.active(pathname);
   const settingsOn = settingsActive(pathname) && !usageActive;
   const UsageIcon = NAV_ICONS.cluster;

@@ -40,7 +40,6 @@ let mounts = 0;
  * - fetch: replaces window.fetch for every request of the dashboard, for a host that signs requests itself.
  * - credentials: the `credentials` of every request; "same-origin" by default.
  * - publicUrl: the address people are shown for the API (a deploy hook's URL); apiBaseUrl made absolute when left out.
- * - hide: names of parts to leave out; see SELF_HOSTED_ONLY.
  * - onUnauthorized: called when the API does not accept the token and the person asks to reconnect.
  * - className, style: for the element the dashboard fills. Give it a height; the dashboard fills it.
  *
@@ -55,7 +54,6 @@ export function GeassDashboard({
   fetch: fetchOverride,
   credentials,
   publicUrl,
-  hide,
   onUnauthorized,
   className,
   style,
@@ -88,7 +86,7 @@ export function GeassDashboard({
     <div ref={setRoot} className={["geass-dashboard", "is-embedded", className].filter(Boolean).join(" ")} style={style}>
       {root ? (
         <MantineThemeProvider theme={theme}>
-          <DashboardOptionsProvider hide={hide} logos={LOGOS} onUnauthorized={onUnauthorized}>
+          <DashboardOptionsProvider logos={LOGOS} onUnauthorized={onUnauthorized}>
             <QueryClientProvider client={queryClient}>
               <RouterProvider key={mounted.key} router={mounted.router} />
             </QueryClientProvider>

@@ -116,7 +116,8 @@ func (a *App) projectsCmd() *cobra.Command {
 
 func (a *App) databasesCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "databases", Aliases: []string{"database", "dbs", "db"}, Short: "List databases and how to connect to them"}
-	cmd.AddCommand(a.listCmd("databases", "list", "ls"), a.getCmd("databases", "get NAME"))
+	cmd.AddCommand(a.listCmd("databases", "list", "ls"), a.getCmd("databases", "get NAME"),
+		a.eventsCmd("databases", "database"), a.runsCmd("databases", "database", "backup and restore runs"))
 	var reveal bool
 	connect := &cobra.Command{
 		Use:   "connection NAME",
@@ -155,7 +156,7 @@ func (a *App) databasesCmd() *cobra.Command {
 
 func (a *App) storesCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "stores", Aliases: []string{"buckets", "object-stores"}, Short: "List object storage buckets"}
-	cmd.AddCommand(a.listCmd("object-stores", "list", "ls"), a.getCmd("object-stores", "get NAME"))
+	cmd.AddCommand(a.listCmd("object-stores", "list", "ls"), a.getCmd("object-stores", "get NAME"), a.eventsCmd("object-stores", "bucket"))
 	return cmd
 }
 

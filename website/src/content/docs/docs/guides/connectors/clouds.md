@@ -1,6 +1,6 @@
 ---
 title: "Cloud connections for machines"
-description: "Let Geass create and delete machines at 11 clouds and a webhook: least-privilege credentials, regions, sizes, settings, and checks. Experimental."
+description: "Let Geass create and delete machines at Amazon EC2, DigitalOcean, Hetzner Cloud, or a webhook: least-privilege credentials, regions, sizes, and checks."
 sidebar:
   label: Clouds for machines
 ---
@@ -10,14 +10,14 @@ A connection for machines holds the credentials that Geass uses to create and de
 sets it up over SSH, and joins it to your cluster. This page tells you which credentials to make for each cloud, and
 what is special about each cloud.
 
-Geass can create machines at Amazon EC2, Microsoft Azure, DigitalOcean, Google Cloud, Hetzner Cloud, Linode (Akamai
-Cloud), Oracle Cloud, OVHcloud Public Cloud, Scaleway, UpCloud, and Vultr. For any other provider, Geass can call a
+Geass can create machines at Amazon EC2, DigitalOcean, and Hetzner Cloud. For any other provider, Geass can call a
 webhook: an HTTP service of your own.
 
 :::caution
 Read [How far to trust it](#how-far-to-trust-it) before you give a connection credentials that can spend money.
-Machine creation is **experimental**. Amazon EC2 has run against a live account, in one region. The other eleven
-drivers were tested only against a simulation of the API of each provider.
+Machine creation is **experimental**. Amazon EC2 has run against a live account, in one region. The DigitalOcean and
+Hetzner Cloud drivers were tested only against a simulation of the API of each provider. The dashboard marks them
+**Experimental**.
 :::
 
 ## How a connection for machines works
@@ -54,7 +54,7 @@ with a dry run, that a launch is allowed.
 
 ## Give Geass a boundary of its own
 
-Give Geass a project, a resource group, a compartment, or an account that holds nothing else. Give Geass credentials
+Give Geass a project, a team, or an account that holds nothing else. Give Geass credentials
 that reach only that boundary. Geass lists and deletes only the machines that have its labels. A boundary of its own
 also gives you these advantages:
 
@@ -68,17 +68,9 @@ The section of each cloud names the boundary and what the driver calls. Grant ex
 
 | Cloud | ID | Credentials (a secret is marked) | What `region` means | Pool settings |
 | --- | --- | --- | --- | --- |
-| [Amazon EC2](#amazon-ec2) | `AWS` | `accessKeyId`, `secretAccessKey` (secret), `region` (optional), `sessionToken` (secret, optional), `expiresAt` (optional) | A region: `eu-north-1` | `subnetId`, `securityGroupId`, `diskGb` |
-| [Microsoft Azure](#microsoft-azure) | `Azure` | `tenantId`, `clientId`, `clientSecret` (secret), `subscriptionId`, `resourceGroup` | A location: `westeurope` | `subnetId` (required), `nsgId`, `imageVersion`, `diskGb` |
+| [Amazon EC2](#amazon-ec2) | `AWS` | `roleArn`, or `accessKeyId` and `secretAccessKey` (secret), `region` (optional), `sessionToken` (secret, optional), `expiresAt` (optional) | A region: `eu-north-1` | `subnetId`, `securityGroupId`, `diskGb`, `zone` |
 | [DigitalOcean](#digitalocean) | `DigitalOcean` | `token` (secret) | A region slug: `fra1`. Empty lets DigitalOcean choose | `firewallId`, `vpcUuid` |
-| [Google Cloud](#google-cloud) | `GCP` | `serviceAccountKey` (secret, JSON) | A zone: `europe-west4-a` | `network`, `subnetwork`, `image`, `diskSizeGb`, `diskType`, `firewallTag`, `skipFirewall` |
 | [Hetzner Cloud](#hetzner-cloud) | `Hetzner` | `token` (secret) | A location: `fsn1`. Empty lets Hetzner choose | `firewallId`, `networkId` |
-| [Linode](#linode-akamai-cloud) | `Linode` | `token` (secret) | A region that supports Metadata: `eu-west`. Required | `firewallId` |
-| [Oracle Cloud](#oracle-cloud) | `OCI` | `tenancyOcid`, `userOcid`, `fingerprint`, `privateKey` (secret), `compartmentOcid` | A region: `eu-frankfurt-1` | `subnetId` (required), `availabilityDomain`, `imageId`, `nsgId`, `diskSizeGb` |
-| [OVHcloud](#ovhcloud-public-cloud) | `OVHcloud` | `clientId`, `clientSecret` (secret), `serviceName`, `endpoint` (optional) | A Public Cloud region that the project has enabled: `GRA11` | `imageId`, `networkId`, `userDataBase64` |
-| [Scaleway](#scaleway) | `Scaleway` | `secretKey` (secret), `projectId` | A zone: `fr-par-1` | `securityGroupId`, `rootVolumeGb` |
-| [UpCloud](#upcloud) | `UpCloud` | `token` (secret), or `username` and `password` (secret) | A zone: `de-fra1` | `diskGb` |
-| [Vultr](#vultr) | `Vultr` | `apiKey` (secret) | A region ID: `fra`. Required | `firewallGroupId` |
 | [Your own service](#your-own-service-webhook) | `Webhook` | `url`, `token` (secret, optional) | What your service takes | Any |
 
 The form in the dashboard has the same lists. `geass providers NAME` explains each credential and setting.
@@ -86,16 +78,8 @@ The form in the dashboard has the same lists. `geass providers NAME` explains ea
 | Cloud | Spot machines | Price in the size list | Firewall that Geass makes |
 | --- | --- | --- | --- |
 | Amazon EC2 | Yes | No | A security group `geass-<cluster>` |
-| Microsoft Azure | Yes | Yes, from the public price list of Azure (USD) | A network security group `geass-<cluster>-<location>` |
 | DigitalOcean | No | Yes | A Cloud Firewall `geass-<cluster>` |
-| Google Cloud | Yes | No | Two global firewall rules |
 | Hetzner Cloud | No | Yes | A firewall `geass-<cluster>` |
-| Linode | No | Yes | A Cloud Firewall |
-| Oracle Cloud | Yes | No | None: you open the ports |
-| OVHcloud | No | No | None: the cloud has no firewall API |
-| Scaleway | No | Yes | A security group |
-| UpCloud | No | Yes | A firewall on each server |
-| Vultr | No | Yes | A firewall group |
 | Webhook | Passed on | What the service says | What the service does |
 
 "No" under spot means that the driver ignores a spot request.
@@ -141,8 +125,8 @@ these ways:
 - In the environment, as `GEASS_CREDENTIAL_` followed by the key in capitals, with an underscore before each capital
   in the key. For example, `GEASS_CREDENTIAL_ACCESS_KEY_ID`.
 
-A key of several lines must come from a file. Examples are a Google Cloud service account key and an Oracle Cloud
-private key. If a required secret is missing and a person is at the keyboard, the command asks for it.
+A key of several lines must come from a file. If a required secret is missing and a person is at the keyboard, the
+command asks for it.
 
 ## Choose a region and a size
 
@@ -175,6 +159,8 @@ creates buckets and IAM users must not also launch instances.
 - `TerminateInstances`.
 - `CreateSecurityGroup`, `AuthorizeSecurityGroupIngress`, and `RevokeSecurityGroupIngress`, for the security group
   that it makes.
+- `DescribeAvailabilityZones`, `DescribeVpcs`, `ModifyAvailabilityZoneGroup`, and `CreateSubnet`, only for a machine
+  with the **Zone** setting. See [Local Zones](#local-zones).
 
 A launch tags the instance and its volume with `geass-managed=true`, `geass-cluster`, `geass-pool`, and `geass-node`.
 
@@ -268,22 +254,9 @@ Notes on the policy:
   }
   ```
 
-- If Geass opens the [control plane firewall](/docs/guides/node-pools/#let-geass-open-the-control-plane) on the
-  security group of the control plane, add this statement. The key can be this key, or the key of another connection
-  to the same account. Geass marks each rule that it adds with the description `geass`.
-
-  ```json
-  {
-    "Sid": "OpenTheControlPlanesGroup",
-    "Effect": "Allow",
-    "Action": ["ec2:AuthorizeSecurityGroupIngress", "ec2:RevokeSecurityGroupIngress"],
-    "Resource": "arn:aws:ec2:eu-north-1:123456789012:security-group/sg-0abc123"
-  }
-  ```
-
 - For spot machines, the account also needs the Spot service-linked role that AWS requires. This policy does not
   cover it. If AWS refuses a spot launch, the error names the missing action.
-- This policy, with the region guard and the control plane statement, ran against a live account in `eu-north-1`.
+- This policy, with the region guard, ran against a live account in `eu-north-1`.
   A call that the policy refuses shows as the message of the machine, and names the action. A service control policy
   of an AWS organization can also refuse a launch. The message then names that policy.
 
@@ -301,13 +274,85 @@ gives no prices, so the list shows the smallest size first.
 **Worth knowing.**
 
 - Geass makes the security group `geass-<cluster>` one time, in the VPC of the subnet. The group lets in tcp 22 and
-  10250 from the control plane. In a multi-site cluster, it also lets in udp 51820 from anywhere. Geass does not change
-  rules on other ports.
+  10250 from the addresses of your nodes and of Geass. Geass does not change rules on other ports.
 - Instances accept only IMDSv2 with one network hop. So your services cannot read the credentials of the instance.
 - Geass launches burstable instances (the `t` families) with standard credits. The AWS default, unlimited, can bill
   more than the hourly price.
 - The image is the newest Canonical Ubuntu 24.04 for the architecture of the instance type.
 - EC2 deletes the root volume and the public address with the instance.
+
+### Local Zones
+
+A Local Zone puts a machine in a city away from the region, such as Lagos (`af-south-1-los-1a`) for the Africa (Cape
+Town) Region. To use one, set **Zone** on the server or the pool. Geass then does these things:
+
+1. It turns on the zone group, if the zone is off.
+2. It makes a `/20` subnet in the zone in the default VPC, tagged `geass-managed=true`. It uses that subnet for later
+   machines in the zone. Geass does not delete the subnet. A subnet costs nothing.
+3. It gives the machine a `gp2` disk, because Local Zones do not sell `gp3`.
+
+A Local Zone sells fewer instance types than its region. Lagos sells `t3.medium`, `t3.xlarge`, `m5.xlarge`,
+`c5.2xlarge`, and larger `m5`, `r5`, `c5`, and `g4dn` sizes. Prices are higher than in the region.
+
+Lagos belongs to the Africa (Cape Town) Region, which an AWS account must turn on before use. **Create on AWS** turns it
+on with the role from the Geass stack, if it is off. This takes a few minutes, and sometimes several hours. The page
+shows the progress and then creates the server.
+
+Geass cannot turn on the Region in these cases:
+
+- The role comes from a Geass stack made before Geass turned on Regions. Update the stack with the new template.
+- A policy of your AWS organization prevents it.
+
+In these cases, turn on the Region yourself:
+
+1. In the AWS console, click your account name, and then click **Account**.
+2. In **AWS Regions**, select **Africa (Cape Town)**, and then click **Enable**.
+3. When the status is **Enabled**, click **Create server** in Geass again.
+
+A key of an IAM user does not turn on Regions. Turn on the Region yourself before you add a server there.
+
+A key of an IAM user needs one more policy for a Local Zone. Attach it as a managed policy, because the inline policies
+of a user can hold only 2,048 characters:
+
+```json title="geass-local-zone-policy.json"
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadZones",
+      "Effect": "Allow",
+      "Action": ["ec2:DescribeAvailabilityZones", "ec2:DescribeVpcs"],
+      "Resource": "*"
+    },
+    { "Sid": "TurnOnLocalZones", "Effect": "Allow", "Action": "ec2:ModifyAvailabilityZoneGroup", "Resource": "*" },
+    { "Sid": "MakeSubnetsInTheDefaultVPC", "Effect": "Allow", "Action": "ec2:CreateSubnet", "Resource": "arn:aws:ec2:*:*:vpc/*" },
+    {
+      "Sid": "MakeOnlySubnetsTaggedGeassManaged",
+      "Effect": "Allow",
+      "Action": "ec2:CreateSubnet",
+      "Resource": "arn:aws:ec2:*:*:subnet/*",
+      "Condition": { "StringEquals": { "aws:RequestTag/geass-managed": "true" } }
+    },
+    {
+      "Sid": "TagTheSubnet",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": "arn:aws:ec2:*:*:subnet/*",
+      "Condition": { "StringEquals": { "ec2:CreateAction": "CreateSubnet" } }
+    }
+  ]
+}
+```
+
+The role that the Geass stack makes already has these permissions. It can also turn on the Africa (Cape Town) Region,
+and no other Region.
+
+### A role that Geass assumes
+
+The connection can hold only `roleArn`, the ARN of a role in your account. Geass then gets credentials for the role
+when it needs them, and renews them before they expire. The role must trust the AWS account of Geass, with your
+organization's external ID. The **Create on AWS** step in the console makes such a role. See
+[Create the server in your AWS account](/docs/getting-started/add-servers/#create-the-server-in-your-aws-account).
 
 ### Temporary credentials
 
@@ -344,52 +389,6 @@ key.
 - **You cannot clear a key or a token through the API.** A field that you leave out or send empty keeps its value. To
   go back to the key of an IAM user, make a new connection.
 
-## Microsoft Azure
-
-**Boundary.** A resource group that only Geass uses, and a custom role scoped to that group. Azure cannot scope a role
-by tag, so the group is the boundary.
-
-**Credentials.** A Microsoft Entra app registration (service principal) with a client secret, and the five fields in
-the table. Give the service principal a custom role on the resource group with these permissions, and no more:
-
-- Virtual machines, disks, network interfaces, public IP addresses, and network security groups, in the group.
-- The join action on the subnet that the pool uses. The subnet is in a virtual network that Geass does not manage.
-- The read of VM sizes at the subscription (`Microsoft.Compute/locations/vmSizes/read`). A role scoped to the group
-  does not include this permission.
-
-Find the exact action names in the documentation of Azure. The connection warns if it cannot read the sizes.
-
-**What the driver calls.** The driver reads the resource group, its virtual machines, and the VM sizes of a location.
-It creates a machine with one request that describes the network interface, the public address, and the OS disk.
-Each has its delete option set to `Delete`, so Azure deletes them with the machine. The driver also reads and writes
-network security groups. It reads prices from the public price list of Azure, and sends no credential there.
-
-**Region and sizes.** An Azure location name, for example `westeurope`, `northeurope`, `uksouth`, `eastus2`, or
-`swedencentral`. Prices are in US dollars. Geass treats a size whose name has a `p` in its suffix as Arm, for example
-`Standard_D4ps_v5`.
-
-**Settings.** These are the settings:
-
-- `subnetId` is required. It is the full resource ID of an existing subnet in the region of the pool.
-- `nsgId` uses your own network security group. That group must let in what the cluster needs.
-- `imageVersion` pins the version of the Ubuntu image. The default is `latest`.
-- `diskGb` is the OS disk. The default is 30.
-
-The `image` of a pool can be `publisher:offer:sku:version`, or the resource ID of a gallery image or a custom image.
-
-**Worth knowing.**
-
-- **The client secret expires**, after 24 months or less. Azure does not tell Geass when. After it expires, every call
-  fails with `AADSTS7000222`. Record the date, and renew the secret before then.
-- **Azure cannot say whether the role is complete** without creating something. A role without the right to create,
-  join the subnet, or write security groups passes the check. It fails when Geass makes the first machine.
-- Every machine has a network security group: yours, or `geass-<cluster>-<location>`. The group of Geass lets in tcp
-  22 and 10250 from the control plane, and udp 51820 in a multi-site cluster. Then it **denies all other incoming
-  traffic, including the default allow of the virtual network**.
-- A machine with the same name that belongs to another cluster is an error. Geass never touches that machine.
-- Azure can report an allocation failure late. Such a machine shows as stopped and never runs. Geass deletes it like
-  any other machine.
-
 ## DigitalOcean
 
 **Boundary.** A team that only Geass uses.
@@ -420,41 +419,6 @@ firewall. `vpcUuid` creates the machine in that VPC instead of the default VPC o
 - The check cannot see the scopes of a token. A token without `droplet:create`, `tag:create`, or `firewall:create`
   passes the check, and fails at the first machine.
 
-## Google Cloud
-
-**Boundary.** A project that only Geass uses.
-
-**Credentials.** A JSON key of a service account from that project. To get the key, go to **IAM** → **Service
-accounts** → **Keys** → **Add key** → **JSON**. Paste the whole file. Give the service account
-`roles/compute.instanceAdmin.v1` and `roles/compute.securityAdmin`. The first role cannot make firewall rules.
-
-**Region and sizes.** For Google Cloud, a region is a **zone**: `europe-west4-a`, `us-central1-b`, or
-`asia-southeast1-a`. Machine types and stock are different in each zone. The API gives no prices, so the list shows
-the smallest size first.
-
-**Settings.** These are the settings:
-
-- `network` and `subnetwork` select where to put the machine, as a name or a full path. A subnetwork is required when
-  the network uses custom subnets.
-- `image` is a source image or an image family. The default is Ubuntu 24.04 LTS for the architecture of the machine
-  type.
-- `diskSizeGb` (default 30) and `diskType`.
-- `firewallTag` names a network tag that your own firewall rules already target. Geass then makes no rules.
-- `skipFirewall` set to `true` makes no rules and adds no tag. Then open tcp 22 and 10250, and udp 51820, yourself.
-
-**Worth knowing.**
-
-- **Organizations created since May 2024 block service account keys** with the
-  `iam.disableServiceAccountKeyCreation` policy. An administrator might have to remove this policy for the project.
-- **`roles/compute.instanceAdmin.v1` cannot create or update firewall rules.** Without `roles/compute.securityAdmin`,
-  `skipFirewall`, or `firewallTag`, machine creation fails, and the error names the permission. The check cannot test
-  this, so the connection always has that warning.
-- Geass makes two global firewall rules, aimed at the network tag `geass-<cluster>` on the machine. One rule lets in
-  SSH and tcp 10250. The other rule, `geass-<cluster>-overlay`, lets in udp 51820, and is off unless the cluster is
-  multi-site. Geass recognizes its rules by a description that starts with "Managed by Geass".
-- The machine has no service account, so it cannot reach other Google APIs. Google Cloud deletes the boot disk and the
-  public address with the machine.
-
 ## Hetzner Cloud
 
 **Boundary.** A Hetzner Cloud project that only Geass uses. A token belongs to one project, so it cannot touch
@@ -472,196 +436,10 @@ the machine to that private network.
 **Worth knowing.**
 
 - A read-only token passes the check, and fails at the first machine. The connection warns about this.
-- Geass makes the firewall `geass-<cluster>` one time. It lets in tcp 22 and 10250 from the control plane, or SSH
-  from anywhere when Geass knows no control plane address. In a multi-site cluster, it also lets in udp 51820 from
-  anywhere. The firewall drops all other incoming traffic.
+- Geass makes the firewall `geass-<cluster>` one time. It lets in tcp 22 and 10250 from the addresses of your nodes
+  and of Geass. The firewall drops all other incoming traffic.
 - The machine gets a public IPv4 address and no IPv6 address. Hetzner releases the address when Geass deletes the
   server.
-- Hetzner is one of the two clouds where Geass can open the
-  [control plane firewall](/docs/guides/node-pools/#let-geass-open-the-control-plane). Geass adds rules with the
-  description `geass-access` to the firewall that you name, and removes them when the machine goes.
-
-## Linode (Akamai Cloud)
-
-**Boundary.** An account that only Geass uses.
-
-**Credentials.** A personal access token with read and write access to Linodes, Firewalls, and IPs. To make the token,
-go to **Profile** → **API Tokens**.
-
-**Region and sizes.** A region ID that supports Metadata, for example `us-east`, `us-ord`, `us-iad`, `us-lax`,
-`eu-west`, `eu-central`, `ap-south`, `ap-northeast`, or `ap-southeast`. A region is required, in the pool or in the
-connection. Sizes are Linode types, for example `g6-standard-2`. The list leaves out GPU types and types that a region
-does not sell.
-
-**Settings.** `firewallId` attaches your own Cloud Firewall, by its number. Geass changes nothing in that firewall.
-
-**Worth knowing.**
-
-- Geass sets up the machine through Linode Metadata, which only some regions support. In a region without Metadata,
-  Geass fails with a clear message, and makes no machine.
-- Geass asks for legacy configuration interfaces, so that it can attach a firewall when it creates the machine. An
-  account whose `interfaces_for_new_linodes` setting is `linode_only` refuses this. The message tells you what to
-  change. The connection always has a warning about this setting.
-- Linode needs a root password to create from an image. Geass sends a random password that it never stores or shows.
-  The machine turns password login off.
-- Billing is hourly, rounded up. Linode releases the addresses and deletes the disks of a deleted Linode.
-- The check cannot see the scopes of a token. A token that cannot write Linodes or Firewalls passes the check.
-
-## Oracle Cloud
-
-**Boundary.** A compartment that only Geass uses.
-
-**Credentials.** An API signing key. You need these values:
-
-- The RSA key of a user, **without a passphrase**.
-- The tenancy OCID and the user OCID of that user.
-- The fingerprint of the key (`aa:bb:cc:...`).
-- The OCID of the compartment (`ocid1.compartment...`, or `ocid1.tenancy...` for the root).
-
-The user must have these permissions:
-
-- Manage instance-family in that compartment.
-- Use virtual-network-family in that compartment.
-- List the availability domains of the tenancy. If you set `availabilityDomain`, the user does not need this
-  permission.
-
-The clock of the cluster must be within five minutes of the clock of Oracle. A wrong clock makes every request fail
-with 401.
-
-**Region and sizes.** A region identifier, for example `eu-frankfurt-1`, `us-ashburn-1`, `uk-london-1`, or
-`ap-sydney-1`. Geass supports only the commercial realm. For a fixed shape, a size is the shape name
-(`VM.Standard2.2`). For a Flex shape, a size is `SHAPE:OCPUS:MEMORY_GB`, for example `VM.Standard.E4.Flex:2:8`. An OCPU
-is two vCPUs on x86 and one vCPU on Arm. The Oracle API gives no prices.
-
-**Settings.** These are the settings:
-
-- `subnetId` is required. The subnet must allow a public address.
-- `availabilityDomain` is a name, for example `Uocm:EU-FRANKFURT-1-AD-1`. By default, Geass tries the first
-  availability domain. When that domain has no capacity, Geass tries the others.
-- `imageId`.
-- `nsgId`: network security groups, separated by commas.
-- `diskSizeGb`: at least 50.
-
-**Worth knowing.**
-
-- **Geass does not change the network.** The security list of the subnet, or the group in `nsgId`, must let in tcp 22
-  and 10250 from the control plane. In a multi-site cluster, it must also let in udp 51820. If not, the machines never
-  join. The connection warns about this.
-- "Out of host capacity" is common in some regions. A pool with fallbacks moves on after three minutes. See
-  [Fallback sizes and regions](/docs/guides/node-pools/#fallback-sizes-and-regions).
-- Oracle bills per second, with a one-minute minimum.
-
-## OVHcloud Public Cloud
-
-**Boundary.** A Public Cloud project that only Geass uses. Geass uses the **Public Cloud** product, not the VPS
-product.
-
-**Credentials.** You need these values:
-
-- An OAuth2 service account: `clientId` and `clientSecret`. Make it with `POST /me/api/oauth2/client`, flow
-  `CLIENT_CREDENTIALS`. OVHcloud shows the secret one time only.
-- The ID of the project (`serviceName`, 32 hexadecimal characters).
-- The `endpoint` of your OVHcloud account: `eu` (the default), `ca`, or `us`.
-
-The service account has no rights until an IAM policy gives it rights on the project. It must be able to list flavors,
-images, and networks, and to create, read, and delete instances.
-
-**Region and sizes.** A Public Cloud region that the project has enabled, for example `GRA11`, `SBG5`, `RBX-A`,
-`BHS5`, `WAW1`, `DE1`, `UK1`, `SGP1`, or `SYD1`. **Turn on the region in the project first.** Geass never turns on a
-region. A size is the flavor name, for example `d2-4`, `b3-8`, or `c3-16`. The list gives no prices.
-
-**Settings.** These are the settings:
-
-- `imageId`. The default is Ubuntu 24.04 of the region.
-- `networkId`. The default is the public network of the project.
-- `userDataBase64`. If the machines do not set themselves up, set it to `true`.
-
-**Worth knowing.**
-
-- **Instances have no tags.** Geass writes ownership into the name of the machine: `geass-<c>-<p>-<a>-<node>`. Geass
-  never lists a machine whose name has another shape. The fixed part of the name is 24 characters, so
-  **keep pool names short**. OVHcloud might refuse a name longer than 63 characters.
-- **The Public Cloud API has no firewall.** Machines are behind the default security group of the project, which lets
-  everything in. The machines accept SSH only with the key of the cluster. If that is not enough, restrict the network
-  of the project yourself. The connection warns about this.
-- A new project cannot create instances until you add a payment method. This shows as a quota error.
-- Billing is hourly, for every hour that started.
-
-## Scaleway
-
-**Boundary.** One Scaleway project that only Geass uses.
-
-**Credentials.** The **secret key** of an API key, and the ID of the project. Geass does not need the access key. Give
-the key an IAM policy with `InstancesFullAccess` and `BlockStorageFullAccess` on that project only. Scaleway refuses a
-key without a policy for the project with 403.
-
-**Region and sizes.** A zone: `fr-par-1`, `fr-par-2`, `fr-par-3`, `nl-ams-1`, `nl-ams-2`, `nl-ams-3`, `pl-waw-1`,
-`pl-waw-2`, or `pl-waw-3`. A zone is required, in the pool or in the connection.
-
-**Settings.** `securityGroupId` uses your own security group instead of the group that Geass makes. `rootVolumeGb`
-sets the root volume for sizes that boot from block storage. The default is the size of the image, about 10 GB.
-
-**Worth knowing.**
-
-- If Geass makes a server and cannot start it, Geass deletes the server again. So a stock-out leaves nothing behind.
-- Scaleway keeps a block-storage root volume and a reserved address after a server is deleted. Both continue to bill.
-  So Geass deletes them too.
-- An API key can have an expiry date that Geass cannot read. Check the date in the console, and renew the key before
-  then. The connection has that warning.
-- The check cannot say whether a key can create servers. A read-only key passes the check.
-
-## UpCloud
-
-**Boundary.** A sub-account that only Geass uses. A sub-account cannot touch what the main account has.
-
-**Credentials.** Give one of these:
-
-- An API token (`ucat_...`). Make it for Geass, with the shortest life that you can renew, and a year at most.
-- The user name and password of a sub-account that has API access and can create servers and storage.
-
-When you give both, Geass uses the token.
-
-**Region and sizes.** A zone: `de-fra1`, `fi-hel1`, `fi-hel2`, `nl-ams1`, `uk-lon1`, `pl-waw1`, `es-mad1`, `se-sto1`,
-`us-nyc1`, `us-chi1`, `us-sjo1`, `sg-sin1`, or `au-syd1`. A zone is required, in the pool or in the connection. Sizes
-are UpCloud plans, for example `2xCPU-4GB`, with prices in the currency of your account.
-
-**Settings.** `diskGb` is the size of the disk. The default is what the plan includes, or 25 GB for a plan without a
-disk.
-
-**Worth knowing.**
-
-- The firewall is on each server. Rules take one to two minutes to apply. Geass shows the machine as pending until the
-  rules are in place. The rules end with a drop of all other traffic.
-- UpCloud deletes only a stopped server. So Geass stops the server, and then deletes it with its storage and backups.
-- **The token expires** within a year, and Geass cannot read the date. Record the date, and renew the token before
-  then.
-- The connection warns when the limits of the account restrict a pool: fewer than 8 CPU cores, or fewer than 5 public
-  IPv4 addresses.
-- A sub-account without the permission to create servers passes the check, and fails at the first machine.
-
-## Vultr
-
-**Boundary.** An account user that only Geass uses. Vultr API keys have no scopes. A key has the permissions of its
-user.
-
-**Credentials.** An API key from a user who can **provision** and manage **firewalls**. To make the key, go to
-**Account** → **API** → **Enable API**. The connection warns about a missing `provisioning` or `firewall` permission.
-If the key allows only some addresses, include the outgoing address of the server that runs Geass. If you do not,
-every call fails with 403.
-
-**Region and sizes.** A region ID, for example `fra`, `ams`, `lhr`, `cdg`, `sto`, `waw`, `mad`, `ewr`, `atl`, `ord`,
-`dfw`, `lax`, `sjc`, `sea`, `mia`, `yto`, `sgp`, `nrt`, `icn`, `syd`, or `bom`. A region is required. Sizes are Cloud
-Compute plans, for example `vc2-2c-4gb`. An hour costs the monthly price divided by 672.
-
-**Settings.** `firewallGroupId` attaches your own firewall group. Geass changes nothing in that group.
-
-**Worth knowing.**
-
-- The image is `Ubuntu 24.04 LTS x64`, unless the pool names another image by name or by numeric ID.
-- Geass finds its firewall group by the description `geass-<cluster>`. When rules change, Geass adds new rules before
-  it removes old ones. So a machine always keeps SSH.
-- Billing is hourly, with one hour at least.
-
 ## Your own service (webhook)
 
 Use a webhook for a provider that Geass has no driver for. For example, a hosting company with its own API, a
@@ -709,24 +487,19 @@ For each machine, Geass makes these things:
 - **Labels**: `geass-managed=true`, `geass-cluster`, `geass-pool`, and `geass-node`. Geass finds its machines by these
   labels. The labels also stop one Geass installation from touching the machines of another installation in the same
   account.
-- **A firewall**, for each cloud that has an API for one. The firewall lets in tcp 22 and 10250 from the control
-  plane, and udp 51820 in a multi-site cluster. Geass never edits a firewall that you name in the settings of a pool.
+- **A firewall**, for each cloud that has an API for one. The firewall lets in tcp 22 and 10250 from the addresses of
+  your nodes and of Geass. Geass never edits a firewall that you name in the settings of a pool.
 - **Nothing else that bills.** Geass makes no snapshots or backups. The disk and the address of a machine are deleted
   with it.
 
-The firewall of the control plane is different. Only AWS and Hetzner connections can change it, and only when you
-name it in a pool. See [Let Geass open the control plane](/docs/guides/node-pools/#let-geass-open-the-control-plane).
-
 ## Prices and billing
 
-The size list shows a price for an hour where the API of the cloud gives one. Amazon EC2, Google Cloud, Oracle Cloud,
-and OVHcloud give no price. The price is the list price of the machine, in the currency of the cloud, without tax.
+The size list shows a price for an hour where the API of the cloud gives one. Amazon EC2 gives no price. The price is the list price of the machine, in the currency of the cloud, without tax.
 The price does not include public IPv4 addresses, traffic, disks billed on their own line, or other charges.
 
 The estimated cost of a pool multiplies the price by the number of machines in the pool.
 
-Most clouds bill each started hour. Linode, OVHcloud, and Vultr do this. So a machine removed after ten minutes costs
-a full hour. Oracle Cloud bills per second, with a one-minute minimum. For the other clouds, read the terms of your
+Some clouds bill each started hour. So a machine removed after ten minutes costs a full hour. Read the terms of your
 provider. If the cloud bills each started hour, set **Keep every node at least** to 55 minutes on the pool. See
 [Node pools](/docs/guides/node-pools/#cost).
 
@@ -756,8 +529,8 @@ These things did **not** run, even at Amazon:
 - A cluster across two clouds.
 - A run longer than a few hours.
 
-**None of the other eleven drivers has run against a live account.** Each was written from the official API
-documentation of the provider, and tested against a simulation of that API. In practice, this means:
+**The DigitalOcean and Hetzner Cloud drivers have not run against a live account.** Each was written from the
+official API documentation of the provider, and tested against a simulation of that API. In practice, this means:
 
 - A provider can answer in a way that its documentation does not describe. It can also have a quota, a permission, or
   an image that the simulation does not know.
@@ -775,7 +548,7 @@ To try a cloud safely, do these steps:
 5. In the console of the cloud, make sure that nothing is left.
 6. Then increase the numbers.
 
-If something behaves differently from this page, [open an issue](https://github.com/degoke/geass/issues).
+If something behaves differently from this page, contact support at [rungeass.com](https://rungeass.com).
 
 ## Troubleshooting
 
@@ -783,10 +556,9 @@ If something behaves differently from this page, [open an issue](https://github.
 comes from the cloud. These are the usual causes:
 
 - A mistyped or revoked key.
-- An expired credential, for example the client secret of Azure or the token of UpCloud.
+- An expired credential.
 - A token without the correct scope or permission.
-- A key limited to addresses that do not include the outgoing address of Geass (Vultr).
-- A project, compartment, or resource group that does not exist, or that the credentials cannot see.
+- A project or team that does not exist, or that the credentials cannot see.
 
 **The connection is available, and the first machine fails.** The check could not test creation. Read the message of
 the machine on the pool page, or with `geass pools show NAME`. The message has the error of the cloud. Compare the
@@ -813,27 +585,10 @@ deleted at the cloud. Delete the pool or the machines first.
 delete the machines in the console of the cloud. When you remove a connection, Geass does not revoke its credentials
 at the cloud. Revoke them at the cloud too.
 
-## Under the hood
-
-- A connection for machines is a `GeassCloudConnection` in `geass-system`, with `Compute` in `spec.purposes` and no
-  `spec.project`. Its credentials are in the Secret `<name>-credentials`, with the keys from
-  [the table](#the-clouds). See [GeassCloudConnection](/docs/reference/resources/geass-cloud-connection/).
-- The `Ready` condition is `True` when the cloud accepts the credentials. It is `False` with `VerificationFailed` or
-  `CredentialsMissing` otherwise.
-- After you change a Secret by hand, run `geass connections verify NAME` to check it now.
-- To go from temporary credentials back to the key of an IAM user, you can also remove `sessionToken` and `expiresAt`
-  from the Secret.
-
-```bash title="Inspect connections"
-kubectl -n geass-system get geasscloudconnections
-kubectl -n geass-system get geasscloudconnection hetzner -o yaml
-```
-
 ## Related
 
 - [Node pools and autoscaling](/docs/guides/node-pools/)
-- [Add servers](/docs/getting-started/add-servers/)
+- [Connect a server](/docs/getting-started/add-servers/)
 - [Cloud connectors](/docs/guides/connectors/)
 - [Connect AWS](/docs/guides/connectors/aws/) (buckets and backups)
-- [Nodes at more than one provider](/docs/operations/multi-provider/)
 - [Security](/docs/operations/security/)

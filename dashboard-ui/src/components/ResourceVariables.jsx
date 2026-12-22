@@ -3,7 +3,8 @@ import { Group, Menu, Modal, Stack, Text } from "@mantine/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Braces, Database, Eye, EyeOff, HardDrive, Link2, MoreVertical, Plus, Search, X } from "lucide-react";
 import { action, api, list, resourceName } from "@/lib/api";
-import { canMutate } from "@/lib/dashboard";
+import { canMutate, isHosted } from "@/lib/dashboard";
+import { seal } from "@/lib/sealed";
 import { alertUser, alertError } from "@/lib/notify";
 import { Button, Checkbox, Field, Input, Muted, Select, Switch, Textarea } from "@/components/geass-ui";
 
@@ -132,7 +133,16 @@ export function ResourceVariables({ item, name, project, data, reload }) {
   const addVariable = async (event) => {
     event.preventDefault();
     const path = draft.secret ? `/apps/${name}/secrets/set` : `/apps/${name}/config/set`;
-    const ok = await run(path, { key: draft.key.trim(), value: draft.value }, "Variable saved");
+    let value = draft.value;
+    if (draft.secret && isHosted(data)) {
+      try {
+        value = await seal((await api("/api/secrets/key")).publicKey, value);
+      } catch (error) {
+        alertError(error.message);
+        return;
+      }
+    }
+    const ok = await run(path, { key: draft.key.trim(), value }, "Variable saved");
     if (ok) {
       setDraft({ key: "", value: "", secret: false });
       setAdding(false);

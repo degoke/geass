@@ -170,7 +170,7 @@ func newGitHubWorld(t *testing.T, opts worldOptions) *githubWorld {
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: platform.SystemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
-			ClusterRef: corev1.LocalObjectReference{Name: "default"}, Environments: []string{"production", "pr-12"},
+			Environments:        []string{"production", "pr-12"},
 			GitHubConnectionRef: &corev1.LocalObjectReference{Name: "shop-github"},
 		},
 		Status: geassv1alpha1.GeassProjectStatus{Conditions: ready},
