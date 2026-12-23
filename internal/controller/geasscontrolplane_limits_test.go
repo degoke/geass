@@ -36,6 +36,18 @@ func TestAControlPlaneHasLimitsUnlessItsSpecSetsThem(t *testing.T) {
 	require.Equal(t, "4Gi", k3s.Resources.Limits.Memory().String())
 }
 
+func TestAControlPlanesVolumeUsesTheHostsStorageClassUnlessItsSpecNamesOne(t *testing.T) {
+	own := "fast"
+	for want, class := range map[string]*string{"geass-customers": nil, own: &own} {
+		cp := testControlPlane()
+		cp.Spec.Storage.StorageClassName = class
+		r := controlPlaneReconciler(t, cp)
+		r.StorageClass = "geass-customers"
+		reconcileControlPlane(t, r, cp)
+		require.Equal(t, want, *controlPlaneStatefulSet(t, r).Spec.VolumeClaimTemplates[0].Spec.StorageClassName)
+	}
+}
+
 func TestAControlPlaneReachesOnlyDNSItselfAndHTTPSOnTheInternet(t *testing.T) {
 	r := controlPlaneReconciler(t, testControlPlane())
 	reconcileControlPlane(t, r, testControlPlane())

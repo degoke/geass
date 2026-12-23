@@ -108,7 +108,7 @@ func main() {
 	var dashboardAddr string
 	var lostNodeAfter time.Duration
 	var runControllers, runDashboard, runControlPlaneHost, outsideCluster bool
-	var operatorImage, secretsAgentImage, metricsStore, metricsTenant, consoleAddr string
+	var operatorImage, secretsAgentImage, metricsStore, metricsTenant, consoleAddr, storageClass string
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -144,6 +144,8 @@ func main() {
 	flag.StringVar(&operatorImage, "operator-image", "",
 		"The image of the Geass operator that the cluster's nodes can pull. "+
 			"With --control-planes, the image of each customer's operator.")
+	flag.StringVar(&storageClass, "control-plane-storage-class", "",
+		"The storage class of customers' datastores with --control-planes. Empty uses the cluster's default.")
 	flag.StringVar(&metricsStore, "metrics-store", "",
 		"The management server's VictoriaMetrics. With --control-planes, customers' operators send their metrics to it. "+
 			"With --outside-cluster, this operator sends its cluster's metrics to it and the dashboard reads them there.")
@@ -165,6 +167,7 @@ func main() {
 			probeAddr: probeAddr, leaderElect: enableLeaderElection, operatorImage: operatorImage,
 			secretsAgentImage: secretsAgentImage,
 			metricsStore:      metricsStore,
+			storageClass:      storageClass,
 			consoleAddr:       consoleAddr,
 		})
 		if err != nil {
@@ -740,6 +743,7 @@ type controlPlaneHostOptions struct {
 	operatorImage     string
 	secretsAgentImage string
 	metricsStore      string
+	storageClass      string
 	// consoleAddr is where the customers' console listens. "0" means no console.
 	consoleAddr string
 }
@@ -776,6 +780,7 @@ func runControlPlanes(ctx context.Context, restConfig *rest.Config, o controlPla
 		OperatorImage:     image,
 		SecretsAgentImage: o.secretsAgentImage,
 		MetricsStore:      o.metricsStore,
+		StorageClass:      o.storageClass,
 		HostNamespace:     strings.TrimSpace(string(namespace)),
 	}).SetupWithManager(mgr); err != nil {
 		return err

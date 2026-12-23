@@ -310,8 +310,9 @@ The test did not check a Git build, alerts, or function triggers. They use the s
 `geass install --management` makes a management server. It does what a normal install does, and also these steps:
 
 1. Before K3s starts, it raises the inotify limits in `/etc/sysctl.d/90-geass-control-planes.conf`.
-2. After the operator starts, it applies the GeassControlPlane CRD and `config/control-plane-host`, with the installer's own operator image. The build puts them in the installer as `pkg/installer/assets/control-plane-host.yaml`.
-3. With `--domain`, customers use `console.<domain>`, and each organization gets `<slug>.<domain>`. Point `console.<domain>` and `*.<domain>` at the management server.
+2. It makes and mounts the disk for customers' datastores. See "Limits on each control plane".
+3. After the operator starts, it applies the GeassControlPlane CRD and `config/control-plane-host`, with the installer's own operator image. The build puts them in the installer as `pkg/installer/assets/control-plane-host.yaml`.
+4. With `--domain`, customers use `console.<domain>`, and each organization gets `<slug>.<domain>`. Point `console.<domain>` and `*.<domain>` at the management server.
 
 `geass upgrade` also applies the host's manifests when the server has a host. The host then gives the new image to each customer's operator, after the customer's CRDs.
 
@@ -802,6 +803,17 @@ Customers share the management server. A customer is root on their own servers, 
 
 **CPU and memory.** A K3s server requests 100m CPU and 512 MiB, and is limited to 1 CPU and 1536 MiB. `GOMEMLIMIT` is 90% of the memory limit. `spec.resources` of the GeassControlPlane replaces all these values. The Litestream container is limited to 500m CPU and 512 MiB.
 
+**Disk.** Customers' datastores are on a disk of their own. The installer makes the image file `/var/lib/geass/customers.xfs` with half of the free space of the management server, and mounts it at `/var/lib/geass/customers`. The storage class `geass-customers` makes one folder for each volume, with an XFS project quota of the volume's size (2 GiB by default). So a customer can fill neither the disk of the management server nor the volume of another customer. The quotas can add up to more than the disk. A control plane whose volume is full refuses changes, but still answers reads. Logs and files outside the volume are limited to 1 GiB.
+
+To raise the limit of one customer, run these commands on the management server:
+
+```bash
+folder=$(ls -d /var/lib/geass/customers/*_geass-customers_data-<control plane>-0)
+sudo xfs_quota -x -c "limit -p bhard=4g $(stat -c %i "$folder")" /var/lib/geass/customers
+```
+
+An update makes the disk on a management server that has none. Control planes that exist keep their old volume, which has no limit. When the disk is not mounted, control planes wait for it. They do not start empty.
+
 **Network.** Each control plane has a NetworkPolicy with its name.
 
 | Direction | Allowed |
@@ -827,9 +839,15 @@ A local test ran K3s v1.35.5 in Docker as the management cluster, with one custo
 - With the `apiHost` policy, pods with the labels of Traefik, the customer's operator, and the host got in. Another customer's operator and an unlabeled pod did not.
 - A 40-second flood of large ConfigMaps and lists peaked at 1,358 MiB. The kernel killed nothing, the CPU was throttled, and the management API answered in 1 to 3 seconds.
 
+The disk test used K3s in Docker, the installer's script, and two control planes with volumes of 300 MiB:
+
+- When customer A's volume was full, A's writes failed with `database or disk is full`, and A's reads worked. Customer B and the management cluster could still write.
+- After the limit was raised, A's writes worked with no restart. Deleting B removed its folder.
+
 What is left:
 
-- The disk has no hard limit. K3s's local-path storage does not enforce the 2 GiB volume size.
+- No alert warns before a customer's volume or the disk of all customers is full.
+- The disk test ran in Docker, with a stand-in for systemd. The mount at the start of a real server was not tested.
 - The customer's operator has no network policy for outgoing connections.
 - The test did not cover a real management server, Traefik, a bucket, or a shared PostgreSQL.
 

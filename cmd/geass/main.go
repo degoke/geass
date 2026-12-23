@@ -190,6 +190,8 @@ func installSteps(opts installer.Options) ([]installer.Step, func() installer.Ne
 		&installer.NodePrerequisites{},
 		// A management server runs many K3s servers, which need more inotify instances than the default.
 		&installer.ManagementSysctl{Skip: !opts.Management.Enable},
+		// It keeps customers' datastores on a disk of their own.
+		&installer.CustomerDisk{Skip: !opts.Management.Enable},
 		// Ask whether the cluster's state is kept off this machine, and if so tell K3s so before it starts.
 		&installer.AskEtcdSnapshots{Choice: snapshots, Flag: opts.EtcdSnapshots.Enable, K3sVersion: k3sVersion},
 		&installer.WriteEtcdSnapshotsDropIn{Choice: snapshots, FirstServer: true},

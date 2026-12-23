@@ -16,6 +16,7 @@ resources:
 - rbac.yaml
 - manager.yaml
 - metrics.yaml
+- storage.yaml
 - alerting.yaml
 images:
 - name: controller

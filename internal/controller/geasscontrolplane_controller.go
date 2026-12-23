@@ -74,6 +74,8 @@ type GeassControlPlaneReconciler struct {
 	NewS3 func(region, endpoint, accessKey, secretKey string) S3ObjectDeleter
 	// HostNamespace is the control plane host's own namespace.
 	HostNamespace string
+	// StorageClass is for control planes whose spec names none. Empty means the cluster's default.
+	StorageClass string
 }
 
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geasscontrolplanes,verbs=get;list;watch;create;update;patch;delete
@@ -412,13 +414,17 @@ func (r *GeassControlPlaneReconciler) ensureStatefulSet(ctx context.Context, cp 
 			if cp.Spec.Storage.Size != nil {
 				size = *cp.Spec.Storage.Size
 			}
+			class := cp.Spec.Storage.StorageClassName
+			if class == nil && r.StorageClass != "" {
+				class = &r.StorageClass
+			}
 			sts.Spec.Selector = &metav1.LabelSelector{MatchLabels: labels}
 			sts.Spec.ServiceName = cp.Name
 			sts.Spec.VolumeClaimTemplates = []corev1.PersistentVolumeClaim{{
 				ObjectMeta: metav1.ObjectMeta{Name: "data", Labels: labels},
 				Spec: corev1.PersistentVolumeClaimSpec{
 					AccessModes:      []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
-					StorageClassName: cp.Spec.Storage.StorageClassName,
+					StorageClassName: class,
 					Resources:        corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: size}},
 				},
 			}}

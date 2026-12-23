@@ -34,7 +34,9 @@ func controlPlaneResources(cp *geassv1alpha1.GeassControlPlane) corev1.ResourceR
 func requirements(cpu, memory, maxCPU, maxMemory string) corev1.ResourceRequirements {
 	return corev1.ResourceRequirements{
 		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(cpu), corev1.ResourceMemory: resource.MustParse(memory)},
-		Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(maxCPU), corev1.ResourceMemory: resource.MustParse(maxMemory)},
+		Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(maxCPU), corev1.ResourceMemory: resource.MustParse(maxMemory),
+			// Logs and files outside the volume.
+			corev1.ResourceEphemeralStorage: resource.MustParse("1Gi")},
 	}
 }
 

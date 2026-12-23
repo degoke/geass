@@ -33,6 +33,8 @@ new version.
   datastore. The key is kept apart from the datastore and its backups.
 - **Limits on each hosted control plane.** Each customer's K3s server has a CPU limit and a memory limit. A network policy
   keeps it away from the management cluster's API, its internal services, and the cloud's instance credentials.
+- **A disk limit for each customer.** A management server keeps customers' datastores on a disk of their own, with a quota
+  for each customer. The installer reserves half of the free space for it, and needs at least 8 GiB free.
 - **Fleet alerts.** The management server watches every customer's control plane, operator, and datastore backups,
   and alerts the Geass team in Slack. Set the webhook with `GEASS_ALERTS_SLACK_WEBHOOK_FILE`.
 - **API keys and `geass login` on Better Auth.** On Geass, API keys and deploy hooks are Better Auth API keys of the
