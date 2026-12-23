@@ -1,18 +1,17 @@
 ---
 title: "Connect a server"
-description: "Connect a server that you have over SSH, or have Geass create one at a cloud. Give it a region, a site, and tags, watch it join, and remove it."
+description: "Connect a server that you have with one command, or have Geass create one in your AWS account. Then watch it join, give it a region, and remove it."
 ---
 
-Your apps, databases, and buckets run on your own servers. Geass connects to each server over SSH, installs the agent
-that the server needs, and adds the server to your cluster. You can add two kinds of server:
+Your apps, databases, and buckets run on your own servers. You can add a server in two ways:
 
-- **A server that you have.** Any Linux server that Geass can reach over SSH.
-- **A cloud machine.** Geass creates the machine at a cloud for you. It costs money until you remove the server.
+- **Run a command on a server that you have.** The command sets up the server and connects it to your organization.
+- **Create the server in your AWS account.** Geass creates the machine for you. AWS bills you for it until you remove
+  the server.
 
-When you connect your first server, Geass creates the control plane of your cluster on its own machines. Then Geass makes
-your dashboard. Your servers run only your work and the parts that it needs.
+Your servers run only your work and the parts that it needs. The dashboard runs on Geass machines.
 
-When the cluster first has two servers, Geass turns on replicated storage. Databases that you create after that keep
+When you first have two servers, Geass turns on replicated storage. Databases that you create after that keep
 copies on more than one server. See [Storage and volumes](/docs/guides/storage/).
 
 For machines that come and go with the load, use a [pool](/docs/guides/node-pools/) instead. To keep your databases
@@ -20,36 +19,25 @@ running when a server is lost, see [High availability](/docs/operations/high-ava
 
 ## Before you start
 
-You must be an admin. A cloud machine needs a [connection for machines](/docs/guides/connectors/clouds/), and Geass
-opens some network paths for it. See [How a machine joins](/docs/guides/node-pools/#how-a-machine-joins).
-
-A server that you have needs these items:
+You must be an owner or an admin of the organization. A server that you have needs these items:
 
 - A Linux server that meets the [requirements](/docs/getting-started/requirements/).
-- A user that is `root`, or a user that can run `sudo` without a password.
-- An SSH private key without a passphrase. Put its public key in `authorized_keys` of that user on the server. Use a
-  key that you make only for Geass:
-
-  ```bash
-  ssh-keygen -t ed25519 -N "" -C geass-worker -f ./geass-worker
-  ```
-
-- These network paths, open in the firewall of your provider and on the new server. Geass does not open them:
+- Access as `root`, or as a user that can run `sudo`.
+- These network paths, open in the firewall of your provider and on the server. Geass does not open them:
 
 | From | To | Port | Why |
 | --- | --- | --- | --- |
-| Geass | The new server | 22/tcp, or your SSH port | Geass installs and removes the agent over SSH. |
-| The new server | The internet | Outbound TCP | The server connects to your control plane, and downloads the software and the container images. |
+| The new server | The internet | Outbound HTTPS | The server connects to Geass, and downloads the software and the container images. |
 | The internet | The new server | 80/tcp and 443/tcp | Web traffic to your services. |
 | Every server | Every other server | 8472/udp | The private network between servers. |
 | Every server | Every other server | 10250/tcp | Metrics of the services on each server. |
 
-The server needs no inbound port for the control plane. Its agent opens an outbound connection to the control plane.
+The server needs no inbound port for Geass itself. It opens an outbound connection to Geass. You need the last two paths
+only when you have more than one server.
 
 ## Connect your first server
 
-Before your organization has a server, the console shows **Add your first server**. Only an owner or an admin can add a
-server. You can run a command on a server that you have, or let Geass create the server in your AWS account.
+Before your organization has a server, the console shows **Add your first server**.
 
 ### Run a command on a server that you have
 
@@ -57,10 +45,11 @@ server. You can run a command on a server that you have, or let Geass create the
 2. Click **Run a command**, and then click **Show the command**.
 3. Click **Copy**. The command works one time, for one hour.
 4. On the server, run the command as root.
-5. Wait until the console shows your projects. The first server takes a few minutes, because Geass also starts your
-   cluster.
+5. Wait until the console shows your projects. The first server takes a few minutes, because Geass also
+   prepares your organization.
 
-To add more servers, open **Cluster**, and click **Add server** under **Nodes**. Then do steps 3 to 5 again.
+To add more servers, open **Settings** → **Usage**, and click **Add server** under **Nodes**. Then click **Show the
+command**, and do steps 3 and 4 again. Each server needs a new command.
 
 ### Create the server in your AWS account
 
@@ -76,64 +65,56 @@ instance is billed to your AWS account until you remove the server.
 5. When the stack shows `CREATE_COMPLETE`, open its **Outputs** tab, and copy the value of **RoleArn**.
 6. In the Geass console, paste the value into **Role ARN**.
 7. Select the **Region** and the **Size** of the server.
-8. Click **Create server**. Geass checks the role, starts your cluster, and then creates the server.
+8. Click **Create server**. Geass checks the role, prepares your organization, and then creates the server.
 
 The default in step 7 is **Africa (Lagos), Local Zone**. Lagos sells fewer sizes than a region, at higher prices. To put
 the server in a different place, select another region. If the Africa (Cape Town) Region is off in your AWS account,
 Geass turns it on first. This can take a few minutes. See [Local Zones](/docs/guides/connectors/clouds/#local-zones).
 
-The connection is named `aws` in **Settings** → **Connectors**. To add more servers to the same account, use it in
-**Add server**. To stop Geass from using your account, remove your servers, and then delete the `geass` stack.
+The connection is named `aws` in **Settings** → **Connectors**. To add more servers to the same account,
+use it from the command line. See [Create a cloud machine](#create-a-cloud-machine). To stop Geass from using your account, remove your servers, and then delete the `geass` stack.
 
-## Add a server from the dashboard or the command line
+## Add a server from the command line
 
-1. Open **Settings**, and then **Usage**.
-2. In **Nodes**, click **Add server**.
-3. Under **Where does the server come from?**, select **A server I have** or **A cloud machine**.
-4. Complete the form, as the next lists tell you.
-5. Click **Add server**. Geass creates nothing before this step.
+The `geass` command line can also add a server, for example from a script. Geass then connects to the server over SSH and
+sets it up. Use this way when you want Geass to set up the server again by itself after a problem.
 
-For **A server I have**, enter these values:
+### Connect a server over SSH
 
-- **Name**: lowercase letters, numbers, and hyphens. Geass uses it as the name of the server.
-- **Address**: the address where Geass reaches the server over SSH.
-- **SSH user**: `root`, or a user with passwordless `sudo`.
-- **SSH port**: only if the port is not 22.
-- **SSH private key**: the whole private key. The dashboard never shows the key again.
-- **Host keys**: optional, but recommended. See
-  [Pin the server's host key](#pin-the-servers-host-key-recommended).
+The server needs these items, and also the items in [Before you start](#before-you-start):
 
-For **A cloud machine**, select the **Cloud connection** and the **Machine size**. **Region** and **Image** are optional.
-The form shows the price for an hour where the cloud gives one. If you leave **Name** empty, Geass makes a name.
+- The SSH port, open to Geass.
+- A user that is `root`, or a user that can run `sudo` without a password.
+- An SSH private key without a passphrase. Put its public key in `authorized_keys` of that user on the server. Use a
+  key that you make only for Geass:
+
+  ```bash
+  ssh-keygen -t ed25519 -N "" -C geass-worker -f ./geass-worker
+  ```
+
+Then add the server:
+
+```bash
+geass servers add edge-1 --address 198.51.100.7 --ssh-user root \
+  --ssh-key-file ./geass-worker --known-hosts-file ./known_hosts --tag edge
+```
+
+To keep databases, buckets, and volumes off the server, add `--storage none`. The first server with `--storage none`
+restarts every service one time. See [`geass servers`](/docs/reference/cli/) for every flag.
+
+### Create a cloud machine
+
+A cloud machine needs a [connection for machines](/docs/guides/connectors/clouds/). List the sizes and prices first:
+
+```bash
+geass sizes --connection hetzner --region fsn1 --min-vcpus 2 --min-memory 4 --limit 10
+geass servers add --connection hetzner --region fsn1 --size cx23
+```
 
 :::caution
 A cloud machine is billed to your account at the cloud until you remove the server. The creation of machines is
 experimental. See [Cloud connections for machines](/docs/guides/connectors/clouds/#how-far-to-trust-it).
 :::
-
-Both kinds of server have these settings:
-
-- **Data on this server**: `Allow` lets databases, buckets, and volumes run on the server. `None` keeps them off, so only
-  services run there. The default is `Allow`.
-- **Placement**: an optional region, site, and tags. See
-  [Set a server's region, site, and tags](#set-a-servers-region-site-and-tags).
-
-When you add the first server with **Data on this server** set to `None`, every service restarts one time. The same happens when you create the first
-pool. After that, services can run on servers that hold no data.
-
-### From the command line
-
-```bash
-# A server that you have
-geass servers add edge-1 --address 198.51.100.7 --ssh-user root \
-  --ssh-key-file ~/.ssh/geass_ed25519 --known-hosts-file ./known_hosts --tag edge
-
-# A cloud machine: list the sizes and prices first
-geass sizes --connection hetzner --region fsn1 --min-vcpus 2 --min-memory 4 --limit 10
-geass servers add --connection hetzner --region fsn1 --size cx23
-```
-
-To keep data off the server, add `--storage none`. See [`geass servers`](/docs/reference/cli/) for every flag.
 
 ### Pin the server's host key (recommended)
 
@@ -154,7 +135,7 @@ machine that answers. To pin the server, give Geass its host keys:
    ```
 
 3. Compare the fingerprint with the one on the server itself or in the console of your provider.
-4. Paste the contents of `known_hosts` into **Host keys**, or give the file with `--known-hosts-file`.
+4. Give the file with `--known-hosts-file`.
 
 With host keys, Geass refuses a machine that shows a different key. It refuses before it sends anything. These rules
 apply:
@@ -174,21 +155,24 @@ The **Status** column shows where the server is:
 | --- | --- |
 | **Waiting** | Geass has not started to join the server. |
 | **Creating machine** | The cloud starts the machine. Only cloud machines have this status. |
-| **Joining** | Geass installs K3s on the server, or waits for the server to register. |
-| **Ready** | The server joined the cluster. |
+| **Joining** | Geass installs its software on the server, or waits for the server to connect. |
+| **Ready** | The server joined, and it can run your work. |
 | **Failed** | The server did not join. The **Status** column shows the error. |
 
 The footer of the left rail shows one bar for each server that joined, and the number of servers. From a terminal,
 run `geass servers list`. It prints the same statuses and the error of each server that failed. `geass nodes list`
 also lists a server that has not joined.
 
-While a new server starts, the cluster can briefly report that it is not ready. Do not deploy during that time.
+While a new server starts, Geass can briefly report that it is not ready. Do not deploy during that time.
 
 If the server does not reach **Ready** after 10 minutes, see [Troubleshooting](#troubleshooting).
 
 ## Fix a server that did not join
 
-When a server fails, Geass stops and waits for you. It does not try again by itself.
+This section is about servers that Geass added over SSH or created at a cloud. When one fails, Geass stops and waits for
+you. It does not try again by itself.
+
+If the command failed on a server that you have, read its output, fix the cause, and run a new command.
 
 1. Open **Settings**, and then **Usage**.
 2. In **Nodes**, find the server. Read the error in the **Status** column.
@@ -198,11 +182,11 @@ When a server fails, Geass stops and waits for you. It does not try again by its
 From a terminal, run `geass servers list` to read the error. After you fix the cause, run `geass servers retry NAME`.
 
 You can retry only a server that failed. A server that is **Waiting**, **Creating machine**, or **Joining** is still in
-progress. If you cannot fix the cause, remove the server, and add it again. See [Remove a node](#remove-a-node).
+progress. If you cannot fix the cause, remove the server, and add it again. See [Remove a server](#remove-a-server).
 
 ### Update the host keys of a server
 
-A server that you have shows **Update host keys** in its menu. Use it when you rebuilt the machine, or when the
+A server that Geass added over SSH shows **Update host keys** in its menu. Use it when you rebuilt the machine, or when the
 error says `is not the key recorded in known_hosts`. A cloud machine does not have this action, because Geass records
 its host key itself.
 
@@ -227,7 +211,7 @@ host keys that list no key for the address of the server.
 Experimental. This feature has not yet run across two cloud providers.
 :::
 
-Placement groups servers, so that you can keep a project on part of the cluster. A server has these placement values:
+Placement groups servers, so that you can keep a project on some of your servers. A server has these placement values:
 
 - An optional **Region**.
 - An optional **Site**: the provider or the location in the region, for example `aws-eu-north-1`.
@@ -239,7 +223,7 @@ Placement groups servers, so that you can keep a project on part of the cluster.
 4. To keep all other work off the server, turn on **Reserve this node for `<tag>`**. A reserved server runs only work
    that asks for that tag.
 5. To make a tag a compliance tag, turn on **`<tag>` is a compliance tag** under **Compliance tags**. See
-   [Compliance node tags](/docs/guides/compliance-tags/).
+   [Compliance tags](/docs/guides/compliance-tags/).
 6. Click **Save**.
 
 Values contain lowercase letters, numbers, and hyphens, with at most 40 characters. They cannot start or end with a
@@ -251,9 +235,24 @@ replaces all of the placement of the server, so name every tag that the server m
 
 For how projects use placement, see [Scaling and placement](/docs/guides/scaling-and-placement/).
 
-## Remove a node
+## Remove a server
 
-To remove a server that you added, open its menu in the **Nodes** table, and select **Remove**. Enter the name of the
+How you remove a server depends on how you added it.
+
+### A server that you added with the command
+
+On the server, run this command. It stops everything that Geass runs on the server, and removes the software:
+
+```bash
+sudo /usr/local/bin/k3s-agent-uninstall.sh
+```
+
+Move or back up the data on the server first. The **Nodes** table still shows the server, as **Not ready**. **Remove** in its
+menu does not work for a server that you added this way.
+
+### A server that Geass added over SSH or created at a cloud
+
+Open the menu of the server in the **Nodes** table, and select **Remove**. Enter the name of the
 server to confirm. From a terminal, run `geass servers remove NAME`. You can also remove a server that failed to join.
 To remove a server of a pool, change the pool.
 
@@ -270,18 +269,14 @@ The **Remove server** dialog lists the data that is on the server and nowhere el
 - A volume with a single copy.
 
 For a server that you have, Geass connects over SSH, removes its software from the server, and takes the server out of
-the cluster. Geass does not move services off the server first. They stop, and then start on other servers. Geass does
+your organization. Geass does not move services off the server first. They stop, and then start on other servers. Geass does
 not delete anything else on the server.
 
 For a cloud machine, Geass moves the services off for up to five minutes. Then Geass deletes the machine at the cloud,
 with the data on its disk.
 
-If the server was unreachable during the removal, its software stays on it, and the server can join the cluster again.
-To clean up such a server, run this command on it:
-
-```bash
-sudo /usr/local/bin/k3s-agent-uninstall.sh
-```
+If the server was unreachable during the removal, its software stays on it, and the server can join again. To clean up such
+a server, run `sudo /usr/local/bin/k3s-agent-uninstall.sh` on it.
 
 ## Troubleshooting
 
@@ -294,13 +289,13 @@ same error. An error has the form `step <name> failed: <error>`, with the output
 | `unable to authenticate` | The user or the key is wrong, or the public key is not in `authorized_keys` of that user. |
 | `this private key is passphrase protected` | Make a key without a passphrase. |
 | `sudo: a password is required` | Give the user passwordless `sudo`, or use `root`. |
-| `check-cluster-reachable failed` | The new server cannot reach your control plane. Allow outbound TCP connections from the server. |
+| `check-cluster-reachable failed` | The new server cannot reach Geass. Allow outbound TCP connections from the server. |
 | `is not the key recorded in known_hosts` or `is not listed in known_hosts` | The machine is not the one that you pinned, the machine was rebuilt, or the entry is for another address or port. Check the fingerprint on the machine, and update the host keys. |
 | `known_hosts uses the @revoked marker`, `has hashed host names`, or `has no host keys in it` | Replace the host keys with plain lines from `ssh-keyscan`. |
 | `step check-curl failed` | The server has no `curl` and no `apt-get`. Install `curl`. |
 
-If the server stays at `Joining`, the agent installed but did not register. Usually outbound traffic from the server is
-blocked, or a server with that name already exists. To read the log of the agent, run `sudo journalctl -u k3s-agent` on
+If the server does not become ready, the Geass software is installed but did not connect. Usually outbound traffic from the server is
+blocked, or a server with that name already exists. To read the log of that software, run `sudo journalctl -u k3s-agent` on
 the server.
 
 After you fix the cause, click **Retry**, or run `geass servers retry NAME`. See
@@ -308,24 +303,27 @@ After you fix the cause, click **Retry**, or run `geass servers retry NAME`. See
 
 ## What Geass does on the server
 
-Geass runs these steps on the new server over SSH, through `sudo -n` unless the user is `root`:
+The command and Geass do the same work on a new server. Over SSH, Geass shows the name of each step in its errors, and uses
+`sudo -n` unless the user is `root`:
 
 1. `check-curl`: installs `curl` with `apt-get` if it is missing.
 2. `install-iscsi`: installs the iSCSI initiator for replicated volumes. A failure does not stop the join.
-3. `check-cluster-reachable`: checks that the server reaches your control plane.
+3. `check-cluster-reachable`: checks that the server reaches Geass.
 4. `write-k3s-config`: writes `/etc/rancher/k3s/config.yaml` with the placement of the server.
-5. `install-k3s` and `enable-k3s`: install and start the K3s agent with the join token of your cluster.
+5. `install-k3s` and `enable-k3s`: install and start the software that connects the server, with the join token of your
+   organization.
 
 The join token is on the command line of the install, so local users of the new server can see it while the install
 runs.
 
-Geass installs a `Ready` server again when it disappears, or stays not ready for more than five minutes. This needs the
-SSH key and SSH access to still work.
+Geass sets up a server that it added over SSH again when the server disappears, or stays not ready for more than five
+minutes. This needs the SSH key and SSH access to still work. Geass cannot do this for a server that you added with the
+command.
 
 ## Related
 
 - [Server requirements](/docs/getting-started/requirements/)
-- [Node pools and autoscaling](/docs/guides/node-pools/)
+- [Server pools and autoscaling](/docs/guides/node-pools/)
 - [Scaling and placement](/docs/guides/scaling-and-placement/)
 - [High availability](/docs/operations/high-availability/)
 - [Storage](/docs/guides/storage/)
