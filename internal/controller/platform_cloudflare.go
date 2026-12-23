@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,7 @@ const cloudflaredImage = "cloudflare/cloudflared:2024.10.0"
 func (r *GeassPlatformConfigReconciler) reconcileCloudflare(ctx context.Context, config *geassv1alpha1.GeassPlatformConfig) (time.Duration, error) {
 	logger := log.FromContext(ctx)
 	if !platform.CloudflareConfigured(*config) {
+		r.tunnel.forget()
 		if err := r.deleteCloudflared(ctx); err != nil {
 			return platform.RequeueAfterDomainVerify, err
 		}
@@ -40,6 +42,10 @@ func (r *GeassPlatformConfigReconciler) reconcileCloudflare(ctx context.Context,
 		if err := r.deleteCloudflared(ctx); err != nil {
 			return platform.RequeueAfterDomainVerify, err
 		}
+		if r.DashboardElsewhere {
+			return r.reconcileServiceRecords(ctx, config)
+		}
+		r.tunnel.forget()
 		message := "Cloudflare API connected; dashboard DNS is managed via Cloudflare when a domain is saved"
 		if platform.RootDomainFromConfig(*config) != "" {
 			if err := r.ensureCloudflareDashboardIngressDNS(ctx, config); err != nil {
@@ -68,6 +74,7 @@ func (r *GeassPlatformConfigReconciler) reconcileCloudflare(ctx context.Context,
 	if err != nil {
 		return platform.RequeueAfterDomainVerify, err
 	}
+	dnsHosts = hostsInZone(dnsHosts, creds)
 	fingerprint := tunnelFingerprint(creds, rules, dnsHosts)
 	if wait, inSync := r.tunnel.inSync(fingerprint, r.clock()); inSync {
 		return wait, nil
@@ -80,7 +87,11 @@ func (r *GeassPlatformConfigReconciler) reconcileCloudflare(ctx context.Context,
 		return platform.RequeueAfterDomainVerify, err
 	}
 
-	tunnel, err := cf.FindOrCreateTunnel(ctx, platform.CloudflareTunnelName)
+	name, err := r.tunnelName(ctx)
+	if err != nil {
+		return platform.RequeueAfterDomainVerify, err
+	}
+	tunnel, err := cf.FindOrCreateTunnel(ctx, name)
 	if err != nil {
 		_ = r.setCloudflareReady(ctx, config, metav1.ConditionFalse, "TunnelError", "Could not create Cloudflare tunnel")
 		return platform.RequeueAfterDomainVerify, err
@@ -103,18 +114,14 @@ func (r *GeassPlatformConfigReconciler) reconcileCloudflare(ctx context.Context,
 		_ = r.setCloudflareReady(ctx, config, metav1.ConditionFalse, "TunnelConfigError", "Could not update Cloudflare tunnel routes")
 		return platform.RequeueAfterDomainVerify, err
 	}
-	dnsComplete := true
-	for _, host := range dnsHosts {
-		if err := cf.EnsureCNAMERecord(ctx, creds.ZoneID, host, tunnelCNAME); err != nil {
-			logger.Info("Could not ensure Cloudflare DNS record", "host", host, "error", err)
-			dnsComplete = false
-		}
-	}
+	taken, dnsComplete := ensureRecords(ctx, dnsHosts, func(host string) error {
+		return cf.EnsureCNAMERecord(ctx, creds.ZoneID, host, tunnelCNAME)
+	})
 
 	if err := r.patchCloudflareTunnelSpec(ctx, config, tunnel.ID, tunnelCNAME); err != nil {
 		return platform.RequeueAfterDomainVerify, err
 	}
-	_ = r.setCloudflareReady(ctx, config, metav1.ConditionTrue, "Ready", "Cloudflare tunnel connector is running")
+	_ = r.setRecordsReady(ctx, config, "Cloudflare tunnel connector is running", taken)
 	if !dnsComplete {
 		// A record that could not be made is tried again soon, not at the next resync.
 		return platform.RequeueAfterDomainVerify, nil
@@ -241,6 +248,8 @@ func (r *GeassPlatformConfigReconciler) cloudflareIngressRules(ctx context.Conte
 	if err := r.List(ctx, apps, client.InNamespace(platform.SystemNamespace)); err != nil {
 		return nil, nil, err
 	}
+	// The cache lists in any order, and the order is part of what is compared with the last sync.
+	slices.SortFunc(apps.Items, func(a, b geassv1alpha1.GeassApp) int { return strings.Compare(a.Name, b.Name) })
 	for _, app := range apps.Items {
 		host := strings.TrimSpace(app.Spec.Ingress.Host)
 		if host == "" {

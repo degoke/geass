@@ -1,5 +1,6 @@
 ---
 import Logo from "./Logo.astro";
+import { signUpUrl } from "../../lib/site";
 ---
   <section class="terms grid-bg" id="terms" aria-labelledby="terms-title">
     <div class="contract">
@@ -32,7 +33,7 @@ import Logo from "./Logo.astro";
       <div class="contract-sign">
         <Logo alt="" height="34" width="129" />
         <span class="line" aria-hidden="true"></span>
-        <a class="btn btn-primary" href="#start">Sign: get started</a>
+        <a class="btn btn-primary" href={signUpUrl}>Sign: get started</a>
       </div>
     </div>
   </section>

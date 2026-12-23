@@ -17,6 +17,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -73,6 +74,8 @@ type GeassControlPlaneReconciler struct {
 	NewS3 func(region, endpoint, accessKey, secretKey string) S3ObjectDeleter
 	// HostNamespace is the control plane host's own namespace.
 	HostNamespace string
+	// StorageClass is for control planes whose spec names none. Empty means the cluster's default.
+	StorageClass string
 }
 
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geasscontrolplanes,verbs=get;list;watch;create;update;patch;delete
@@ -175,6 +178,9 @@ func (r *GeassControlPlaneReconciler) reconcile(ctx context.Context, cp *geassv1
 		}
 	}
 	setBackupsCondition(cp, backup)
+	if err := r.ensureNetworkPolicy(ctx, cp, backup); err != nil {
+		return ctrl.Result{}, "", err
+	}
 	sts, err := r.ensureStatefulSet(ctx, cp, version, svc.Spec.ClusterIP, port, backupHash)
 	if err != nil {
 		return ctrl.Result{}, "", err
@@ -408,13 +414,17 @@ func (r *GeassControlPlaneReconciler) ensureStatefulSet(ctx context.Context, cp 
 			if cp.Spec.Storage.Size != nil {
 				size = *cp.Spec.Storage.Size
 			}
+			class := cp.Spec.Storage.StorageClassName
+			if class == nil && r.StorageClass != "" {
+				class = &r.StorageClass
+			}
 			sts.Spec.Selector = &metav1.LabelSelector{MatchLabels: labels}
 			sts.Spec.ServiceName = cp.Name
 			sts.Spec.VolumeClaimTemplates = []corev1.PersistentVolumeClaim{{
 				ObjectMeta: metav1.ObjectMeta{Name: "data", Labels: labels},
 				Spec: corev1.PersistentVolumeClaimSpec{
 					AccessModes:      []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
-					StorageClassName: cp.Spec.Storage.StorageClassName,
+					StorageClassName: class,
 					Resources:        corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: size}},
 				},
 			}}
@@ -470,6 +480,8 @@ func controlPlanePodSpec(cp *geassv1alpha1.GeassControlPlane, version, clusterIP
 		{Name: "K3S_AGENT_TOKEN", ValueFrom: tokenRef(controlPlaneAgentPassword)},
 		{Name: "GOGC", Value: "50"},
 	}
+	resources := controlPlaneResources(cp)
+	env = append(env, goMemoryLimit(resources)...)
 	if ds := cp.Spec.Datastore; ds != nil {
 		ref := ds.EndpointSecretRef
 		env = append(env, corev1.EnvVar{Name: "K3S_DATASTORE_ENDPOINT", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &ref}})
@@ -500,7 +512,7 @@ func controlPlanePodSpec(cp *geassv1alpha1.GeassControlPlane, version, clusterIP
 			Args:         args,
 			Env:          env,
 			Ports:        []corev1.ContainerPort{{Name: "https", ContainerPort: controlPlaneAPIPort, Protocol: corev1.ProtocolTCP}},
-			Resources:    cp.Spec.Resources,
+			Resources:    resources,
 			VolumeMounts: []corev1.VolumeMount{data},
 			ReadinessProbe: &corev1.Probe{
 				ProbeHandler:     corev1.ProbeHandler{Exec: &corev1.ExecAction{Command: []string{"kubectl", "get", "--raw=/readyz"}}},
@@ -594,6 +606,7 @@ func (r *GeassControlPlaneReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
 		Owns(&corev1.Secret{}).
+		Owns(&networkingv1.NetworkPolicy{}).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(controlPlaneOfAuthSecret)).
 		Named("geasscontrolplane").
 		Complete(r)

@@ -21,6 +21,7 @@ import {
   Variable,
   Webhook,
 } from "lucide-react";
+import { copyToClipboard } from "@/lib/clipboard";
 import { action, resourceDisplayName, resourceName } from "@/lib/api";
 import { canMutate, sessionScopes } from "@/lib/dashboard";
 import { ProjectOrganization } from "@/components/ProjectOrganization";
@@ -199,7 +200,7 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
     + resources.stores.length;
 
   const copyProjectId = () => {
-    navigator.clipboard?.writeText(name).then(
+    copyToClipboard(name).then(
       () => alertUser("Copied to clipboard"),
       () => alertUser("Could not copy"),
     );
@@ -472,9 +473,7 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
       )}
 
       {section === "tokens" && (
-        <SettingsSection title="Tokens" flat>
-          <ApiTokens scope="project" project={project} projects={[project]} mutable={mutable} />
-        </SettingsSection>
+        <ApiTokens title="Tokens" scope="project" project={project} projects={[project]} mutable={mutable} />
       )}
 
       {section === "integrations" && (

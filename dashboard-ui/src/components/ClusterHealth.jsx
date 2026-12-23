@@ -29,7 +29,7 @@ export function ClusterHealth({ data }) {
   const worst = states.find((entry) => entry.state === "down") || states.find((entry) => entry.state === "pressure") || states.find((entry) => entry.state === "paused");
   const note = worst ? `${worst.node.name} ${problemText(worst.node, worst.state)}` : "all healthy";
   return (
-    <Link to="/cluster" className="rw-health" title="Open cluster usage">
+    <Link to="/cluster" className="rw-health" title="Open your servers">
       <span className="rw-health-label">{nodes.length} {nodes.length === 1 ? "NODE" : "NODES"}</span>
       <span className="rw-health-bars" aria-hidden="true">
         {states.map(({ node, state }) => (

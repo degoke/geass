@@ -717,6 +717,10 @@ func (s *Server) handleServerRoutes(w http.ResponseWriter, r *http.Request) {
 	var node geassv1alpha1.GeassNode
 	if err := s.Client.Get(r.Context(), client.ObjectKey{Name: parts[0], Namespace: systemNamespace}, &node); err != nil {
 		if apierrors.IsNotFound(err) {
+			if parts[1] == "delete" {
+				s.removeJoinedNode(w, r, parts[0])
+				return
+			}
 			http.NotFound(w, r)
 			return
 		}

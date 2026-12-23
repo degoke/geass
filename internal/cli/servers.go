@@ -147,9 +147,10 @@ func (a *App) serversRemoveCmd() *cobra.Command {
 		Use:     "remove NAME",
 		Aliases: []string{"rm", "delete"},
 		Short:   "Remove a server that was added on its own",
-		Long: "Remove a server that was added with `geass servers add`. Its services move to other nodes if they have room, and a machine " +
-			"Geass made for it is deleted at the cloud. A node that belongs to a pool is removed by changing the pool, and the nodes " +
-			"the cluster came with cannot be removed here.",
+		Long: "Remove a server that was added with `geass servers add`, or that joined with the console's command. Its services move to " +
+			"other nodes if they have room, and a machine Geass made for it is deleted at the cloud. For a server that joined with a " +
+			"command, the command to run on the machine is printed. A node that belongs to a pool is removed by changing the pool, and " +
+			"a control plane node cannot be removed here.",
 		Args: usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := a.confirm(fmt.Sprintf("Remove the server %q? Its services move elsewhere, and a machine made for it is deleted at the cloud.", args[0])); err != nil {
@@ -159,10 +160,14 @@ func (a *App) serversRemoveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := api.RemoveServer(cmd.Context(), args[0]); err != nil {
+			uninstall, err := api.RemoveServer(cmd.Context(), args[0])
+			if err != nil {
 				return err
 			}
 			a.printf("Removed the server %s. Check `geass nodes list` to see it go.\n", args[0])
+			if uninstall != "" {
+				a.printf("When it is gone, run this on the machine, or it can join again: %s\n", uninstall)
+			}
 			return nil
 		},
 	}

@@ -7,7 +7,7 @@ body:
       value: |
         Thanks for the report. Please check the [troubleshooting guide](https://rungeass.com/docs/operations/troubleshooting/) first.
         **Remove secrets, tokens, passwords and private addresses** from anything you paste. For a security problem, do not
-        use this form: see [SECURITY.md](https://github.com/degoke/geass/security/policy).
+        use this form: see [SECURITY.md](https://github.com/degoke/geass/blob/main/SECURITY.md).
   - type: input
     id: release
     attributes:

@@ -1,19 +1,19 @@
 ---
-title: "Node pools and autoscaling"
+title: "Server pools and autoscaling"
 description: "Geass can create cloud machines, or join servers that you own, when services cannot start, and remove idle ones. Settings, safety, and fixes. Experimental."
 ---
 
-A pool is a group of servers that Geass adds and removes for you:
+A server pool is a group of servers that Geass adds and removes for you:
 
-- An **autoscaling pool** adds a server when services cannot start because the cluster is full. It removes a server
-  when the server is idle.
+- An **autoscaling pool** adds a server when services cannot start because your servers are full. It removes
+  a server when the server is idle.
 - A **fixed pool** keeps exactly the number of servers that you ask for.
 
 The servers come from a cloud, where Geass creates the machines, or from a list of servers that you own.
 
 :::caution
-Start with a small **Most nodes** on a cluster that you can afford to break, and watch the first machines start. Pools
-and the cloud drivers are experimental. Only the Amazon EC2 driver has run against a live account. The DigitalOcean and
+Start with a small **Most nodes**, in an organization that you can afford to break. Watch the first machines start.
+Pools and the cloud drivers are experimental. Only the Amazon EC2 driver has run against a live account. The DigitalOcean and
 Hetzner Cloud drivers were tested only against a simulation of the cloud API. See
 [How far to trust it](/docs/guides/connectors/clouds/#how-far-to-trust-it).
 :::
@@ -25,7 +25,7 @@ Hetzner Cloud drivers were tested only against a simulation of the cloud API. Se
   needs no connection.
 - Every machine that a pool creates is billed to the cloud account until Geass deletes it. **Most nodes** is the limit on
   that cost.
-- The new machines must reach the control plane of your cluster and your other servers. Geass opens some network paths
+- The new machines must reach Geass and your other servers. Geass opens some network paths
   for you. See [How a machine joins](#how-a-machine-joins).
 - Select a size that is worth the cost. Each server keeps about a quarter of a CPU and 700 MiB of memory for itself. A machine
   smaller than 2 vCPU and 4 GiB leaves little room for your services.
@@ -48,7 +48,7 @@ geass sizes --connection hetzner --region fsn1 --min-vcpus 2 --min-memory 4 --li
    - **My servers**: list the servers. See [Pools of servers you own](#pools-of-servers-you-own).
 5. Enter **Fewest nodes** and **Most nodes**. **Most nodes** is the cost cap.
 6. In **Data on these nodes**, select what the servers can hold. See
-   [What runs on a pool's nodes](#what-runs-on-a-pools-nodes).
+   [What runs on a pool's servers](#what-runs-on-a-pools-servers).
 7. To follow the load, turn on **Autoscale**.
 8. Read the cost in the form, and then click **Create pool**. If **Fewest nodes** is above 0, Geass starts to create
    machines immediately.
@@ -78,7 +78,7 @@ geass pools show burst
 | --- | --- | --- |
 | Number of servers | Exactly **Fewest nodes** | From **Fewest nodes** to **Most nodes**, with the load |
 | What adds a server | You raise **Fewest nodes**, or a server is lost | Services that cannot start, or **Keep empty nodes ready** |
-| What removes a server | You lower **Fewest nodes** | A server that stays idle, as [How a pool removes nodes](#how-a-pool-removes-nodes) tells |
+| What removes a server | You lower **Fewest nodes** | A server that stays idle, as [How a pool removes servers](#how-a-pool-removes-servers) tells |
 
 A fixed pool is the simple way to rent machines through Geass. The pool creates the machines and replaces a machine that
 the cloud takes back.
@@ -99,7 +99,7 @@ The form has these settings:
 | **Suspend scaling** | On the page of a pool only. The pool stops adding and removing servers. The servers stay and continue to cost money. |
 | **Image** | Under **More options**. The operating system image. The default is the Ubuntu 24.04 of the cloud. The image must read cloud-init and let the user `geass` use `sudo`. |
 | **Address Geass uses** | Under **More options**. `Public` (default), or `Private` when the machines share a private network with your other servers. |
-| **Machines no node owns** | Under **More options**. See [Machines no node owns](#machines-no-node-owns). |
+| **Machines no node owns** | Under **More options**. See [Machines that no server owns](#machines-that-no-server-owns). |
 | Placement | Under **More options**. The region, site, and tags that the servers carry. You set placement only when you create the pool. |
 
 When **Autoscale** is on, these settings show. **Use the defaults** sets them all back.
@@ -114,12 +114,12 @@ When **Autoscale** is on, these settings show. **Use the defaults** sets them al
 | **Keep every node at least** | 0 minutes | The pool does not remove a server younger than this. Use 55 at a cloud that bills each started hour. |
 | **Keep empty nodes ready** | 0 | Empty servers that wait for a burst. They count against **Most nodes** and cost money. |
 
-## What runs on a pool's nodes
+## What runs on a pool's servers
 
 Servers of a pool come and go, so by default they hold no data. **Data on these nodes** has two values:
 
-- `None` (the default): only services run there. Databases, buckets, and volumes never do. The **Nodes** table on the
-  **Usage** page marks these servers **Ephemeral**.
+- `None` (the default): only services run there. Databases, buckets, and volumes never do. The **Nodes** table
+  in **Settings** → **Usage** marks these servers **Ephemeral**.
 - `Allow`: anything runs there, like on any other server. The pool never removes a server that holds a volume.
 
 `None` has these effects:
@@ -127,7 +127,7 @@ Servers of a pool come and go, so by default they hold no data. **Data on these 
 - **Your services restart one time.** When you create the first pool with `None`, every service restarts one time, as at
   a deploy. After that, services can run on these servers. The same happens when you delete the last such pool. Do it at
   a time that suits you.
-- **High availability does not count them.** These servers do not help a cluster get ready for a
+- **High availability does not count them.** These servers do not count toward the servers that you need for a
   [highly available database](/docs/operations/high-availability/#check-readiness).
 - **DNS never points at them.** The address of the dashboard and your domains comes from servers that are in no pool.
 - **The Usage summary leaves them out.** The **Summary** counts room that every kind of work can use. See
@@ -137,7 +137,7 @@ A project with a region runs only on servers in that region. A project that requ
 those tags. Give the pool the region and tags of the projects that it must help. If you do not, the services of those
 projects wait for a server that the pool never adds. See [Scaling and placement](/docs/guides/scaling-and-placement/).
 
-## How a pool adds nodes
+## How a pool adds servers
 
 An autoscaling pool looks about every 10 seconds. It adds servers when all of these conditions are true:
 
@@ -163,7 +163,7 @@ does, Geass accepts the work, and the work waits for the new servers. A pool cou
 and Geass knows the size of its servers. A pool with **Data on these nodes** `None` counts for services only, never for
 databases.
 
-## How a pool removes nodes
+## How a pool removes servers
 
 An autoscaling pool removes a server when all of these conditions are true:
 
@@ -171,10 +171,10 @@ An autoscaling pool removes a server when all of these conditions are true:
 - Everything on the server fits on the other servers.
 - The server stayed idle for **Remove an idle node after**.
 - The server is older than **Keep every node at least**.
-- Nothing keeps the server. See [What keeps a node](#what-keeps-a-node).
+- Nothing keeps the server. See [What keeps a server](#what-keeps-a-server).
 
-The pool removes nothing while services wait for room, while a server starts, during **No removals after adding a node
-for**, or during a K3s upgrade. It never goes below **Fewest nodes**.
+The pool removes nothing while services wait for room, while a server starts, or while Geass updates the server
+software. It also removes nothing during **No removals after adding a node for**. It never goes below **Fewest nodes**.
 
 The pool removes empty servers together, up to ten at a time. Otherwise, it removes the least-used server. It moves the
 services off first. If the server does not empty in 10 minutes, the pool puts it back into service and tries again 3
@@ -183,12 +183,12 @@ minutes later.
 A service with one copy is down while it starts on another server. Run at least two copies of a service that must not
 stop.
 
-### What keeps a node
+### What keeps a server
 
 The pool does not remove a server that runs any of these items:
 
 - Work with data on the server: a volume, or a folder on the server disk.
-- A system component of the cluster.
+- A part of Geass itself.
 
 The pool also keeps a server that holds a volume copy, and a server that someone else took out of service. To see why servers stay, run `geass pools show NAME` and read the message.
 
@@ -220,7 +220,7 @@ use. A fallback can cost more. Select only fallbacks that you are willing to pay
 
 ## How a machine joins
 
-Geass creates an SSH key for the cluster and a host key for each machine. It creates the machine with a user `geass` and
+Geass creates an SSH key for your servers and a host key for each machine. It creates the machine with a user `geass` and
 those keys. The machine gets no secret at creation. Geass then connects over SSH, checks the host key, and installs the
 server software. This is the same as for [a server that you add](/docs/getting-started/add-servers/#what-geass-does-on-the-server).
 
@@ -230,23 +230,23 @@ These network paths must be open:
 | --- | --- | --- | --- |
 | Geass | The new machine | 22/tcp | Geass, in a firewall that it creates at the cloud. You open it when you name your own firewall in the settings of the pool. |
 | Every server | Every other server | 10250/tcp | Geass, in a firewall that it creates at the cloud. You open it when you name your own firewall. |
-| The new machine | The internet | Outbound TCP | The machine connects to your control plane. Clouds allow outbound traffic by default. |
+| The new machine | The internet | Outbound TCP | The machine connects to Geass. Clouds allow outbound traffic by default. |
 
 Servers also talk on 8472/udp, and no driver opens it. Then a pool needs one of these setups:
 
 - Your own firewall that allows the port. Name it in the settings of the pool.
 - Machines on the same private network as your other servers, with **Address Geass uses** set to `Private`.
 
-The firewall that Geass creates lets SSH in only from the addresses of your nodes and of Geass. If Geass found no
-public address for itself, the firewall lets SSH in from the addresses of your nodes only, and SSH fails.
+The firewall that Geass creates lets SSH in only from the addresses of your servers and of Geass. If Geass found no
+public address for itself, the firewall lets SSH in from the addresses of your servers only, and SSH fails.
 
-## Machines no node owns
+## Machines that no server owns
 
 An orphan is a machine at the cloud that belongs to the pool but to no server. It occurs when the cloud is unreachable
 during a removal, or when Geass stops between the creation and the record of a machine. An orphan can still cost money.
 
 Every ten minutes, the pool compares the machines at the cloud with its servers. It looks only at machines that Geass
-made for this cluster. Under **More options**, **Machines no node owns** has two values:
+made for your organization. Under **More options**, **Machines no node owns** has two values:
 
 - **Report** (default): the dashboard shows an alert that lists the machines. You delete them at the cloud.
 - **Delete**: Geass deletes a machine that has had no server for 20 minutes. You cannot undo this deletion.
@@ -275,7 +275,7 @@ The pool shows one of these states, with a message that says why:
 | `Degraded` | The pool has a problem that it cannot fix. Examples are invalid settings, or a missing or wrong connection. The pool keeps its servers and adds no more. |
 | `Paused` | Three machines in a row failed. See [Pause and resume](#pause-and-resume). |
 | `Suspended` | **Suspend scaling** is on. |
-| `Pending` | The cluster of the pool does not exist. |
+| `Pending` | The pool is not connected to your organization. |
 
 Each server of a pool also shows a state:
 
@@ -326,7 +326,7 @@ geass pools create spare --inventory-file ./servers.json --inventory-key-file ~/
 
 These servers also hold no data unless you select `Allow`.
 
-## Delete a pool or a node
+## Delete a pool
 
 To delete a pool, open the page of the pool, and click **Delete pool**. Enter the name to confirm. From a terminal, run
 `geass pools delete burst`.
@@ -352,7 +352,7 @@ To remove the connection, do these steps:
 | Problem | Cause and fix |
 | --- | --- |
 | `Degraded`, and the connection "is not for compute" | Add the Compute purpose to the connection, or make a connection for it. For AWS, use a connection different from the one for buckets. |
-| `Degraded`, and the connection "belongs to project ..." | A connection for machines must not belong to a project. Make one for the cluster. |
+| `Degraded`, and the connection "belongs to project ..." | A connection for machines must not belong to a project. Make one for your organization. |
 | `Degraded`, and "... does not read the setting ..." or "... needs the settings ..." | Remove the setting, or add it. `geass providers CLOUD` lists the settings. |
 | `Degraded`, with the message of the connection | The cloud refuses the credentials. Run `geass connections show NAME`, and see [Troubleshooting](/docs/guides/connectors/clouds/#troubleshooting). |
 | `Paused` | Read the message, fix the cause, and [resume](#pause-and-resume). |
@@ -360,11 +360,11 @@ To remove the connection, do these steps:
 | Services wait, and the pool is at its maximum | Raise **Most nodes**, or lower what the services reserve. |
 | A server stays `Creating` with "waiting for the provider to start the machine" | The cloud is slow, full, or at a limit. After three minutes, the pool tries its fallback. After 10 minutes, Geass deletes the machine. |
 | A server stays `Creating` with "waiting for the machine to accept SSH ..." | The firewall does not let SSH in from Geass. See [How a machine joins](#how-a-machine-joins). Geass stops after 18 minutes. |
-| `Joining`, then `Failed` after 15 minutes | The machine cannot reach the control plane, or the port between servers is closed. Open the ports. Geass deletes the machine, so its log is gone. |
+| `Joining`, then `Failed` after 15 minutes | The machine cannot reach Geass, or the port between servers is closed. Open the ports. Geass deletes the machine, so its log is gone. |
 | Machines at the cloud that no server owns | Delete them at the cloud, or select **Delete** in **Machines no node owns**. |
 | A server does not go away after a delete | Read its message. The server waits for the machine to be deleted. If the connection is gone for good, you cannot release the server yet. |
-| The pool never removes a server | See [What keeps a node](#what-keeps-a-node). |
-| The services restarted when I created the first pool | This is expected, one time. See [What runs on a pool's nodes](#what-runs-on-a-pools-nodes). |
+| The pool never removes a server | See [What keeps a server](#what-keeps-a-server). |
+| The services restarted when I created the first pool | This is expected, one time. See [What runs on a pool's servers](#what-runs-on-a-pools-servers). |
 | The cloud bills more than the estimate | The estimate is the list price of the machines only. |
 
 ## Related

@@ -46,10 +46,8 @@ via an official social media account, or acting as an appointed representative a
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible
-for enforcement privately, through the repository's **Security** tab: choose **Report a vulnerability**, and say in the
-title that it is a conduct report (the form is visible only to the maintainers). If that is not available, use the
-[private contact request form](https://github.com/degoke/geass/issues/new?template=private_contact.yml), which asks only which kind of problem it is, with no details. All complaints will be
-reviewed and investigated promptly and fairly.
+for enforcement privately, by email to [support@rungeass.com](mailto:support@rungeass.com). Say in the subject that it is a
+conduct report. All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 

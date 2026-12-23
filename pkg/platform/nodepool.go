@@ -47,6 +47,10 @@ const (
 	// AnnotationRetryNode on a GeassNode that is Failed makes the operator start it over. The operator removes it
 	// again when it has.
 	AnnotationRetryNode = "geass.dev/retry"
+	// AnnotationRemoveNode on a node that has no GeassNode, such as a server that joined with the console's command,
+	// makes the operator move its work away and delete the node. Its value is when that was asked for, as an RFC 3339
+	// time.
+	AnnotationRemoveNode = "geass.dev/remove-node"
 	// AnnotationK3sUpgradeCordon marks a node that a K3s upgrade cordoned, so that the upgrade uncordons it and never
 	// one that an administrator cordoned.
 	AnnotationK3sUpgradeCordon = "geass.dev/k3s-upgrade-cordon"
@@ -96,6 +100,15 @@ func TolerateEphemeralNodes(spec *corev1.PodSpec) {
 // IsPoolNode reports whether a Kubernetes node belongs to a pool.
 func IsPoolNode(node *corev1.Node) bool {
 	return node.Labels[LabelPool] != ""
+}
+
+// UninstallAgentCommand removes Geass from a server. A person runs it on the server itself.
+const UninstallAgentCommand = "sudo /usr/local/bin/k3s-agent-uninstall.sh"
+
+// NodeBeingRemoved reports whether somebody asked for a node to be removed (see AnnotationRemoveNode).
+func NodeBeingRemoved(node *corev1.Node) bool {
+	_, asked := node.Annotations[AnnotationRemoveNode]
+	return asked
 }
 
 // IsEphemeralNode reports whether a Kubernetes node must not hold data.

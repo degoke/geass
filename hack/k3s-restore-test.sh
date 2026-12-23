@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Loses a control plane's disk, and rebuilds the cluster from the copy in S3 that K3s sent before. It is the test of
-# `etcd-snapshots` and of the runbook in the documentation (operations/disaster-recovery): the commands under "restore"
-# below are the commands that the runbook gives, and what it checks is what the runbook promises.
+# `etcd-snapshots`, and of the K3s commands under "restore" below. hack/management-rebuild-test.sh tests the same restore for a
+# whole management server, with customers on it.
 #
 #   - K3s, told to send snapshots by the file the installer writes (hack/etcdsnapdropin prints it), sends them to a bucket
 #     whose access key can use that bucket and nothing else (the policy that the documentation gives), including a snapshot

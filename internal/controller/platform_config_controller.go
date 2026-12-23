@@ -40,7 +40,7 @@ type GeassPlatformConfigReconciler struct {
 	// now overrides the wall clock in tests; nil means time.Now.
 	now func() time.Time
 
-	// tunnel remembers what was last sent to Cloudflare, so a pass that would send the same thing is skipped.
+	// tunnel remembers what was last sent to Cloudflare, routes or records, so a pass that would send the same thing is skipped.
 	tunnel tunnelSync
 }
 
@@ -170,7 +170,12 @@ func domainConditionUnchanged(before, after *metav1.Condition) bool {
 }
 
 func (r *GeassPlatformConfigReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
+	controllerBuilder := ctrl.NewControllerManagedBy(mgr)
+	if r.DashboardElsewhere {
+		// The records of services point at a server, so they follow it when it comes, goes or changes its address.
+		controllerBuilder = controllerBuilder.Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.configsForApp), builder.WithPredicates(servingAddressChanged()))
+	}
+	return controllerBuilder.
 		For(&geassv1alpha1.GeassPlatformConfig{}).
 		// The tunnel's routes are built from the apps' hosts, so a service getting, changing or losing a host
 		// has to reach it. Only spec changes matter, and they are what advances an app's generation.

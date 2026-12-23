@@ -9,7 +9,7 @@ A database in Geass belongs to one project environment. Geass runs the database 
 - Connect an app to a database that you already host somewhere else, for example on AWS RDS.
 - Have Geass create a database in your PlanetScale organization.
 
-![A database's panel, with its details, backups, and connect string.](../../../../assets/docs/database-drawer.webp)
+![A database's panel, with its size, storage, backups, and endpoint.](../../../../assets/docs/database-drawer.webp)
 *Screenshot with example data.*
 
 This page covers one database for each resource. To share one server between many projects, see [Shared database servers](/docs/guides/shared-database-servers/). For backups, see [Backups and restore](/docs/guides/backups-and-restore/). For disks, see [Storage and volumes](/docs/guides/storage/).
@@ -17,10 +17,10 @@ This page covers one database for each resource. To share one server between man
 ## Before you start
 
 - You need a project and an environment. See [Projects and environments](/docs/guides/projects-and-environments/).
-- The cluster needs room for the database. Geass refuses the deploy when no server can fit the database. If the project requires node tags, the room must be on servers that carry those tags. See [Where a database runs](#where-a-database-runs).
+- Your servers need room for the database. Geass refuses the deploy when no server can fit the database. If the project requires server tags, the room must be on servers that carry those tags. See [Where a database runs](#where-a-database-runs).
 - The first PostgreSQL database, the first MariaDB database, and the first highly available MySQL database each take a few extra minutes. Geass sets up the software that runs that engine the first time.
 - For backups, the project needs an AWS connection. For Geass to create a PlanetScale database, the project needs a PlanetScale connection. See [Cloud connectors](/docs/guides/connectors/).
-- To resize a disk later, the cluster needs replicated storage. A new cluster gets it when you add a second server. A database that you create before that stays on local storage. See [Storage and volumes](/docs/guides/storage/).
+- To resize a disk later, you need replicated storage. You get it when you add a second server. A database that you create before that stays on local storage. See [Storage and volumes](/docs/guides/storage/).
 
 ## Engines
 
@@ -99,7 +99,7 @@ geass api POST /databases/orders/deploy
 
 These rules apply to both commands:
 
-- The resource ID (`name`) must be unique in the cluster. If you leave it out, Geass generates one and returns it.
+- The resource ID (`name`) must be unique in your organization. If you leave it out, Geass generates one and returns it.
 - `cpu` takes `100m`, `250m`, `500m`, `1`, or `2`. `memory` takes `128Mi`, `256Mi`, `512Mi`, `1Gi`, `2Gi`, or `4Gi`.
 - Send both `cpu` and `memory`. If you send only one, the other falls back to `100m` or `128Mi`, not to the default of the engine.
 - A new database starts with backups on and a 7-day retention, whatever you send. To change them afterwards, see [Turn backups on, off, or change retention](/docs/guides/backups-and-restore/#turn-backups-on-off-or-change-retention).
@@ -132,7 +132,7 @@ The connection string has this form:
 | Redis | `6379` | `redis://:<password>@<host>:6379` |
 | SQLite | `4001` | `http://<host>:4001` |
 
-The **Endpoint** on the **Overview** tab is the host. The host works only from services in the cluster. To read the password and the full connection string, run `geass databases connection <ID> --reveal`. See [Command line and AI agents](#command-line-and-ai-agents). You cannot reach the database from your own computer yet.
+The **Endpoint** on the **Overview** tab is the host. The host works only from services on your servers. To read the password and the full connection string, run `geass databases connection <ID> --reveal`. See [Command line and AI agents](#command-line-and-ai-agents). You cannot reach the database from your own computer yet.
 
 :::caution
 Keep project network isolation on, and read the password from the connection details. Geass makes a random password for each new database, and does not rotate it. A database that an earlier release made keeps its old password, which is the resource ID followed by `-password`. For that database, network isolation is what protects it. See [Network isolation](/docs/guides/network-isolation/).
@@ -217,7 +217,7 @@ Redis and SQLite run one instance only. Geass refuses HA for them with "High ava
 
 ### The readiness gate
 
-An HA database does not start until the cluster passes the HA readiness check. The check passes when the cluster has at least three healthy servers, storage, and ready add-ons. Until then, the database shows **Unavailable** with "High availability requires a cluster with at least three healthy nodes". Geass checks again every 30 seconds, and does not count the wait as a failure.
+An HA database does not start until your servers pass the HA readiness check. The check passes when you have at least three healthy servers, storage, and ready add-ons. Until then, the database shows **Unavailable** with "High availability requires a cluster with at least three healthy nodes". Geass checks again every 30 seconds, and does not count the wait as a failure.
 
 To run the check:
 
@@ -230,7 +230,7 @@ The section shows **Healthy nodes** and **Ready for HA**.
 Click **Run readiness check** at least one time. Until you do, every HA database waits, and the **High availability** switch for shared servers stays off. After the first check, Geass keeps the result current when servers change. So it is enough to add a third server.
 :::
 
-This check is about databases. For HA of the cluster itself, see [High availability](/docs/operations/high-availability/).
+This check is about databases. For what else survives the loss of a server, see [High availability](/docs/operations/high-availability/).
 
 ### High availability for MySQL
 
@@ -240,7 +240,7 @@ This check is about databases. For HA of the cluster itself, see [High availabil
 - **At least 1 GB for each instance.** MySQL with HA needs about 0.5 GB before it holds any data. So Geass gives each instance at least 1 GB of memory, whatever size you selected.
 - **One instance or HA for life.** A MySQL database cannot change between one instance and HA. A request to change says "High availability requires a new database". Create a new database and move the data.
 - **Backups** are daily copies, taken from the primary. You cannot restore to a moment.
-- **cert-manager.** MySQL with HA needs the cert-manager add-on, which is on by default. If it is off, the database shows "High availability requires cert-manager".
+- **cert-manager.** MySQL with HA needs the cert-manager add-on. Geass turns it on for you. While it is not ready, the database shows "High availability requires cert-manager".
 - **Spreading.** The instances prefer different servers. If a region has fewer than three servers, the database still runs, but it does not survive the loss of one of them. See [High availability](/docs/operations/high-availability/#where-the-instances-run).
 
 ### High availability for MariaDB
@@ -251,23 +251,22 @@ This check is about databases. For HA of the cluster itself, see [High availabil
 - **Failover.** When the primary stops, Geass promotes a replica. In a test, a replica took over ten seconds after the primary was stopped. When a whole server stops responding, Geass waits one minute, and then promotes the replica that has the most data. Until then, the database shows "Promoting a replica: the primary's machine is not responding". If the promotion does not finish in ten minutes, Geass cancels it and waits half an hour before it tries again.
 - **Replica repair.** Geass builds a replica again from a copy of another replica. Without replicated storage, Geass can build a replica again only on the server where the copy was taken.
 - **Backups** are a physical copy every night, with the change logs archived beside it. You can restore to any moment up to about fifteen minutes ago. A MariaDB database with one server has daily copies. See [Backups and restore](/docs/guides/backups-and-restore/#mariadb-with-high-availability-copies-and-archived-logs).
-- **Compliance tags.** In a project that requires node tags, MariaDB with HA needs Kubernetes 1.36 or later. On an older cluster, Geass refuses its backup job, and the backups show **At risk**. See [Compliance node tags](/docs/guides/compliance-tags/).
 - **Spreading.** The instances prefer different servers, as for MySQL. See [High availability](/docs/operations/high-availability/#where-the-instances-run).
 
 ## Where a database runs
 
 Geass decides where a database runs when it first creates the database. The database keeps its data there, and Geass does not move it. Three things make up the decision:
 
-- **The region.** The region of the project, or the default region of the cluster.
+- **The region.** The region of the project, or your default region.
 - **Run on.** The server tags that you selected under **Scale**, **Run on**. A server needs all of them. Only an admin who is signed in to the dashboard can set them. The API, the command line, and the MCP server cannot.
-- **The tags that the project requires.** A project can require compliance tags, for example `hipaa`. Geass then places each new database of the project on servers that carry all of these tags. You set these tags on the project, not on the database. See [Compliance node tags](/docs/guides/compliance-tags/).
+- **The tags that the project requires.** A project can require compliance tags, for example `hipaa`. Geass then places each new database of the project on servers that carry all of these tags. You set these tags on the project, not on the database. See [Compliance tags](/docs/guides/compliance-tags/).
 
 For a project that requires tags, these rules apply:
 
 - Geass keeps the disks, and the backup and restore jobs, on servers with the required tags.
-- The backups go to your S3 bucket, outside the cluster. See [Backups and restore](/docs/guides/backups-and-restore/).
-- An external database is not in the cluster, so the tags do not apply to it.
-- A database on a shared server follows the placement of the server. See [Shared database servers](/docs/guides/shared-database-servers/#projects-that-require-node-tags).
+- The backups go to your S3 bucket, not to your servers. See [Backups and restore](/docs/guides/backups-and-restore/).
+- An external database is not on your servers, so the tags do not apply to it.
+- A database on a shared server follows the placement of the server. See [Shared database servers](/docs/guides/shared-database-servers/#projects-that-require-server-tags).
 
 ### Databases that already exist
 
@@ -280,7 +279,7 @@ To move a database that has backups:
 3. Set the required tags on the project.
 4. Restore the backup into a new database. Geass places the new database with the current tags of the project. It does not copy the **Run on** choice of the original.
 
-To list each database of a project with the tags that it is missing, run `geass compliance show PROJECT`. See [Compliance node tags](/docs/guides/compliance-tags/#projects-that-already-have-databases).
+To list each database of a project with the tags that it is missing, run `geass compliance show PROJECT`. See [Compliance tags](/docs/guides/compliance-tags/#projects-that-already-have-databases).
 
 ## External databases
 
@@ -441,13 +440,13 @@ The dashboard shows the status message of the database. It rewrites some message
 The database is not deployed. In the top bar, click **Deploy changes**.
 
 **"Platform setup is in progress."**
-This database is the first of its engine on the cluster, and Geass is setting up the engine. Wait a few minutes.
+This database is the first of its engine on your servers, and Geass is setting up the engine. Wait a few minutes.
 
 **"Not enough capacity for this size. Choose a smaller one or add capacity."**
 No server can hold the database. Select a smaller CPU and memory, or add a server. See [Usage and capacity](/docs/guides/usage-and-capacity/).
 
 **"High availability requires a cluster with at least three healthy nodes".**
-Run the readiness check, as described in [The readiness gate](#the-readiness-gate). Make sure that the cluster has three healthy servers.
+Run the readiness check, as described in [The readiness gate](#the-readiness-gate). Make sure that you have three healthy servers.
 
 **"Storage is starting", then "Storage is unavailable".**
 Replicated storage is starting or does not work. Geass waits up to 15 minutes, and then counts the problem as a failure. In a region or a project with required tags, the wait has no limit. See [Storage and volumes](/docs/guides/storage/#troubleshooting).
@@ -463,7 +462,7 @@ A server cannot download the image from Docker Hub. These are the usual causes:
 
 - A proxy, a firewall, or DNS blocks Docker Hub.
 - The Docker Hub limit on anonymous pulls (`toomanyrequests`).
-- The cluster has no route to the internet. Load the images onto the servers, or use a registry mirror.
+- Your servers have no route to the internet. Load the images onto the servers, or use a registry mirror.
 
 Geass keeps trying. After 10 minutes, the database is **Failed**. Fix the cause, and then click **Retry**.
 
@@ -474,7 +473,8 @@ Set `instances` to 3 or 5, or turn off HA.
 A MySQL or MariaDB database cannot change between one instance and HA. Change the setting back, or create a new database and move the data.
 
 **"High availability requires cert-manager".**
-MySQL with HA needs the cert-manager add-on. Turn it on. It is on by default.
+MySQL with HA needs a part of Geass that is not ready yet. Wait a few minutes. If the message stays, check that your
+servers are **Ready**.
 
 **"Installing MySQL operator chart" for a long time.**
 Geass is setting up MySQL with HA. The servers need access to `cybozu-go.github.io` and `ghcr.io`.
@@ -510,7 +510,7 @@ Check these items, in order:
 5. Network isolation allows the connection. See [Network isolation](/docs/guides/network-isolation/).
 
 **A SQLite database answers `503` after a restart.**
-A SQLite database made by an earlier release does not start again after Geass replaces its instance, for example after a server drain. The database stays unavailable, and Geass has no tool to repair it. Move its data into a new SQLite database. A SQLite database that the current release makes does not have this problem.
+A SQLite database made by an earlier release does not start again after Geass replaces its instance, for example when you move the work off a server. The database stays unavailable, and Geass has no tool to repair it. Move its data into a new SQLite database. A SQLite database that the current release makes does not have this problem.
 
 **A restored database stays at "Restoring database from backup".**
 See [Failure modes](/docs/guides/backups-and-restore/#failure-modes).
@@ -520,7 +520,7 @@ See [Failure modes](/docs/guides/backups-and-restore/#failure-modes).
 - [Backups and restore](/docs/guides/backups-and-restore/)
 - [Storage and volumes](/docs/guides/storage/)
 - [Shared database servers](/docs/guides/shared-database-servers/)
-- [Compliance node tags](/docs/guides/compliance-tags/)
+- [Compliance tags](/docs/guides/compliance-tags/)
 - [Command line](/docs/guides/command-line/) and [MCP server](/docs/guides/mcp-server/)
 - [Environment variables](/docs/guides/environment-variables/)
 - [Cloud connectors](/docs/guides/connectors/)

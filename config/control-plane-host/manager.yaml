@@ -29,6 +29,7 @@ spec:
         - --control-planes
         - --leader-elect
         - --metrics-store=http://geass-metrics.geass-control-planes.svc:8428
+        - --control-plane-storage-class=geass-customers
         - --health-probe-bind-address=:8086
         - --console-bind-address=:8087
         ports:

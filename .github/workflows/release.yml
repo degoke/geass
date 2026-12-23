@@ -228,7 +228,9 @@ jobs:
         run: sha256sum --check SHA256SUMS
 
       # Anyone can check a download came from this workflow, at this commit: gh attestation verify <file> --repo <owner>/<repo>
+      # GitHub refuses attestations in a private repository without Enterprise Cloud.
       - name: Attest the build provenance
+        if: ${{ !github.event.repository.private }}
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: release/SHA256SUMS
@@ -240,6 +242,7 @@ jobs:
           VERSION: ${{ needs.verify.outputs.version }}
           PRERELEASE: ${{ needs.verify.outputs.prerelease }}
           DRY_RUN: ${{ needs.verify.outputs.publish != 'true' }}
+          ATTESTED: ${{ !github.event.repository.private }}
         run: |
           set -euo pipefail
           notes="$(mktemp)"
@@ -252,9 +255,11 @@ jobs:
 
           ---
 
-          **Check what you download.** Every file is listed in \`SHA256SUMS\` (the install script checks it for you), and
-          carries signed build provenance: \`gh attestation verify <file> --repo ${GH_REPO}\`.
+          **Check what you download.** Every file is listed in \`SHA256SUMS\` (the install script checks it for you).
           EOF
+          if [ "$ATTESTED" = true ]; then
+            echo "Every file carries signed build provenance: \`gh attestation verify <file> --repo ${GH_REPO}\`." >>"$notes"
+          fi
           # The notes are the CHANGELOG section, then GitHub's list of merged pull requests and new contributors.
           flags=(--generate-notes)
           if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi

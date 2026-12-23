@@ -1,5 +1,5 @@
 ---
-title: "Compliance node tags"
+title: "Compliance server tags"
 description: "Keep all the work of a project on servers that you choose, and keep other projects off them. Mark a compliance tag, require it, and know the limits."
 ---
 
@@ -14,14 +14,14 @@ Some data must stay on servers that you can account for, for example health reco
 
 ## Before you start
 
-- At least one server in the region of the project must have the tag. Tag servers on the **Usage** page. See [Scaling and placement](/docs/guides/scaling-and-placement/). To add servers, see [Connect a server](/docs/getting-started/add-servers/).
+- At least one server in the region of the project must have the tag. Tag servers in **Settings** → **Usage**. See [Scaling and placement](/docs/guides/scaling-and-placement/). To add servers, see [Connect a server](/docs/getting-started/add-servers/).
 - To set tags on a server or a project, you need the admin role. Project tokens cannot set tags.
 - **Geass does not move databases that already hold data.** If a database of the project runs on servers without the tag, the project cannot take the tag. See [Projects that already have databases](#projects-that-already-have-databases).
-- The check of work created outside Geass needs Kubernetes 1.30 or later. The correction needs 1.36 or later. Everything that Geass creates itself stays on the tagged servers on every version.
+- The check of work created outside Geass depends on the version of the server software. Everything that Geass creates itself stays on the tagged servers on every version.
 
 ## Mark a tag as a compliance tag
 
-1. In the left rail, open **Usage**. The **Nodes** table lists every server.
+1. Open **Settings**, and then **Usage**. The **Nodes** table lists every server.
 2. Click **Edit** on a server that qualifies.
 3. Under **Tags**, add the tag, for example `hipaa`. Separate tags with commas.
 4. Under **Compliance tags**, turn on `hipaa is a compliance tag`. **Reserve this node for hipaa** also turns on, and stays on.
@@ -77,7 +77,7 @@ geass compliance clear morning-beach
 | --- | --- |
 | Services and functions | They run only on servers with every required tag. This is in addition to the region and the **Run on** tags of the service. When you change the tags of the project, Geass moves the services to the tagged servers. |
 | Databases | Placed one time, when Geass first creates them, on servers with the tags. They never move. |
-| Data copies of databases | With the storage add-on, every copy stays on tagged servers in the region. Without it, the data stays on the server where the database runs. |
+| Data copies of databases | With replicated storage, every copy stays on tagged servers in the region. Without it, the data stays on the server where the database runs. |
 | Builds, backups, restores, and function schedules | They run on servers with the tags. So a copy of the data is as protected as the data. |
 | Buckets on the object storage server | The server must run on servers with the tags. If it does not, Geass refuses the bucket. |
 | Databases on a shared server | The shared server must run on servers with the tags. If it does not, Geass refuses the database. |
@@ -117,8 +117,8 @@ Compliance tags control where Geass puts work. They are not a guarantee by thems
 
 - **Running work is not moved.** Work that was on a server when it became a compliance server stays until it restarts. The data copies of other projects on that server also stay.
 - **A server that an attacker controls is not covered.** This feature is placement, not isolation between servers.
-- **The control plane is not covered.** The settings, variables, and secret variables of a project are kept on the control plane.
-- **Backups leave the cluster by design.** They go to the backup storage of the project in your cloud account. External databases and buckets are outside the cluster.
+- **Geass itself is not covered.** Geass keeps the settings, variables, and secret variables of a project outside the tagged servers.
+- **Backups leave your servers by design.** They go to the backup storage of the project in your cloud account. External databases and buckets are outside your servers.
 - **Metrics are not held back.** The metrics store keeps the CPU, memory, and requests of the project, on whatever server it runs on.
 - **An admin can still put other work on the tag.** **Run on** accepts any tag. A shared server on a compliance server can serve projects that do not require the tag.
 - **Data copies of shared database servers.** Their copies do not follow the tags, although the servers do. The object storage server is different: its data follows its tags.
@@ -127,7 +127,7 @@ Compliance tags control where Geass puts work. They are not a guarantee by thems
 ## Troubleshooting
 
 **A tag shows "Not a compliance tag yet." and you cannot select it.**
-Mark the tag as a compliance tag on every server that has it. Use **Edit** on the **Usage** page.
+Mark the tag as a compliance tag on every server that has it. Use **Edit** in **Settings** → **Usage**.
 
 **Saving says "These databases keep their data on nodes without hipaa".**
 Follow the order in [Projects that already have databases](#projects-that-already-have-databases).

@@ -1,20 +1,20 @@
 ---
 title: "Object storage"
-description: "Select SeaweedFS or Garage for cluster object storage, create buckets on it or in AWS S3, give apps their credentials, and learn the deletion rules and limits."
+description: "Create buckets on your own servers with SeaweedFS or Garage, or in AWS S3. Give apps their credentials, and learn the deletion rules and limits."
 ---
 
 A bucket keeps files that your apps read and write with the S3 API, for example uploads, exports, and static assets. Geass offers two kinds:
 
-- An in-cluster bucket is on an object storage server that Geass runs on your servers. An admin selects SeaweedFS or Garage for the whole cluster.
+- A bucket on your servers is on an object storage server that Geass runs there. An admin selects SeaweedFS or Garage for the whole organization. The dashboard calls it an **In-cluster bucket**.
 - An AWS S3 bucket is in your own AWS account. Geass creates a restricted AWS user for it.
 
 Each bucket belongs to one project environment and has its own credentials.
 
 ## The two kinds of bucket
 
-| | In-cluster bucket | AWS S3 bucket |
+| | Bucket on your servers | AWS S3 bucket |
 | --- | --- | --- |
-| Stored on | The object storage server of the cluster, on one disk. You set the size when you set up the server (10 GiB by default) | Your AWS account |
+| Stored on | The object storage server, on one disk. You set the size when you set up the server (10 GiB by default) | Your AWS account |
 | Needs first | The object storage server, set up under **Settings**, **Object storage** | An AWS connection for the project |
 | Credentials | An access key and secret that reach only this bucket | An AWS user `geass-<resource ID>` that reaches only this bucket |
 | Name it has there | `<project ID>.<environment>.<name>` | The name that you set |
@@ -23,7 +23,7 @@ Each bucket belongs to one project environment and has its own credentials.
 
 ## Before you start
 
-For an in-cluster bucket, a dashboard admin must set up the object storage server one time for the cluster. See [Choosing SeaweedFS or Garage](#choosing-seaweedfs-or-garage) and [Set up the object storage server](#set-up-the-object-storage-server).
+For a bucket on your servers, a dashboard admin must set up the object storage server one time. See [Choosing SeaweedFS or Garage](#choosing-seaweedfs-or-garage) and [Set up the object storage server](#set-up-the-object-storage-server).
 
 For an AWS bucket, add an AWS connection to the project in **Settings**, **Connectors**. See [Connect AWS](/docs/guides/connectors/aws/). The AWS keys of the connection need these permissions:
 
@@ -39,15 +39,17 @@ Apps see the same thing with both servers: an S3 endpoint, a key that reaches on
 | | SeaweedFS | Garage |
 | --- | --- | --- |
 | Memory when idle | About 60 MB | About 6 MB |
+| Starting size | 0.25 CPU and 512 MB | 0.1 CPU and 256 MB |
+| Processes | One process that runs four components | One small binary |
 | S3 support | Broad: multipart uploads, presigned links, conditional writes (`If-Match` and `If-None-Match`), server-side encryption, versioning, object lock, tagging, and bucket policies | Core S3: upload, download, list, delete, multipart uploads, and presigned links. No versioning, tagging, object lock, or bucket policies. Limited server-side encryption |
-| Best for | Apps that use less common S3 features, and larger workloads | Small clusters, small servers, plain uploads, and static assets |
+| Best for | Apps that use less common S3 features, and larger workloads | Small servers, plain uploads, and static assets |
 | License | Apache-2.0 | AGPL-3.0 (Geass runs it unmodified) |
 
 If you are not sure, select SeaweedFS, because it works with the most S3 clients. Select Garage when your servers are small and your apps only upload, download, and list files.
 
-Each app gets a key that reaches only the objects of its own bucket. So an app cannot change bucket settings such as versioning, policies, and lifecycle rules, with either server.
+Each app gets a key that reaches only the objects of its own bucket. So an app cannot change bucket settings such as versioning, policies, and lifecycle rules, with either server. The object storage server runs on one of your servers. When you have replicated storage, its volume is replicated.
 
-You make the choice one time, and the cluster has one object storage server. To switch later, you must delete every in-cluster bucket and remove the server. Geass does not copy data. See [Switch between SeaweedFS and Garage](#switch-between-seaweedfs-and-garage).
+You make the choice one time, and your organization has one object storage server. To switch later, you must delete every bucket on it and remove the server. Geass does not copy data. See [Switch between SeaweedFS and Garage](#switch-between-seaweedfs-and-garage).
 
 ## Set up the object storage server
 
@@ -58,7 +60,7 @@ Only dashboard admins can do this task.
 3. Select **CPU**, **Memory**, and **Storage**. **Storage** is the size of the disk, 10 GiB by default. The sizes are gibibytes, labeled GB.
 4. Click **Set up SeaweedFS server** or **Set up Garage server**. The dashboard says "SeaweedFS server created" or "Garage server created".
 
-The defaults are 0.25 CPU and 512 MB for SeaweedFS, and 0.1 CPU and 256 MB for Garage. If the cluster cannot fit the CPU and memory, the page tells you to open cluster capacity first.
+The defaults are 0.25 CPU and 512 MB for SeaweedFS, and 0.1 CPU and 256 MB for Garage. If your servers cannot fit the CPU and memory, the page shows **Open cluster capacity**.
 
 The page then shows the server with three tabs:
 
@@ -85,7 +87,7 @@ The reply is `{"ok":true}`. You cannot change the region and tags after setup.
 
 ### Remove the server
 
-1. Delete all in-cluster buckets from their projects. Geass refuses to remove the server while one exists, and lists the buckets. AWS buckets are not affected.
+1. Delete all buckets on the server from their projects. Geass refuses to remove the server while one exists, and lists the buckets. AWS buckets are not affected.
 2. Open **Manage**.
 3. Under **Remove object storage**, click **Remove SeaweedFS** or **Remove Garage**.
 4. Enter `remove`.
@@ -97,10 +99,10 @@ Geass deletes the server and all the data on its disk.
 
 Geass selects the kind of storage for the disk when it first creates the server. You cannot change it later.
 
-| Cluster | Where the data is |
+| Your storage | Where the data is |
 | --- | --- |
-| Has replicated storage. Geass turns it on when the cluster gets a second server | Copies on up to three servers. A server placed in a region keeps its copies in that region. A server placed on servers with tags keeps its copies on servers with those tags |
-| Has no replicated storage | One copy on the server where the object storage server runs |
+| Replicated storage. Geass turns it on when you connect a second server | Copies on up to three servers. A server placed in a region keeps its copies in that region. A server placed on servers with tags keeps its copies on servers with those tags |
+| No replicated storage | One copy on the server where the object storage server runs |
 
 Copies on several servers keep the data when a server is lost. The copies are not a backup. When you delete an object, Geass deletes it from every copy. See [Storage and volumes](/docs/guides/storage/).
 
@@ -140,7 +142,7 @@ The reply is `{"ok":true}`. If Geass refuses, the reply is `400` with one of the
 You cannot change the server in place. To use the other server:
 
 1. With an S3 client, copy out the files that you want to keep.
-2. Delete every in-cluster bucket from each project. Geass deletes the objects of each bucket.
+2. Delete every bucket on the server from each project. Geass deletes the objects of each bucket.
 3. Remove the server. Geass deletes everything on its disk.
 4. Set up the other server.
 5. Create the buckets again.
@@ -167,7 +169,7 @@ A bucket name has 3 to 63 characters: lowercase letters, numbers, dots, and hyph
 - It does not have two dots in a row.
 - It does not look like an IP address.
 
-Geass stores an in-cluster bucket as `<project ID>.<environment>.<name>`, for example `proj-1a2b3c4d.production.uploads`. So two projects or two environments can both use the name `uploads`. They get separate buckets. The prefix counts toward the 63 characters. If your name is too long, Geass refuses it and says the limit.
+Geass stores a bucket on your servers as `<project ID>.<environment>.<name>`, for example `proj-1a2b3c4d.production.uploads`. So two projects or two environments can both use the name `uploads`. They get separate buckets. The prefix counts toward the 63 characters. If your name is too long, Geass refuses it and says the limit.
 
 The `S3_BUCKET` variable holds the stored name. Make your app read the bucket name from that variable.
 
@@ -193,7 +195,7 @@ curl -X POST https://geass.example.com/api/v1/projects/proj-1a2b3c4d/deploy \
   -d '{"environment": "production"}'
 ```
 
-For an in-cluster bucket, send `"placement": "InCluster"`. Leave out `engine`, `connectionRef`, `region`, and `createBucket`. If you leave out `bucket`, the resource ID is the bucket name.
+For a bucket on your servers, send `"placement": "InCluster"`. Leave out `engine`, `connectionRef`, `region`, and `createBucket`. If you leave out `bucket`, the resource ID is the bucket name.
 
 From the command line, send the same fields as JSON:
 
@@ -204,13 +206,13 @@ geass api POST /projects/proj-1a2b3c4d/deploy -d '{"environment": "production"}'
 
 ## Compliance tags and the object storage server
 
-A project can require compliance node tags, for example `hipaa`. See [Compliance node tags](/docs/guides/compliance-tags/). The object storage server belongs to no project, so the tags of a project do not move it. Geass places the server one time, at setup, with the `region` and `runOnTags` that you send through the API.
+A project can require compliance tags, for example `hipaa`. See [Compliance tags](/docs/guides/compliance-tags/). The object storage server belongs to no project, so the tags of a project do not move it. Geass places the server one time, at setup, with the `region` and `runOnTags` that you send through the API.
 
 A project that requires tags can keep buckets on the server only when the server runs on servers with all of those tags. Otherwise, Geass refuses the bucket with "This object storage server does not run on nodes tagged hipaa, which the project requires".
 
 The disk of the server stays on servers with the same tags. A server on compliance servers is not reserved for the projects that require the tag. Other projects can also use it.
 
-AWS buckets are outside the cluster, so the tags do not apply to them.
+AWS buckets are not on your servers, so the tags do not apply to them.
 
 ## Credentials and how apps receive them
 
@@ -226,7 +228,7 @@ The reference adds these four variables:
 
 | Variable | Value |
 | --- | --- |
-| `S3_ENDPOINT` | The S3 endpoint. For an in-cluster bucket, the private address of the object storage server, on port 8333 (SeaweedFS) or 3900 (Garage). For AWS, `https://s3.<region>.amazonaws.com` |
+| `S3_ENDPOINT` | The S3 endpoint. For a bucket on your servers, the private address of the object storage server, on port 8333 (SeaweedFS) or 3900 (Garage). For AWS, `https://s3.<region>.amazonaws.com` |
 | `S3_ACCESS_KEY_ID` | The access key |
 | `S3_SECRET_ACCESS_KEY` | The secret key |
 | `S3_BUCKET` | The bucket name as stored |
@@ -238,9 +240,9 @@ These rules apply:
 - If the app already has a variable with one of these names that someone added by hand, Geass refuses and names it. Remove that variable first. See [Environment variables](/docs/guides/environment-variables/#reference-a-database-or-bucket).
 - If the object storage server forgets the key of a bucket, Geass makes a new key. Apps that already run keep the old values until they restart.
 
-For an in-cluster bucket, use path-style addressing in your S3 client, because both servers require it. Garage uses the region `us-east-1`, which is the default of most S3 clients. SeaweedFS accepts any region.
+For a bucket on your servers, use path-style addressing in your S3 client, because both servers require it. Garage uses the region `us-east-1`, which is the default of most S3 clients. SeaweedFS accepts any region.
 
-The in-cluster endpoint works only from services in the cluster. The dashboard and the command line do not show the keys. To give a service the keys, add a reference as the steps above show. You cannot read the keys or reach the server from your own computer yet.
+The endpoint of a bucket on your servers works only from services on your servers. The dashboard and the command line do not show the keys. To give a service the keys, add a reference as the steps above show. You cannot read the keys or reach the server from your own computer yet.
 
 ## Browse and manage files
 
@@ -261,7 +263,7 @@ What Geass deletes depends on the kind of bucket:
 
 | Kind | What Geass deletes |
 | --- | --- |
-| In-cluster | The bucket and every object in it, and its keys. You cannot undo this delete |
+| On your servers | The bucket and every object in it, and its keys. You cannot undo this delete |
 | AWS, **Create bucket in AWS** on | The bucket with all object versions and unfinished uploads, and then the AWS user and its keys |
 | AWS, **Create bucket in AWS** off | Only the AWS user and its keys. The bucket and its files stay in your account |
 
@@ -301,7 +303,7 @@ See [Command line](/docs/guides/command-line/), [CLI commands](/docs/reference/c
 ## Quotas and sizing
 
 - Geass sets no quota and no object limit for each bucket.
-- All in-cluster buckets share the disk of the server, 10 GiB by default.
+- All buckets on your servers share the disk of the object storage server, 10 GiB by default.
 - You can make the disk larger, but not smaller, and only on replicated storage. See [Make the volume bigger](#make-the-volume-bigger).
 - For AWS, Geass sets no limit. Your AWS account limits and bill apply.
 - The API accepts up to 32 bucket names for one bucket resource. The dashboard sets one.
@@ -329,7 +331,7 @@ The bucket is not deployed. Set its **Name** in **Settings**, **Bucket**, and sa
 The name and the prefix together must fit in 63 characters. The message gives the limit. Shorten the name in **Settings**, **Bucket**, and save.
 
 **"Set up object storage in cluster settings first" or "Set up object storage in Platform settings."**
-The cluster has no object storage server. Set it up under **Settings**, **Object storage**, and wait for **Active**. "Object storage is starting" means that the server exists but is not ready yet.
+You have no object storage server. Set it up under **Settings**, **Object storage**, and wait for **Active**. "Object storage is starting" means that the server exists but is not ready yet.
 
 **"Configure the bucket name in settings, then deploy" or "set a bucket name in settings before you deploy".**
 The **Name** of the bucket is empty. Set it in **Settings**, **Bucket**, and save.
@@ -350,7 +352,7 @@ Replicated storage did not start in 15 minutes. Geass stops after repeated error
 The disk is not on replicated storage, so it cannot grow or move. To change the size, remove the server and set it up again. This deletes its data. See [Switch between SeaweedFS and Garage](#switch-between-seaweedfs-and-garage).
 
 **The server shows "Waiting for capacity".**
-No server in the cluster has room for its CPU and memory. Select a smaller size under **Manage**, or add capacity. See [Usage and capacity](/docs/guides/usage-and-capacity/).
+None of your servers has room for its CPU and memory. Select a smaller size under **Manage**, or add capacity. See [Usage and capacity](/docs/guides/usage-and-capacity/).
 
 **"An AWS connection is required for external buckets" or "Connect a cloud account in Platform settings."**
 Select a connection in **Settings**, **Bucket**. The connection must belong to the same project.
@@ -359,20 +361,20 @@ Select a connection in **Settings**, **Bucket**. The connection must belong to t
 The AWS keys lack a permission from [Before you start](#before-you-start). The message includes the AWS error code.
 
 **A bucket stays at "Deleting".**
-Geass could not finish the cleanup. For an AWS bucket, the cause is usually "AWS connection is unavailable". Create the connection again with the same name and project. For an in-cluster bucket, make sure that the object storage server is ready.
+Geass could not finish the cleanup. For an AWS bucket, the cause is usually "AWS connection is unavailable". Create the connection again with the same name and project. For a bucket on your servers, make sure that the object storage server is ready.
 
 **An app cannot read its bucket.**
 Make sure of these items:
 
 - The app has the four `S3_` variables.
-- The app uses path-style addressing for an in-cluster bucket.
+- The app uses path-style addressing for a bucket on your servers.
 - You deployed the app after you added the variables.
 
 ## Related
 
 - [Storage and volumes](/docs/guides/storage/)
 - [Network isolation](/docs/guides/network-isolation/)
-- [Compliance node tags](/docs/guides/compliance-tags/)
+- [Compliance tags](/docs/guides/compliance-tags/)
 - [Command line](/docs/guides/command-line/)
 - [Connect AWS](/docs/guides/connectors/aws/)
 - [Environment variables](/docs/guides/environment-variables/)

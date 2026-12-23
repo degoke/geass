@@ -200,7 +200,7 @@ Open the **Settings** tab of a project. The page is called **Project Settings**,
 | **Shared Variables** | Variables that every service in an environment can receive. See [Environment variables and secrets](/docs/guides/environment-variables/). |
 | **Webhooks** | URLs that Geass calls when a service deploys. See [GitHub and builds](/docs/guides/github-and-builds/#outgoing-webhooks). |
 | **Backups** | Where the databases of the project keep backups. See [Backups and restore](/docs/guides/backups-and-restore/). |
-| **Network** | Which other projects can reach this project, and whether its services are kept away from the servers of the cluster. See [Network isolation](/docs/guides/network-isolation/). |
+| **Network** | Which other projects can reach this project, and whether its services are kept away from your servers. See [Network isolation](/docs/guides/network-isolation/). |
 | **Limits** | How much CPU, memory, disk, and running copies the project and each environment can use. See [Project limits](/docs/guides/project-limits/). |
 | **Compliance** | The server tags that the project requires, such as `hipaa`. Everything in the project runs on servers with these tags. See [Compliance tags](/docs/guides/compliance-tags/). |
 | **Tokens** | API tokens limited to this project. See [People and API tokens](/docs/guides/users-and-tokens/). |
@@ -214,21 +214,21 @@ underscores into hyphens. `My Shop` becomes `my-shop`. Geass drops other charact
 refuses a name that ends up empty ("project name is required"). The name is a label. The ID never changes, and Geass
 does not check that a name is unique.
 
-**Region** appears when the cluster has regions. It is where the project runs. After the project has an in-cluster
-database, the region cannot change. The message is "This project has databases, and their data stays on the nodes of
+**Region** appears when your servers have regions. It is where the project runs. After the project has a database on
+your servers, the region cannot change. The message is "This project has databases, and their data stays on the nodes of
 the region they were created in, so the region cannot change". Without databases, you can change the region, and the
 services restart there.
 
 ### Save a project as a template
 
-**Generate Template from Project** saves the services and in-cluster databases of one environment as a template. See
+**Generate Template from Project** saves the services and databases of one environment as a template. See
 [Templates](/docs/guides/templates/).
 
-## Move a project to another cluster
+## Move a project to another organization
 
-You can export a project as a bundle and import the bundle on another cluster as a new project. The new resources are
-drafts, without secret values and without data. See
-[Moving a project to another cluster](/docs/guides/moving-a-project/).
+You can export a project as a bundle and import the bundle in another organization as a new project. The new resources
+are drafts, without secret values and without data. See
+[Move a project to another organization](/docs/guides/moving-a-project/).
 
 ## Delete a project
 
@@ -263,7 +263,7 @@ To delete an environment, use the dashboard. See [Delete an environment](#delete
 
 ## Troubleshooting
 
-**New project says "no cluster found".** Your cluster is not ready yet. Connect a server, and wait until it is ready.
+**New project says "no cluster found".** No server is ready yet. Connect a server, and wait until it is ready.
 See [Connect a server](/docs/getting-started/add-servers/).
 
 **New project fails with "No node is in the … region yet. Tag a node with it first".** No server carries the region
@@ -279,8 +279,8 @@ shorter name.
 - You are signed in as a read-only user.
 - You are on a different environment tab than the resource that you edited.
 
-**Deploy changes stops with "This service needs about … CPU".** The cluster has no room for that size. Select a smaller
-size, or add capacity. See [Usage and capacity](/docs/guides/usage-and-capacity/).
+**Deploy changes stops with "This service needs about … CPU".** Your servers have no room for that size. Select a
+smaller size, or add capacity. See [Usage and capacity](/docs/guides/usage-and-capacity/).
 
 **A change that you saved is not running.** Open the pending list. Only the settings marked **Applies instantly** take
 effect on save.
@@ -294,6 +294,6 @@ or more environments.
 - [Environment variables and secrets](/docs/guides/environment-variables/)
 - [Pull request environments](/docs/guides/pull-request-environments/)
 - [Templates](/docs/guides/templates/)
-- [Moving a project to another cluster](/docs/guides/moving-a-project/)
+- [Move a project to another organization](/docs/guides/moving-a-project/)
 - [Network isolation](/docs/guides/network-isolation/)
 - [People and API tokens](/docs/guides/users-and-tokens/)

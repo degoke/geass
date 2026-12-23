@@ -14,6 +14,9 @@ const (
 	CloudflaredDeploymentName    = "geass-cloudflared"
 	CloudflaredTokenSecretName   = "geass-cloudflared-token"
 	CloudflareTunnelName         = "geass"
+	// CloudflareReasonRecordExists is the reason of a connection that works and left some hostnames alone, because
+	// their DNS records are not Geass's.
+	CloudflareReasonRecordExists = "RecordExists"
 
 	SecretKeyCloudflareAPIToken  = "apiToken"
 	SecretKeyCloudflareAccountID = "accountId"
@@ -25,17 +28,31 @@ type CloudflareCredentials struct {
 	APIToken  string
 	AccountID string
 	ZoneID    string
+	// ZoneName is the zone's domain, or "" when the zone is not in the list saved with the token.
+	ZoneName string
 }
 
 func CloudflareCredentialsFromSecret(secret *corev1.Secret, zoneID string) CloudflareCredentials {
 	if secret == nil {
 		return CloudflareCredentials{}
 	}
-	return CloudflareCredentials{
+	creds := CloudflareCredentials{
 		APIToken:  secretValue(secret, SecretKeyCloudflareAPIToken),
 		AccountID: secretValue(secret, SecretKeyCloudflareAccountID),
 		ZoneID:    strings.TrimSpace(zoneID),
 	}
+	for _, zone := range CloudflareZonesFromSecret(secret) {
+		if zone.ID == creds.ZoneID {
+			creds.ZoneName = strings.ToLower(zone.Name)
+		}
+	}
+	return creds
+}
+
+// HoldsHost says whether a hostname can have a record in the zone. A zone whose domain is not known holds every one.
+func (c CloudflareCredentials) HoldsHost(host string) bool {
+	host = strings.TrimPrefix(strings.ToLower(host), "*.")
+	return c.ZoneName == "" || host == c.ZoneName || strings.HasSuffix(host, "."+c.ZoneName)
 }
 
 func (c CloudflareCredentials) Valid() bool {

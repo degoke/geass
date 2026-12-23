@@ -1,5 +1,5 @@
 ---
-import { connectorsDocsUrl, getStartedDocsUrl } from "../../lib/site";
+import { connectorsDocsUrl, getStartedDocsUrl, signUpUrl } from "../../lib/site";
 ---
   <section class="sec" id="start" aria-labelledby="start-title">
     <div class="sec-inner">
@@ -13,23 +13,23 @@ import { connectorsDocsUrl, getStartedDocsUrl } from "../../lib/site";
         <li>
           <span class="num mono">01</span>
           <h3>Sign up</h3>
-          <p>Create a Geass account. Geass runs the control plane for you.</p>
+          <p>Create your account. Geass runs the platform for you.</p>
         </li>
         <li>
           <span class="num mono">02</span>
           <h3>Connect</h3>
-          <p>Connect your servers over SSH, then plug in your code and your <a href={connectorsDocsUrl}>cloud accounts</a>.</p>
+          <p>Run one command on a server you own, then plug in your code and your <a href={connectorsDocsUrl}>cloud accounts</a>.</p>
         </li>
         <li>
           <span class="num mono">03</span>
           <h3>Ship</h3>
-          <p>Push code or pick a template. Geass runs it, backs it up and keeps it running.</p>
+          <p>Push code or pick a template. Geass builds it, runs it and keeps it running.</p>
         </li>
       </ol>
 
       <div class="actions">
-        <a class="btn btn-primary" href={getStartedDocsUrl}>Get started</a>
+        <a class="btn btn-primary" href={signUpUrl}>Get started</a>
       </div>
-      <p class="reqs mono">Linux · amd64 or arm64 · ports 80 and 443 · <a href={getStartedDocsUrl}>read the getting started guide</a></p>
+      <p class="reqs mono">Ubuntu 22.04 or later · 2 GB of memory · amd64 or arm64 · ports 80 and 443 · <a href={getStartedDocsUrl}>read the getting started guide</a></p>
     </div>
   </section>

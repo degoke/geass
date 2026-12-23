@@ -21,8 +21,8 @@ export const ACCOUNT_USAGE = {
   id: "usage",
   icon: "cluster",
   label: "Usage",
-  to: "/cluster",
-  active: (path) => path === "/cluster" || path.startsWith("/cluster/") || path === "/ha-readiness",
+  to: "/usage",
+  active: (path) => path === "/usage",
 };
 
 export const ACCOUNT_POOLS = {
@@ -82,5 +82,5 @@ export function settingsLinksFor(platform, hosted = false) {
 
 export const FOOTER_LINKS = [
   { id: "docs", label: "Docs", href: DOCS_URL },
-  { id: "support", label: "Support", href: "https://github.com/degoke/geass/issues" },
+  { id: "support", label: "Support", href: "mailto:support@rungeass.com" },
 ];

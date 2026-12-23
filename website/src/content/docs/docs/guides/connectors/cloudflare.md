@@ -1,105 +1,120 @@
 ---
 title: "Connect Cloudflare"
-description: "Connect Cloudflare so that Geass manages the dashboard DNS and can publish it through a tunnel: token permissions, setup, and what Geass creates."
+description: "Connect a domain that is on Cloudflare to Geass, and publish your services with DNS records or with a Cloudflare Tunnel."
 sidebar:
   label: Cloudflare
 ---
 
-Use Cloudflare when your domain is on Cloudflare. Geass then manages the DNS records of the dashboard. Geass can also
-publish the dashboard through a Cloudflare Tunnel, so that you do not open ports. The cluster has one Cloudflare
-connection, for the whole cluster. See also [Domains and TLS](/docs/guides/domains-and-tls/) and
-[Connect a domain](/docs/getting-started/connect-domain/).
+Connect Cloudflare, and Geass publishes your services on a domain that you have there. Geass gives each service a
+hostname, and creates the DNS record for it. The address of your Geass dashboard does not change.
+
+You can also use a domain on Cloudflare without the connector. See
+[Create a record yourself](#create-a-record-yourself).
+
+## Select how to publish services
+
+| | DNS records | Cloudflare Tunnel |
+| --- | --- | --- |
+| How visitors reach a service | They connect to your server. | They connect to Cloudflare, which sends the traffic through a tunnel to your server. |
+| Your server needs | A public IP address, with ports 80 and 443 open | No public IP address and no open port |
+| HTTPS | A certificate from Let's Encrypt, on your server | The certificate of Cloudflare |
+
+With DNS records, every record points to one server. If you have more servers, that server sends the traffic to the server
+that runs the service.
 
 ## Before you start
 
-You need these things:
-
-- A domain whose DNS is on Cloudflare.
-- A custom API token with the permissions in the next section.
-- An admin login in Geass.
-
-## Token permissions
-
-In Cloudflare, create a custom API token with these permissions for the zone that you use with Geass. Do not use the
-Global API Key or an Origin CA key.
-
-- **Zone** → **Zone** → **Read**
-- **Zone** → **DNS** → **Edit**
-- **Account** → **Cloudflare Tunnel** → **Edit**. Geass uses this permission only when you publish the dashboard
-  through a tunnel.
-
-Geass uses the token to check itself, find the zone, manage the tunnel, and list, create, and update DNS records.
-Geass reads only the first 50 zones that the token can see.
+- A domain that is active on Cloudflare.
+- An admin login to the dashboard.
+- For DNS records, ports 80 and 443 open on the server. See
+  [Ports and firewall](/docs/getting-started/requirements/#ports-and-firewall).
 
 ## Connect Cloudflare
 
+:::caution
+Make sure that all your services can be public before you connect Cloudflare. Geass gives a public hostname to each
+service that has no domain, also to a service that only your other services use.
+:::
+
+1. In Cloudflare, create an API token with these permissions. Do not use the Global API Key.
+
+   | Permission | Access |
+   | --- | --- |
+   | Account → Cloudflare Tunnel | Edit |
+   | Zone → DNS | Edit |
+   | Zone → Zone | Read |
+
+2. In Geass, open **Settings** → **Connectors**.
+3. On the **Cloudflare** card, click **Configure**.
+4. Paste the token into **API token**.
+5. In **Publish services with**, select **DNS records** or **Cloudflare Tunnel**.
+6. For DNS records, enter the public IP address of a server in **Server IP address**. If the field shows the address of
+   your server in gray, you can leave the field empty.
+7. Click **Connect**. If your token can read more than one zone, select the **DNS zone**, and click **Connect** again.
+
+The card shows **Connected** when the records are ready. A service without a domain gets the hostname
+`<service>-<project>.<your domain>`. Outside the `production` environment, the hostname is
+`<service>-<project>-<environment>.<your domain>`. A service that has a domain in the zone keeps it, and gets a DNS record.
+
+If you leave **Server IP address** empty, the records follow the address of your server when the address changes.
+
+## Change the connection
+
+1. On the **Cloudflare** card, click **Manage**.
+2. Click **Change**.
+3. Select another zone, or another way to publish services. Leave **API token** empty to keep the token.
+4. Click **Save changes**.
+
+A service keeps the hostname that it has when you change the zone. To change the hostname, open the **Networking**
+settings of the service.
+
+## What Geass changes in Cloudflare
+
+- Geass creates one DNS record for each hostname of a service in the zone. The records have a comment that names Geass.
+- Geass does not change a DNS record that it did not make. The **Cloudflare** card then names the hostname.
+- With a tunnel, Geass creates one tunnel in your account for your organization.
+- Geass does not change the SSL/TLS mode or other settings of the zone.
+- Geass does not delete the DNS record when you delete a service. Delete the record in Cloudflare.
+
+## Disconnect Cloudflare
+
 1. Open **Settings** → **Connectors**.
-2. On the **Cloudflare** card, click **Configure**.
-3. To create the token, click **Open Cloudflare to create token**.
-4. Paste the token in **API token**.
-5. Click **Connect**. Geass checks the token, and then lists your accounts and zones.
-6. If the token can see more than one zone, select the **DNS zone**. If it can see one zone, Geass selects it.
+2. On the **Cloudflare** card, click **Manage**.
+3. Under **Disconnect Cloudflare**, enter `remove-cloudflare` in **Confirmation**.
+4. Click **Disconnect**.
 
-The card shows **Pending** while Geass sets up, and **Connected** when it finishes. The drawer then shows the zone, the
-zone ID, and the tunnel ID.
+Geass deletes the token and stops the tunnel. The DNS records and the tunnel stay in Cloudflare. With DNS records, your
+services continue to answer. With a tunnel, they stop answering on their hostnames. To end the token itself, revoke it in
+Cloudflare.
 
-To publish the dashboard, open **Settings** → **Domain**. **Publish via** has two options:
-**DNS to cluster (proxied A record)** and **Cloudflare Tunnel**.
+## Create a record yourself
 
-**Refresh zones** reads the zone list again with the stored token. If Cloudflare cannot list the zones, Geass keeps
-the saved list and shows a warning.
+1. In Cloudflare, open the zone, and add an `A` record. The name is the hostname of your service, for example `shop`. The
+   address is the public IP address of your server.
+2. Set **Proxy status** to **DNS only**.
+3. Add the domain to the service, and turn on **HTTPS**. See
+   [Give a service a domain](/docs/guides/domains-and-tls/#give-a-service-a-domain).
 
-## What Geass creates
-
-What Geass creates in Cloudflare depends on how you publish the dashboard:
-
-| Publish via | Created in Cloudflare |
-| --- | --- |
-| DNS to cluster | A proxied A record for the dashboard host that points at the public IP address of the cluster. The default host is `geass.<your domain>`. |
-| Cloudflare Tunnel | A tunnel named `geass`, its routes, and a proxied CNAME record for the dashboard host and for each service host. Geass also runs the tunnel connector in the cluster. |
-
-In tunnel mode, the dashboard host goes to the dashboard, and each service host goes to its service. All other traffic
-gets a 404. A service that [sleeps when idle](/docs/guides/scale-to-zero/) wakes up when a request arrives through the
-tunnel.
-
-The dashboard route and record of the tunnel are always for `geass.<your domain>`. The **Subdomain** that you save
-under **Settings** → **Domain** does not change them. So when you publish through a tunnel, keep the default `geass`.
-
-After Cloudflare is ready, a service without a host gets a default host: `<service>-<project id>.<your domain>`. For
-an environment that is not production, Geass adds `-<environment>` to that host. TLS is off for these default hosts.
-Only tunnel mode creates DNS records for them. In the other mode, point your service hostnames at the cluster
-yourself, for example with a wildcard record.
-
-Geass updates the routes and records of the tunnel when a service gets, changes, or loses a host. Geass also checks
-them every 5 minutes. If you delete a route or a record by hand in Cloudflare, it comes back in about 5 minutes.
-
-## Rotate and disconnect
-
-To rotate the token, do these steps:
-
-1. Click **Update API token**.
-2. Paste the new token. The new token needs the same permissions.
-3. Click **Save changes**. Geass checks the token and reads the zone again.
-
-To disconnect, do these steps:
-
-1. Under **Disconnect Cloudflare**, enter `remove-cloudflare` in **Confirmation**.
-2. Click **Disconnect**.
-
-Geass then forgets the token, and stops the tunnel connector in the cluster. Geass does not delete the tunnel or the
-DNS records in Cloudflare. If you do not want them, remove them in Cloudflare. The dashboard host stops pointing at
-the cluster only when you remove the records.
+After the certificate is ready, you can set **Proxy status** to **Proxied**. Visitors then get the certificate of
+Cloudflare, and Cloudflare connects to your server. In Cloudflare, set the SSL/TLS mode to **Full (strict)**, because a
+service with **HTTPS** on does not answer on `http://`.
 
 ## Troubleshooting
 
-**"No zones on this token".** Add **Zone** → **Zone** → **Read** to the token. Or connect again and select a zone.
+**The card shows "Enter the public IP address of a server".** Geass does not know a public address of your servers. This
+is usual for a server behind the network of a cloud. Click **Change**, and enter the address in **Server IP address**.
 
-**"Cloudflare rejected the API token".** Someone revoked the token, or the token does not have a permission. Click
-**Update API token**.
+**The card shows "Cloudflare already has a DNS record that Geass did not make".** Something else uses the hostname. Delete
+the record in Cloudflare, or give the service another domain. Geass checks again within a few minutes.
+
+**The card shows "Choose how to publish services, and save".** You connected Cloudflare before Geass could publish services
+with it. Click **Change**, select how to publish services, and click **Save changes**.
+
+**The browser warns about the certificate.** See
+[Troubleshooting for domains](/docs/guides/domains-and-tls/#troubleshooting).
 
 ## Related
 
-- [Cloud connectors](/docs/guides/connectors/)
 - [Domains and TLS](/docs/guides/domains-and-tls/)
 - [Connect a domain](/docs/getting-started/connect-domain/)
-- [Sleep when idle](/docs/guides/scale-to-zero/)
+- [Cloud connectors](/docs/guides/connectors/)
