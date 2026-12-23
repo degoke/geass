@@ -56,7 +56,8 @@ func TestTheControlPlaneHostsRolesAllowWhatItDoes(t *testing.T) {
 
 	resources := map[string][2]string{
 		"*v1.Secret": {"", "secrets"}, "*v1.Service": {"", "services"}, "*v1.Ingress": {"networking.k8s.io", "ingresses"},
-		"*v1.StatefulSet": {"apps", "statefulsets"}, "*v1.Deployment": {"apps", "deployments"},
+		"*v1.NetworkPolicy": {"networking.k8s.io", "networkpolicies"},
+		"*v1.StatefulSet":   {"apps", "statefulsets"}, "*v1.Deployment": {"apps", "deployments"},
 		"*v1alpha1.GeassCluster": {"geass.geass.dev", "geassclusters"}, "*v1alpha1.GeassControlPlane": {"geass.geass.dev", "geasscontrolplanes"},
 	}
 	options := controlPlaneHostCache(own)
@@ -80,6 +81,7 @@ func TestTheControlPlaneHostsRolesAllowWhatItDoes(t *testing.T) {
 		{customers, "", "secrets", "create"}, {customers, "", "secrets", "update"}, {customers, "", "secrets", "delete"},
 		{customers, "geass.geass.dev", "geasscontrolplanes", "create"}, {customers, "geass.geass.dev", "geasscontrolplanes", "patch"},
 		{customers, "geass.geass.dev", "geasscontrolplanes", "delete"},
+		{customers, "networking.k8s.io", "networkpolicies", "create"}, {customers, "networking.k8s.io", "networkpolicies", "update"},
 	}
 	for _, w := range writes {
 		require.True(t, allows(w.ns, w.group, w.resource, w.verb), "the console needs to %s %s in %s", w.verb, w.resource, w.ns)

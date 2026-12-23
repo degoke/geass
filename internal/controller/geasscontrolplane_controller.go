@@ -17,6 +17,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -175,6 +176,9 @@ func (r *GeassControlPlaneReconciler) reconcile(ctx context.Context, cp *geassv1
 		}
 	}
 	setBackupsCondition(cp, backup)
+	if err := r.ensureNetworkPolicy(ctx, cp, backup); err != nil {
+		return ctrl.Result{}, "", err
+	}
 	sts, err := r.ensureStatefulSet(ctx, cp, version, svc.Spec.ClusterIP, port, backupHash)
 	if err != nil {
 		return ctrl.Result{}, "", err
@@ -470,6 +474,8 @@ func controlPlanePodSpec(cp *geassv1alpha1.GeassControlPlane, version, clusterIP
 		{Name: "K3S_AGENT_TOKEN", ValueFrom: tokenRef(controlPlaneAgentPassword)},
 		{Name: "GOGC", Value: "50"},
 	}
+	resources := controlPlaneResources(cp)
+	env = append(env, goMemoryLimit(resources)...)
 	if ds := cp.Spec.Datastore; ds != nil {
 		ref := ds.EndpointSecretRef
 		env = append(env, corev1.EnvVar{Name: "K3S_DATASTORE_ENDPOINT", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &ref}})
@@ -500,7 +506,7 @@ func controlPlanePodSpec(cp *geassv1alpha1.GeassControlPlane, version, clusterIP
 			Args:         args,
 			Env:          env,
 			Ports:        []corev1.ContainerPort{{Name: "https", ContainerPort: controlPlaneAPIPort, Protocol: corev1.ProtocolTCP}},
-			Resources:    cp.Spec.Resources,
+			Resources:    resources,
 			VolumeMounts: []corev1.VolumeMount{data},
 			ReadinessProbe: &corev1.Probe{
 				ProbeHandler:     corev1.ProbeHandler{Exec: &corev1.ExecAction{Command: []string{"kubectl", "get", "--raw=/readyz"}}},
@@ -594,6 +600,7 @@ func (r *GeassControlPlaneReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
 		Owns(&corev1.Secret{}).
+		Owns(&networkingv1.NetworkPolicy{}).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(controlPlaneOfAuthSecret)).
 		Named("geasscontrolplane").
 		Complete(r)

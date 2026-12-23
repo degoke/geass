@@ -788,6 +788,43 @@ The test found three problems:
 
 Not checked live: a real passkey ceremony, which needs an authenticator, and the third fix, which only the unit test covers.
 
+## Limits on each control plane (2026-12-23)
+
+Customers share the management server. A customer is root on their own servers, and can become an admin of their own control plane. So treat each control plane as untrusted.
+
+**CPU and memory.** A K3s server requests 100m CPU and 512 MiB, and is limited to 1 CPU and 1536 MiB. `GOMEMLIMIT` is 90% of the memory limit. `spec.resources` of the GeassControlPlane replaces all these values. The Litestream container is limited to 500m CPU and 512 MiB.
+
+**Network.** Each control plane has a NetworkPolicy with its name.
+
+| Direction | Allowed |
+|---|---|
+| Out | DNS in `kube-system`, its own API, and port 443 on public addresses |
+| Out, with `spec.datastore` or a bucket that is not on AWS | Also the port of that datastore or bucket, on every address except `169.254.0.0/16` |
+| In, with `apiHost` | Port 6443, from Traefik, the customer's own operator, and the control plane host |
+| In, without `apiHost` | Port 6443, from every address |
+
+A private S3 interface endpoint is not allowed. Use the public endpoint or a gateway endpoint of AWS.
+
+The update to a release with these limits restarts each customer's K3s server one time.
+
+A local test ran K3s v1.35.5 in Docker as the management cluster, with one customer control plane without `apiHost` and one joined server. The pod specification and the policies came from the operator's code.
+
+| Check | Unrestricted pod | Customer's K3s server |
+|---|---|---|
+| Internal service, management API, and kubelet | Open | Blocked |
+| Port 80 on the internet | Open | Blocked |
+| DNS and port 443 on the internet | Open | Open |
+
+- The server joined, and its kubelet answered through the tunnel.
+- With the `apiHost` policy, pods with the labels of Traefik, the customer's operator, and the host got in. Another customer's operator and an unlabeled pod did not.
+- A 40-second flood of large ConfigMaps and lists peaked at 1,358 MiB. The kernel killed nothing, the CPU was throttled, and the management API answered in 1 to 3 seconds.
+
+What is left:
+
+- The disk has no hard limit. K3s's local-path storage does not enforce the 2 GiB volume size.
+- The customer's operator has no network policy for outgoing connections.
+- The test did not cover a real management server, Traefik, a bucket, or a shared PostgreSQL.
+
 ## Next steps
 
 1. Check sign-up mail through ZeptoMail with a real SMTP token.

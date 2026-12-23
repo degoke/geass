@@ -881,6 +881,7 @@ func controlPlaneHostCache(own string) cache.Options {
 			&appsv1.StatefulSet{}:              customers,
 			&appsv1.Deployment{}:               customers,
 			&corev1.Service{}:                  customers,
+			&networkingv1.NetworkPolicy{}:      customers,
 		},
 	}
 }

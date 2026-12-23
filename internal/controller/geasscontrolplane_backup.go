@@ -157,7 +157,9 @@ func withDatastoreBackup(spec *corev1.PodSpec, cp *geassv1alpha1.GeassControlPla
 	spec.InitContainers = append(spec.InitContainers,
 		container("restore", "restore", "-config", config, "-if-db-not-exists", "-if-replica-exists", controlPlaneStateDB))
 	spec.Containers[0].Args = append(spec.Containers[0].Args, "--datastore-endpoint="+controlPlaneStreamedDatastore)
-	spec.Containers = append(spec.Containers, container("backup", "replicate", "-config", config))
+	stream := container("backup", "replicate", "-config", config)
+	stream.Resources = requirements("10m", "32Mi", "500m", "512Mi")
+	spec.Containers = append(spec.Containers, stream)
 	spec.Volumes = append(spec.Volumes, corev1.Volume{Name: "datastore-backup", VolumeSource: corev1.VolumeSource{
 		Secret: &corev1.SecretVolumeSource{SecretName: controlPlaneBackupName(cp), Items: []corev1.KeyToPath{{Key: datastoreBackupConfigKey, Path: datastoreBackupConfigKey}}},
 	}})
