@@ -9,7 +9,7 @@ A database in Geass belongs to one project environment. Geass runs the database 
 - Connect an app to a database that you already host somewhere else, for example on AWS RDS.
 - Have Geass create a database in your PlanetScale organization.
 
-![A database's panel, with its details, backups, and connect string.](../../../../assets/docs/database-drawer.webp)
+![A database's panel, with its size, storage, backups, and endpoint.](../../../../assets/docs/database-drawer.webp)
 *Screenshot with example data.*
 
 This page covers one database for each resource. To share one server between many projects, see [Shared database servers](/docs/guides/shared-database-servers/). For backups, see [Backups and restore](/docs/guides/backups-and-restore/). For disks, see [Storage and volumes](/docs/guides/storage/).

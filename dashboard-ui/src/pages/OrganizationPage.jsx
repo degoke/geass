@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Code, Group, NativeSelect, Stack, Text, TextInput } from "@mantine/core";
 import { Button, DataTable, PageSection } from "@/components/geass-ui";
+import { copyToClipboard } from "@/lib/clipboard";
 import { authApi, deleteOrganization } from "@/lib/console";
 import { alertError, notify } from "@/lib/notify";
 
@@ -106,8 +107,8 @@ export function OrganizationPage({ info }) {
               { key: "role", label: "Role" },
               { key: "actions", label: "", align: "right", render: (row) => (
                 <Group gap="xs" justify="end">
-                  <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(`${window.location.origin}/auth/accept-invitation?id=${encodeURIComponent(row.id)}`)
-                    .then(() => notify("Link copied", "success"))}>Copy link</Button>
+                  <Button size="sm" variant="outline" onClick={() => copyToClipboard(`${window.location.origin}/auth/accept-invitation?id=${encodeURIComponent(row.id)}`)
+                    .then(() => notify("Link copied", "success"), () => alertError("Could not copy the link."))}>Copy link</Button>
                   <Button size="sm" variant="outline" onClick={() => run(() => authApi("/organization/cancel-invitation", { invitationId: row.id }), "Invitation cancelled")}>Cancel</Button>
                 </Group>
               ) },

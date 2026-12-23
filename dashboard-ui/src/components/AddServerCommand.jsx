@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Stack, Text } from "@mantine/core";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/geass-ui";
+import { copyToClipboard } from "@/lib/clipboard";
 import { joinCommand } from "@/lib/console";
 import { alertError } from "@/lib/notify";
 
@@ -29,7 +30,7 @@ export function AddServerCommand({ canConnect, centered = false }) {
           variant="outline"
           leftSection={copied ? <Check size={14} /> : <Copy size={14} />}
           style={{ alignSelf: "center" }}
-          onClick={() => navigator.clipboard.writeText(command).then(() => setCopied(true), () => alertError("Could not copy the command."))}
+          onClick={() => copyToClipboard(command).then(() => setCopied(true), () => alertError("Could not copy the command. Select it, and copy it yourself."))}
         >
           {copied ? "Copied" : "Copy"}
         </Button>

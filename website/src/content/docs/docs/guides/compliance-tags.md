@@ -14,14 +14,14 @@ Some data must stay on servers that you can account for, for example health reco
 
 ## Before you start
 
-- At least one server in the region of the project must have the tag. Tag servers on the **Usage** page. See [Scaling and placement](/docs/guides/scaling-and-placement/). To add servers, see [Connect a server](/docs/getting-started/add-servers/).
+- At least one server in the region of the project must have the tag. Tag servers in **Settings** → **Usage**. See [Scaling and placement](/docs/guides/scaling-and-placement/). To add servers, see [Connect a server](/docs/getting-started/add-servers/).
 - To set tags on a server or a project, you need the admin role. Project tokens cannot set tags.
 - **Geass does not move databases that already hold data.** If a database of the project runs on servers without the tag, the project cannot take the tag. See [Projects that already have databases](#projects-that-already-have-databases).
 - The check of work created outside Geass needs Kubernetes 1.30 or later. The correction needs 1.36 or later. Everything that Geass creates itself stays on the tagged servers on every version.
 
 ## Mark a tag as a compliance tag
 
-1. In the left rail, open **Usage**. The **Nodes** table lists every server.
+1. Open **Settings**, and then **Usage**. The **Nodes** table lists every server.
 2. Click **Edit** on a server that qualifies.
 3. Under **Tags**, add the tag, for example `hipaa`. Separate tags with commas.
 4. Under **Compliance tags**, turn on `hipaa is a compliance tag`. **Reserve this node for hipaa** also turns on, and stays on.
@@ -127,7 +127,7 @@ Compliance tags control where Geass puts work. They are not a guarantee by thems
 ## Troubleshooting
 
 **A tag shows "Not a compliance tag yet." and you cannot select it.**
-Mark the tag as a compliance tag on every server that has it. Use **Edit** on the **Usage** page.
+Mark the tag as a compliance tag on every server that has it. Use **Edit** in **Settings** → **Usage**.
 
 **Saving says "These databases keep their data on nodes without hipaa".**
 Follow the order in [Projects that already have databases](#projects-that-already-have-databases).

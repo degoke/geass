@@ -138,7 +138,7 @@ Cloudflare serves HTTPS instead. See [Check the certificate issuer](/docs/gettin
 
 ### How do I know which version I run?
 
-Open **Usage** in the left rail. **Version** shows the release of Geass and the version of K3s. The **Nodes** table
+Open **Settings** → **Usage**. **Version** shows the release of Geass and the version of K3s. The **Nodes** table
 shows the K3s version of each server. `geass version` shows the version of the command line and of the cluster.
 
 ## Cloud accounts
@@ -161,7 +161,7 @@ can use them. See [Cloud connectors](/docs/guides/connectors/).
 ### Does Geass create servers at a cloud?
 
 Yes, as an experimental feature. With a [connection for machines](/docs/guides/connectors/clouds/), Geass creates
-servers at the clouds in the previous answer. Click **Add server** on the **Usage** page for one server, or create a
+servers at the clouds in the previous answer. Click **Add server** in **Settings** → **Usage** for one server, or create a
 [pool](/docs/guides/node-pools/). Only the Amazon EC2 driver has run against a live account, so start small. A server
 from any provider can also join over SSH.
 
@@ -192,7 +192,7 @@ Redis and external databases have no backups in Geass. See [Backups and restore]
 
 ### Can I restore my backups on a new cluster?
 
-Yes, if the bucket still exists. On the new cluster, open **Recover databases from a bucket** on the **Usage** page.
+Yes, if the bucket still exists. On the new cluster, open **Recover databases from a bucket** in **Settings** → **Usage**.
 Geass creates the projects again with their old names, and offers each database for restore. Backups from a cluster that
 never ran this release cannot be found this way. Before you retire such a cluster, export the databases with their own
 tools. See [Disaster recovery](/docs/operations/disaster-recovery/#recover-databases-from-a-bucket).
@@ -243,7 +243,7 @@ The feature needs an add-on that you turn on one time, under **Settings** → **
 
 Yes, with compliance tags:
 
-1. On the **Usage** page, click **Edit** on each server that qualifies. Add a tag, for example `hipaa`, and mark it as a
+1. In **Settings** → **Usage**, click **Edit** on each server that qualifies. Add a tag, for example `hipaa`, and mark it as a
    compliance tag.
 2. In the project, require the tag under **Settings** → **Compliance**.
 

@@ -90,16 +90,89 @@ describe("GeassDashboard", () => {
     await screen.findByText("General settings");
   });
 
-  it("shows every settings link and the account menu", async () => {
+  it("shows every settings link in the settings menu only, and the account menu", async () => {
     const { fetchStub } = geassApi();
     const { container } = mount({ fetchStub, path: "/acme/clusters/c1/settings" });
     await screen.findByText("General settings");
-    const labels = [...container.querySelectorAll(".rw-settings-platform-link")].map((node) => node.textContent);
-    expect(labels).toEqual(expect.arrayContaining(["Domain", "Tokens", "Sign-in"]));
+    const labels = [...container.querySelectorAll(".rw-settings-nav-item")].map((node) => node.textContent);
+    expect(labels).toEqual(expect.arrayContaining(["Usage", "Domain", "Tokens", "Sign-in"]));
+    expect(screen.getAllByText("Tokens")).toHaveLength(1);
     expect(container.querySelector(".rw-top-avatar")).not.toBeNull();
   });
 
-  it("shows the Version section and adding a server on Usage", async () => {
+  it("charts what the cluster uses on Usage, and keeps the servers in the settings", async () => {
+    const points = [{ t: 1000, v: 0.007 }, { t: 1060, v: 0.012 }];
+    const { fetchStub, requests } = geassApi({
+      "/api/bootstrap": () => json(bootstrap({
+        platform: {
+          session: { username: "t", role: "admin", canMutate: true, platformAdmin: true },
+          capacity: { known: true, healthyNodes: 1, schedulableNodes: 1, nodes: [{ name: "main", ready: true, schedulable: true }] },
+        },
+      })),
+      "/api/usage": () => json({
+        actualAvailable: true, nodes: 1, cpuAllocatableMillis: 2000, memoryAllocatableBytes: 2 * 1024 ** 3,
+        projects: [{ name: "proj-1", displayName: "Payments", pods: 2, cpuReservedMillis: 1500, cpuUsingMillis: 6, memoryReservedBytes: 512 * 1024 ** 2, memoryUsingBytes: 64 * 1024 ** 2, storageReservedBytes: 1024 ** 3, storageUsingBytes: 0, shareOfCpu: 0.75, shareOfMemory: 0.25 }],
+        platform: { pods: 7, cpuReservedMillis: 100, cpuUsingMillis: 4, memoryReservedBytes: 0, memoryUsingBytes: 0, storageReservedBytes: 0, storageUsingBytes: 0 },
+      }),
+      "/api/cluster/metrics?window=1h": () => json({ available: true, series: { cpu: points } }),
+      "/api/cluster/metrics?window=24h": () => json({ available: true, series: { cpu: points } }),
+    });
+    const { container } = mount({ fetchStub, path: "/acme/clusters/c1/usage" });
+
+    expect(await screen.findByText("80% reserved")).toBeTruthy();
+    expect(screen.getByText("Filling up")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Payments CPU: 0.006 vCPU in use, 1.50 vCPU reserved, 1.50 vCPU in total" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add server" })).toBeNull();
+
+    // The arrow keys read the chart from its newest point backwards, as the pointer does.
+    const chart = container.querySelector(".rw-chart-hit");
+    fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    expect(within(chart).getByRole("status").textContent).toContain("0.012 vCPU");
+    fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    expect(within(chart).getByRole("status").textContent).toContain("0.007 vCPU");
+
+    // One time range is for every chart on the page.
+    fireEvent.change(screen.getByLabelText("Time range"), { target: { value: "24h" } });
+    await waitFor(() => expect(requests.map((request) => request.url)).toEqual(expect.arrayContaining([
+      "/proxy/c1/api/cluster/metrics?window=24h", "/proxy/c1/api/operator/metrics?window=24h",
+    ])));
+  });
+
+  it("says that alerts need the Metrics add-on, and shows the server's error only when the add-on is on", async () => {
+    const detail = "could not reach Alertmanager: services \"alertmanager\" not found";
+    const alerts = () => json({ kinds: [], channels: [], firing: [], deliveries: {}, smtp: null, listening: false, alertmanager: { ready: false, error: detail } });
+    const addon = (enabled, state) => () => json({ addons: [{ name: "monitoring", title: "Metrics", enabled, state }] });
+    const off = mount({ fetchStub: geassApi({ "/api/settings/alerts": alerts, "/api/settings/addons": addon(false, "Off") }).fetchStub, path: "/acme/clusters/c1/settings/alerts" });
+    const link = await screen.findByRole("link", { name: "Open Add-ons" });
+    expect(link.getAttribute("href")).toBe("/acme/clusters/c1/settings/addons");
+    expect(screen.queryByText(detail)).toBeNull();
+    off.unmount();
+
+    mount({ fetchStub: geassApi({ "/api/settings/alerts": alerts, "/api/settings/addons": addon(true, "Ready") }).fetchStub, path: "/acme/clusters/c1/settings/alerts" });
+    expect(await screen.findByText(/The alert service does not answer/)).toBeTruthy();
+    expect(screen.getByText(detail)).toBeTruthy();
+  });
+
+  it("shows a card for each server cloud, and connects the one that is chosen", async () => {
+    let sent;
+    const { fetchStub } = geassApi({
+      "/api/v1/compute/providers": () => json({ items: [
+        { id: "Hetzner", label: "Hetzner Cloud", experimental: true, fields: [{ key: "token", label: "API token", secret: true }] },
+        { id: "AWS", label: "Amazon EC2", fields: [] },
+      ] }),
+      "/api/v1/connections": () => json({ items: [{ name: "aws", provider: "AWS", purposes: ["Compute"], available: true, verifiedAt: "2026-12-01T00:00:00Z" }] }),
+      "/api/connections/create": (_url, init) => { sent = Object.fromEntries(new URLSearchParams(init.body)); return json({ ok: true }); },
+    });
+    mount({ fetchStub, path: "/acme/clusters/c1/settings/connectors" });
+
+    expect(await screen.findByRole("button", { name: "Manage Amazon EC2" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Configure Hetzner Cloud" }));
+    fireEvent.change(await screen.findByLabelText("API token"), { target: { value: "test-token" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(sent).toMatchObject({ name: "hetzner", provider: "Hetzner", purposes: "Compute", token: "test-token" }));
+  });
+
+  it("shows the Version section and adding a server in the Usage settings", async () => {
     const release = { platform: { session: { username: "t", role: "admin", canMutate: true, platformAdmin: true }, release: { geass: "v0.1.0", k3s: "v1.31.0" } } };
     mount({ fetchStub: geassApi({ "/api/bootstrap": () => json(bootstrap(release)) }).fetchStub, path: "/acme/clusters/c1/cluster" });
     await screen.findByRole("button", { name: "Add server" });

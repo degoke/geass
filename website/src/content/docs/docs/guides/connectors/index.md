@@ -16,15 +16,15 @@ A connection holds the credentials that Geass uses to call another service for y
   connection. After that, the button shows **Manage**.
 - **Server clouds**: [connections for machines](/docs/guides/connectors/clouds/). With these connections, Geass can
   create and delete servers at Amazon EC2, DigitalOcean, and Hetzner Cloud, or through a webhook of your own. These connections belong to the whole
-  cluster. This feature is experimental. To add a connection, click **Connect a cloud**.
+  cluster. This feature is experimental. To add a connection, click **Configure** on the card of the cloud.
 - **Storage and databases**: [**AWS**](/docs/guides/connectors/aws/) for S3 buckets and database backups, and
   [**PlanetScale**](/docs/guides/connectors/planetscale/) for a managed database. Each of these connections belongs
   to one project.
 
 The link between a project and GitHub is separate. It is in the project, under **Settings** → **GitHub**.
 
-![Settings, Connectors: the GitHub, Cloudflare, AWS and PlanetScale cards.](../../../../../assets/docs/connections.webp)
-*Screenshot with example data, from before the cards were grouped under Code and domains and Storage and databases.*
+![Settings, Connectors: the GitHub and Cloudflare cards, and a card for each server cloud.](../../../../../assets/docs/connections.webp)
+*Screenshot with example data.*
 
 :::caution
 The AWS and PlanetScale connections are the least polished part of Geass. When you save one of these connections,
@@ -76,7 +76,7 @@ You can add a server to the cluster in two ways. Only one of them needs a connec
   way needs no connection. See [Connect a server](/docs/getting-started/add-servers/).
 - **A machine that Geass creates.** With a [connection for machines](/docs/guides/connectors/clouds/), Geass creates
   a server at a cloud, and joins it in the same way. When the server is no longer wanted, Geass deletes it. To add
-  one server, click **Add server** on the **Usage** page, or run `geass servers add`. To let Geass add and remove
+  one server, click **Add server** in **Settings** → **Usage**, or run `geass servers add`. To let Geass add and remove
   machines as the load changes, use a [pool](/docs/guides/node-pools/).
 
 Machine creation is **experimental**. The Amazon EC2 driver has run against a live account. The other drivers were

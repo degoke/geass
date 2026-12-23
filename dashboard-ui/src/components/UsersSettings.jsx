@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Group, Menu, Modal, Stack, Text } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { Copy, MoreVertical, Plus, User } from "lucide-react";
+import { copyToClipboard } from "@/lib/clipboard";
 import { action, api } from "@/lib/api";
 import { alertError, notify } from "@/lib/notify";
 import { Badge, Button, Field, Input, Muted, Select } from "@/components/geass-ui";
@@ -100,7 +101,7 @@ export function UsersSettings({ mutable }) {
   };
 
   const copy = (text) => {
-    navigator.clipboard?.writeText(text).then(
+    copyToClipboard(text).then(
       () => notify("Copied", "success"),
       () => alertError("Could not copy"),
     );

@@ -399,7 +399,7 @@ function AccountNav({ pathname, collapsed, onToggleCollapsed, data }) {
   const platformSession = isPlatformSession(data);
   const settingsLinks = settingsLinksFor(platformSession, isHosted(data));
   const usageActive = ACCOUNT_USAGE.active(pathname);
-  const settingsOn = settingsActive(pathname) && !usageActive;
+  const settingsOn = settingsActive(pathname);
   const UsageIcon = NAV_ICONS.cluster;
   const PoolsIcon = NAV_ICONS.pools;
   const sideLink = (to, active, icon, label) => (

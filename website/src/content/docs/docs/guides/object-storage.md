@@ -39,13 +39,15 @@ Apps see the same thing with both servers: an S3 endpoint, a key that reaches on
 | | SeaweedFS | Garage |
 | --- | --- | --- |
 | Memory when idle | About 60 MB | About 6 MB |
+| Starting size | 0.25 CPU and 512 MB | 0.1 CPU and 256 MB |
+| Processes | One process that runs four components | One small binary |
 | S3 support | Broad: multipart uploads, presigned links, conditional writes (`If-Match` and `If-None-Match`), server-side encryption, versioning, object lock, tagging, and bucket policies | Core S3: upload, download, list, delete, multipart uploads, and presigned links. No versioning, tagging, object lock, or bucket policies. Limited server-side encryption |
 | Best for | Apps that use less common S3 features, and larger workloads | Small clusters, small servers, plain uploads, and static assets |
 | License | Apache-2.0 | AGPL-3.0 (Geass runs it unmodified) |
 
 If you are not sure, select SeaweedFS, because it works with the most S3 clients. Select Garage when your servers are small and your apps only upload, download, and list files.
 
-Each app gets a key that reaches only the objects of its own bucket. So an app cannot change bucket settings such as versioning, policies, and lifecycle rules, with either server.
+Each app gets a key that reaches only the objects of its own bucket. So an app cannot change bucket settings such as versioning, policies, and lifecycle rules, with either server. Each server runs on one node. When the cluster has replicated storage, its volume is replicated.
 
 You make the choice one time, and the cluster has one object storage server. To switch later, you must delete every in-cluster bucket and remove the server. Geass does not copy data. See [Switch between SeaweedFS and Garage](#switch-between-seaweedfs-and-garage).
 

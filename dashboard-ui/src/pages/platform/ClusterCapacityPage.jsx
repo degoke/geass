@@ -6,6 +6,8 @@ import { action, api } from "@/lib/api";
 import { canMutate, isHosted } from "@/lib/dashboard";
 import { alertUser, alertError, notify } from "@/lib/notify";
 import { useRefreshCompute, useServers } from "@/lib/compute";
+import { memoryBytes } from "@/lib/capacity";
+import { formatBytes } from "@/lib/usage";
 import { defaultRegion, describeTags, platformRegions } from "@/lib/placement";
 import { ClusterBackup } from "@/components/ClusterBackup";
 import { RecoverBackups } from "@/components/RecoverBackups";
@@ -17,9 +19,7 @@ import { AddServerSheet } from "@/components/compute/AddServerSheet";
 import { AddServerCommand } from "@/components/AddServerCommand";
 import { useConsole } from "@/lib/console";
 import { Callout, ConfirmDelete } from "@/components/compute/ComputeBits";
-import { UsagePanel } from "@/components/UsagePanel";
-import { CLUSTER_CHARTS, OPERATOR_CHARTS, ServiceMetrics } from "@/components/ServiceMetrics";
-import { Badge, Button, CapacityBar, DataTable, Field, Muted, PageSection, Select } from "@/components/geass-ui";
+import { Badge, Button, DataTable, Field, Muted, PageSection, Select } from "@/components/geass-ui";
 import { SettingsSection } from "@/layout/SettingsShell";
 import { PlatformPage } from "@/layout/PlatformPage";
 
@@ -60,7 +60,7 @@ function NetworkPolicySection({ data }) {
   return (
     <PageSection title="Network isolation" description="Project isolation only holds when network policies are enforced.">
       <Badge tone={tone}>{label}</Badge>
-      <Muted size="sm">{condition.message}</Muted>
+      <Muted size="sm" mt="xs">{condition.message}</Muted>
     </PageSection>
   );
 }
@@ -182,17 +182,8 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
   const servers = useServers().data || [];
   const { data: consoleInfo } = useConsole(!embedded);
   const refreshCompute = useRefreshCompute();
-  const cpuUsed = capacity.cpuAllocatableMillis ? Math.min(100, Math.round((capacity.cpuRequestedMillis / capacity.cpuAllocatableMillis) * 100)) : 0;
-  const memUsed = capacity.memoryAllocatableBytes ? Math.min(100, Math.round((capacity.memoryRequestedBytes / capacity.memoryAllocatableBytes) * 100)) : 0;
-  const summaryRows = capacity.known ? [
-    { metric: "CPU available", value: capacity.cpuAvailable, detail: `${capacity.cpuRequested} requested of ${capacity.cpuAllocatable}`, load: cpuUsed },
-    { metric: "Memory available", value: capacity.memoryAvailable, detail: `${capacity.memoryRequested} requested of ${capacity.memoryAllocatable}`, load: memUsed },
-    { metric: "Healthy nodes", value: String(capacity.healthyNodes ?? 0), detail: `${capacity.schedulableNodes ?? 0} schedulable`, load: 0 },
-  ] : [];
   const serverOfNode = new Map(servers.filter((server) => server.node).map((server) => [server.node, server]));
   const nodeRows = (capacity.nodes || []).map((node) => {
-    const pressureScore = Math.min(100, (node.pressure?.length || 0) * 34);
-    const load = node.cpuUsedPercent ?? pressureScore;
     const server = serverOfNode.get(node.name);
     const failed = server && server.phase === "Failed";
     return {
@@ -200,7 +191,7 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
       serverName: server?.name || node.name,
       role: node.role,
       cpu: node.cpuAllocatable,
-      memory: node.memoryAllocatable,
+      memory: node.memoryAllocatable ? formatBytes(memoryBytes(node.memoryAllocatable)) : "—",
       k3s: node.k3sVersion || "—",
       region: node.region ? (node.zone ? `${node.region} · ${node.zone}` : node.region) : "—",
       tags: describeTags(node.tags) || "—",
@@ -214,7 +205,6 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
       server,
       raw: node,
       pressure: node.pressure?.length ? node.pressure.join(", ") : "—",
-      load,
       status: failed ? "Failed" : !node.ready ? "Not ready" : !node.schedulable ? "Cordoned" : "Ready",
       tone: failed || !node.ready ? "danger" : !node.schedulable ? "warning" : "success",
       message: failed ? server.message : "",
@@ -243,7 +233,6 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
         server,
         raw: null,
         pressure: "—",
-        load: 0,
         message: server.message,
         ...serverStatus(server),
       });
@@ -286,45 +275,12 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
       setRemoveBusy(false);
     }
   };
+  // A column that no server has a value for is left out, so the table stays narrow.
+  const column = (key, label) => (nodeRows.some((row) => row[key] !== "—") ? [{ label, key }] : []);
   const hasEphemeral = nodeRows.some((row) => row.ephemeral);
 
   const body = (
     <>
-      {!capacity.known ? (
-        <PageSection title="Capacity unavailable">
-          <Muted size="sm">{capacity.message || "No schedulable nodes have reported yet."}</Muted>
-        </PageSection>
-      ) : (
-        <PageSection title="Summary">
-          <DataTable
-            columns={[
-              { label: "Metric", key: "metric" },
-              { label: "Available", key: "value" },
-              { label: "Requested / allocatable", key: "detail" },
-              {
-                label: "Load",
-                align: "right",
-                render: (row) => (row.load > 0 ? <CapacityBar value={row.load} className="geass-node-capacity" /> : "—"),
-              },
-            ]}
-            rows={summaryRows}
-            getRowKey={(row) => row.metric}
-          />
-        </PageSection>
-      )}
-      {capacity.issues?.length > 0 && (
-        <PageSection title="Capacity and node pressure">
-          <DataTable
-            columns={[{ label: "Issue", key: "message" }]}
-            rows={capacity.issues.map((issue, index) => ({ message: issue.message, key: `${issue.message}-${index}` }))}
-            getRowKey={(row) => row.key}
-          />
-        </PageSection>
-      )}
-      <NetworkPolicySection data={data} />
-      {!isHosted(data) && <ClusterVersion data={data} />}
-      {!isHosted(data) && <ClusterBackup mutable={mutable} />}
-      <RecoverBackups mutable={mutable} />
       <PageSection
         title="Nodes"
         actions={mutable ? (
@@ -334,7 +290,7 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
         <div className="cp-badge-fit">
         <DataTable
           columns={[
-            { label: "Node", key: "name" },
+            { label: "Node", render: (row) => <span className="cp-node-name">{row.name}</span> },
             {
               label: "Status",
               render: (row) => (
@@ -346,7 +302,7 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
               ),
             },
             { label: "Role", key: "role" },
-            {
+            ...(nodeRows.some((row) => row.pool) ? [{
               label: "Pool",
               render: (row) => (row.pool ? (
                 <div className="cp-pool-cell">
@@ -354,13 +310,13 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
                   {row.ephemeral ? <Badge>Ephemeral</Badge> : null}
                 </div>
               ) : "—"),
-            },
+            }] : []),
             { label: "K3s", key: "k3s" },
-            { label: "Region", key: "region" },
-            { label: "Tags", key: "tags" },
+            ...column("region", "Region"),
+            ...column("tags", "Tags"),
             { label: "CPU", key: "cpu" },
             { label: "Memory", key: "memory" },
-            { label: "Pressure", key: "pressure" },
+            ...column("pressure", "Pressure"),
             {
               label: "",
               align: "right",
@@ -388,13 +344,10 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
           </Muted>
         ) : null}
       </PageSection>
-      <UsagePanel />
-      <PageSection title="Cluster metrics">
-        <ServiceMetrics scope="cluster" name="cluster" charts={CLUSTER_CHARTS} />
-      </PageSection>
-      <PageSection title="Geass health">
-        <ServiceMetrics scope="operator" name="operator" charts={OPERATOR_CHARTS} />
-      </PageSection>
+      <NetworkPolicySection data={data} />
+      {!isHosted(data) && <ClusterVersion data={data} />}
+      {!isHosted(data) && <ClusterBackup mutable={mutable} />}
+      <RecoverBackups mutable={mutable} />
       <DefaultRegionSection data={data} reload={reload} mutable={mutable} />
       <HAReadinessSection data={data} />
       <NodePlacementDialog node={editing} data={data} reload={reload} onClose={() => setEditing(null)} />
@@ -427,7 +380,7 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
   if (embedded) {
     return (
       <SettingsSection title="Usage">
-        {body}
+        <div className="rw-settings-stack">{body}</div>
       </SettingsSection>
     );
   }

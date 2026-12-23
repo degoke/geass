@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle, ExternalLink, Gauge, GitBranch, Globe, Hammer, Rocket, Settings } from "lucide-react";
+import { copyToClipboard } from "@/lib/clipboard";
 import { action, resourceName } from "@/lib/api";
 import { canMutate } from "@/lib/dashboard";
 import { alertUser, alertError } from "@/lib/notify";
@@ -28,7 +29,7 @@ function probePath(probe) {
 }
 
 function copyText(value) {
-  navigator.clipboard?.writeText(value).then(
+  copyToClipboard(value).then(
     () => alertUser("Copied to clipboard"),
     () => alertUser("Could not copy"),
   );

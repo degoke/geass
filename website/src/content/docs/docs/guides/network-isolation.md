@@ -14,7 +14,7 @@ You can let other projects in, or open a project to all projects. A project that
 ## Before you start
 
 - Only admins can change network settings. Project tokens, observer tokens, and viewer tokens cannot.
-- Isolation works only when the cluster enforces it. K3s enforces it by default. Geass checks this, and shows the result on the **Usage** page. See [Check that the cluster enforces policies](#check-that-the-cluster-enforces-policies).
+- Isolation works only when the cluster enforces it. K3s enforces it by default. Geass checks this, and shows the result in **Settings** → **Usage**. See [Check that the cluster enforces policies](#check-that-the-cluster-enforces-policies).
 
 ## What is isolated by default
 
@@ -122,7 +122,7 @@ Projects from before the server block keep the block off. To turn it on, use the
 
 Isolation is a set of rules that the network of the cluster must enforce. A network that does not enforce them accepts them without an error. So Geass tests the cluster. The test runs a few minutes after Geass starts, and then one time each day. It takes less than one minute.
 
-The **Usage** page shows the result under **Network isolation**:
+**Settings** → **Usage** shows the result under **Network isolation**:
 
 | Shown | Meaning |
 | --- | --- |

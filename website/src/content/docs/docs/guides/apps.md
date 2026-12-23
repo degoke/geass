@@ -7,7 +7,7 @@ An **app** is a container that Geass keeps running for you. The dashboard also c
 service from a container image or from a GitHub repository. You give the service a port, a size, and optionally a
 public domain. To run a small piece of code without an image, see [Functions](/docs/guides/functions/).
 
-![An app's panel, docked beside the canvas, with tabs for Overview, Deployments, Variables, Metrics, Console, and Settings.](../../../../assets/docs/app-drawer.webp)
+![An app's panel, docked beside the canvas, with tabs for Overview, Deployments, Variables, Metrics, Console, Events, and Settings.](../../../../assets/docs/app-drawer.webp)
 *Screenshot with example data.*
 
 ## Before you start

@@ -78,16 +78,16 @@ instance is billed to your AWS account until you remove the server.
 7. Select the **Region** and the **Size** of the server.
 8. Click **Create server**. Geass checks the role, starts your cluster, and then creates the server.
 
-To put the server in Lagos, select **Africa (Lagos), Local Zone** in step 7. Lagos sells fewer sizes than a region, at
-higher prices. If the Africa (Cape Town) Region is off in your AWS account, Geass turns it on first. This can take a few
-minutes. See [Local Zones](/docs/guides/connectors/clouds/#local-zones).
+The default in step 7 is **Africa (Lagos), Local Zone**. Lagos sells fewer sizes than a region, at higher prices. To put
+the server in a different place, select another region. If the Africa (Cape Town) Region is off in your AWS account,
+Geass turns it on first. This can take a few minutes. See [Local Zones](/docs/guides/connectors/clouds/#local-zones).
 
 The connection is named `aws` in **Settings** → **Connectors**. To add more servers to the same account, use it in
 **Add server**. To stop Geass from using your account, remove your servers, and then delete the `geass` stack.
 
 ## Add a server from the dashboard or the command line
 
-1. In the left rail, open **Usage**.
+1. Open **Settings**, and then **Usage**.
 2. In **Nodes**, click **Add server**.
 3. Under **Where does the server come from?**, select **A server I have** or **A cloud machine**.
 4. Complete the form, as the next lists tell you.
@@ -167,7 +167,7 @@ apply:
 
 ## Watch the server join
 
-A server takes a few minutes to join. It appears in the **Nodes** table on the **Usage** page as soon as you add it.
+A server takes a few minutes to join. It appears in the **Nodes** table in **Settings** → **Usage** as soon as you add it.
 The **Status** column shows where the server is:
 
 | Status | Meaning |
@@ -190,7 +190,7 @@ If the server does not reach **Ready** after 10 minutes, see [Troubleshooting](#
 
 When a server fails, Geass stops and waits for you. It does not try again by itself.
 
-1. Open **Usage** in the left rail.
+1. Open **Settings**, and then **Usage**.
 2. In **Nodes**, find the server. Read the error in the **Status** column.
 3. Fix the cause. See [Troubleshooting](#troubleshooting) for the usual errors.
 4. Click **Retry**. Geass starts again from the first step.
@@ -233,7 +233,7 @@ Placement groups servers, so that you can keep a project on part of the cluster.
 - An optional **Site**: the provider or the location in the region, for example `aws-eu-north-1`.
 - Up to 16 **Tags**, for example `storage` or `gpu`.
 
-1. Open **Usage** in the left rail.
+1. Open **Settings**, and then **Usage**.
 2. In **Nodes**, find the server, and click **Edit**.
 3. Enter the **Region**, the **Site**, and the **Tags**. Separate the tags with a comma.
 4. To keep all other work off the server, turn on **Reserve this node for `<tag>`**. A reserved server runs only work

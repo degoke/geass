@@ -114,6 +114,9 @@ func (s *UpgradeControlPlaneHost) Run() error {
 		Logf(s.Name(), "This server has no control plane host")
 		return nil
 	}
+	if err := setUpCustomerDisk(s.Name()); err != nil {
+		return err
+	}
 	if err := applyControlPlaneHost(s.Name(), s.Plan.Target); err != nil {
 		return err
 	}

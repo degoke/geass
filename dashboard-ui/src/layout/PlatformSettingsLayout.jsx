@@ -1,5 +1,5 @@
 import { useRouterState } from "@tanstack/react-router";
-import { BarChart3, Bell, Building2, Container, Globe, HardDrive, KeyRound, LogIn, Plug, Settings } from "lucide-react";
+import { BarChart3, Bell, Blocks, Building2, Container, Database, Globe, HardDrive, KeyRound, LockKeyhole, LogIn, Plug, Settings, Users } from "lucide-react";
 import { settingsLinksFor } from "@/lib/platform-nav";
 import { isPlatformSession, useBootstrap, isHosted } from "@/lib/dashboard";
 import { SettingsShell } from "@/layout/SettingsShell";
@@ -11,10 +11,14 @@ const SETTINGS_ICONS = {
   connectors: Plug,
   tokens: KeyRound,
   auth: LogIn,
+  users: Users,
   organizations: Building2,
   alerts: Bell,
+  addons: Blocks,
+  secrets: LockKeyhole,
   registry: Container,
   object: HardDrive,
+  databases: Database,
 };
 
 export function PlatformSettingsLayout({ children }) {

@@ -44,7 +44,7 @@ export function RegistrySettings({ mutable, platform }) {
   return (
     <div className="rw-webhooks">
       <Group gap="sm">
-        <Text fw={600} size="sm">Registry</Text>
+        <Text size="sm">Where builds push images</Text>
         <Badge tone={saved.configured ? "success" : "neutral"}>{saved.configured ? (platform ? "Set" : "Your own") : saved.platformRepository ? "The platform's" : "None"}</Badge>
       </Group>
       {saved.configured ? <Muted size="sm">Images are pushed to {saved.repository}{saved.hasLogin ? ", with a saved login." : ", without a login."}</Muted> : null}

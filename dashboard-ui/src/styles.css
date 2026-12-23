@@ -103,6 +103,16 @@
   --rw-purple-2: var(--geass-signal);
   --rw-green: var(--geass-healthy);
   --rw-red: var(--geass-critical);
+
+  --rail-field-bg: var(--geass-elevated);
+  --rail-field-border: var(--geass-border);
+  --rail-field-border-focus: var(--geass-signal);
+  --rail-field-text: var(--geass-text);
+  --rail-field-muted: var(--geass-text-muted);
+  --rail-label: var(--geass-text-secondary);
+  --rail-btn-purple: var(--geass-signal);
+  --rail-surface: var(--geass-subtle);
+  --rail-line: var(--geass-line);
 }
 
 /* Mantine writes its own body and text variables at the same weight, so this one is a step heavier. */
@@ -1124,20 +1134,6 @@ button.rw-side-link.rw-side-on {
 }
 
 /* —— Railway settings: flat forms + native controls —— */
-/* .rw-alert-form is a form in a modal: a modal is rendered outside .rw-rail-settings, where these colours are defined. */
-.rw-rail-settings,
-.rw-alert-form {
-  --rail-field-bg: var(--geass-elevated);
-  --rail-field-border: var(--geass-border);
-  --rail-field-border-focus: var(--geass-signal);
-  --rail-field-text: var(--geass-text);
-  --rail-field-muted: var(--geass-text-muted);
-  --rail-label: var(--geass-text-secondary);
-  --rail-btn-purple: var(--geass-signal);
-  --rail-surface: var(--geass-subtle);
-  --rail-line: var(--geass-line);
-}
-
 .rw-rail-settings .rw-settings-title {
   margin-bottom: 28px;
   font-size: 28px;
@@ -1474,6 +1470,23 @@ button.rw-side-link.rw-side-on {
   border-color: var(--rail-btn-purple);
 }
 
+/* The page already has padding of its own, so the settings start where every other page does and use its width. */
+.rw-account-main > .rw-settings-shell {
+  max-width: 1360px;
+  padding: 0;
+}
+
+/* The icons line up with the page title, and the hover background reaches past them. */
+.rw-account-main > .rw-settings-shell .rw-settings-nav {
+  margin-left: -10px;
+}
+
+.rw-settings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+}
+
 .rw-settings-title {
   margin: 0 0 22px;
   font-size: 26px;
@@ -1776,8 +1789,7 @@ button.rw-side-link.rw-side-on {
 }
 
 .rw-settings-empty-inline {
-  margin: 20px 0 8px;
-  text-align: center;
+  margin: 0;
   color: var(--geass-text-muted);
   font-size: 14px;
 }
@@ -1786,8 +1798,7 @@ button.rw-side-link.rw-side-on {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 16px;
-  margin-top: 12px;
-  max-width: 720px;
+  max-width: 1080px;
 }
 
 .rw-settings-connectors-grid .rw-settings-integration-card {
@@ -2174,14 +2185,14 @@ button.rw-side-link.rw-side-on {
 
 /* Choosing the cluster's object storage: a card per server, then the two compared row by row. */
 .rw-storage-choose {
-  max-width: 760px;
+  max-width: 1080px;
 }
 
 .rw-storage-providers {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 16px;
-  margin: 12px 0 32px;
+  margin: 0 0 20px;
 }
 
 .rw-storage-provider {
@@ -2210,125 +2221,6 @@ button.rw-side-link.rw-side-on {
   color: var(--geass-text-secondary);
   font-size: 14px;
   line-height: 1.5;
-}
-
-.rw-storage-same {
-  max-width: 62ch;
-}
-
-.rw-storage-compare-block .rw-settings-subtitle {
-  margin-top: 4px;
-}
-
-.rw-storage-compare {
-  container-type: inline-size;
-  border: 1px solid var(--geass-border);
-  background: var(--geass-elevated);
-}
-
-.rw-storage-compare-table {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
-}
-
-.rw-storage-compare-table th,
-.rw-storage-compare-table td {
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--geass-border);
-  text-align: left;
-  vertical-align: top;
-  font-size: 14px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.rw-storage-compare-table thead th {
-  color: var(--geass-text);
-  font-weight: 600;
-}
-
-.rw-storage-compare-table tbody th {
-  width: 22%;
-  color: var(--geass-text-secondary);
-  font-weight: 500;
-}
-
-.rw-storage-compare-table td {
-  color: var(--geass-text);
-}
-
-.rw-storage-compare-table tbody tr:last-child > * {
-  border-bottom: 0;
-}
-
-.rw-storage-compare-note {
-  display: block;
-  margin-top: 2px;
-  color: var(--geass-text-muted);
-  font-size: 13px;
-}
-
-.rw-storage-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-/* In a narrow column the table becomes one block per row, each server's answer under its name. */
-@container (max-width: 520px) {
-  .rw-storage-compare-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
-
-  .rw-storage-compare-table,
-  .rw-storage-compare-table tbody,
-  .rw-storage-compare-table tr,
-  .rw-storage-compare-table th,
-  .rw-storage-compare-table td {
-    display: block;
-    width: 100%;
-  }
-
-  .rw-storage-compare-table tbody th {
-    width: 100%;
-    padding-bottom: 0;
-    border-bottom: 0;
-    color: var(--geass-text);
-    font-weight: 600;
-  }
-
-  .rw-storage-compare-table td {
-    padding-top: 8px;
-    padding-bottom: 8px;
-    border-bottom: 0;
-  }
-
-  .rw-storage-compare-table td::before {
-    content: attr(data-label);
-    display: block;
-    color: var(--geass-text-muted);
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    text-transform: uppercase;
-  }
-
-  .rw-storage-compare-table tbody tr {
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--geass-border);
-  }
-
-  .rw-storage-compare-table tbody tr:last-child {
-    border-bottom: 0;
-  }
 }
 
 .rw-settings-section-head .rw-integration-status {
@@ -2615,26 +2507,6 @@ button.rw-side-link.rw-side-on {
   border: 1px solid color-mix(in srgb, var(--geass-warning) 45%, var(--geass-border));
   background: color-mix(in srgb, var(--geass-warning) 12%, var(--geass-surface));
   color: color-mix(in srgb, var(--geass-warning) 35%, var(--geass-text));
-}
-
-.rw-settings-link-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
-}
-
-.rw-settings-platform-link {
-  display: block;
-  padding: 10px 8px;
-  border-radius: 0;
-  color: var(--geass-text);
-  text-decoration: none;
-  font-size: 14px;
-}
-
-.rw-settings-platform-link:hover {
-  background: var(--geass-hover);
 }
 
 .rw-settings h1,
@@ -3441,10 +3313,23 @@ code,
   background: var(--geass-surface);
 }
 
+.rw-metrics.is-flush {
+  padding: 0;
+}
+
 .rw-metrics-card h3 {
-  margin: 0 0 10px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
   font-size: 14px;
   font-weight: 600;
+}
+
+.rw-metrics-card h3 span {
+  color: var(--geass-text-secondary);
+  font: 500 12px var(--geass-font-mono);
 }
 
 .rw-metrics-unavailable {
@@ -3486,6 +3371,63 @@ code,
   height: 150px;
 }
 
+.rw-chart-hit {
+  position: relative;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.rw-chart-hit:focus-visible {
+  outline: 1px solid var(--geass-signal);
+  outline-offset: 2px;
+}
+
+.rw-chart-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--geass-border-strong);
+  pointer-events: none;
+}
+
+.rw-chart-dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 99px;
+  background: var(--geass-signal);
+  box-shadow: 0 0 0 2px var(--geass-surface);
+  pointer-events: none;
+}
+
+.rw-chart-tip {
+  position: absolute;
+  top: 4px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  margin-left: 10px;
+  padding: 5px 8px;
+  border: 1px solid var(--geass-border);
+  background: var(--geass-elevated);
+  color: var(--geass-text-secondary);
+  font: 11px var(--geass-font-mono);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.rw-chart-tip.is-left {
+  margin-left: -10px;
+  transform: translateX(-100%);
+}
+
+.rw-chart-tip strong {
+  color: var(--geass-text);
+  font-size: 12px;
+}
+
 .rw-chart-grid {
   stroke: color-mix(in srgb, var(--geass-border) 70%, transparent);
   stroke-width: 1;
@@ -3495,7 +3437,7 @@ code,
 .rw-chart-line {
   fill: none;
   stroke: var(--geass-signal);
-  stroke-width: 1.6;
+  stroke-width: 2;
 }
 
 .rw-chart-area {
@@ -3518,6 +3460,172 @@ code,
   height: 150px;
   color: var(--geass-text-muted);
   font-size: 13px;
+}
+
+/* Usage: capacity, charts over time, and each project's part. */
+.rw-usage-page {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+  max-width: 1360px;
+}
+
+.rw-usage-page > .rw-settings-alert {
+  max-width: none;
+  margin: -16px 0 0;
+}
+
+.rw-usage-head,
+.rw-usage-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.rw-usage-head h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 600;
+}
+
+.rw-usage-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.rw-usage-section-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.rw-usage-section .rw-page-section {
+  margin-top: 6px;
+}
+
+.rw-usage-legend {
+  display: flex;
+  gap: 16px;
+  color: var(--geass-text-secondary);
+  font-size: 12px;
+}
+
+.rw-usage-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rw-usage-legend i {
+  width: 10px;
+  height: 10px;
+}
+
+.rw-usage-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.rw-usage-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 18px;
+  border: 1px solid var(--geass-border);
+  background: var(--geass-surface);
+}
+
+.rw-usage-tile-label {
+  color: var(--geass-text-secondary);
+  font-size: 13px;
+}
+
+.rw-usage-tile strong {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.rw-usage-tile-note {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.rw-usage-tile-note.is-warning {
+  color: var(--geass-warning);
+}
+
+.rw-usage-tile-note.is-danger {
+  color: var(--geass-critical);
+}
+
+.rw-usage-meter {
+  position: relative;
+  height: 8px;
+  background: var(--geass-line);
+}
+
+.rw-usage-meter span {
+  position: absolute;
+  inset: 0 auto 0 0;
+}
+
+.rw-usage-meter .is-reserved,
+.rw-usage-legend .is-reserved {
+  background: color-mix(in srgb, var(--geass-signal) 38%, var(--geass-line));
+}
+
+.rw-usage-meter .is-using,
+.rw-usage-legend .is-using {
+  background: var(--geass-signal);
+}
+
+.rw-usage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+
+.rw-usage-row:last-child {
+  margin-bottom: 4px;
+}
+
+.rw-usage-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rw-usage-row-value {
+  color: var(--geass-text-secondary);
+  font: 12px var(--geass-font-mono);
+}
+
+.rw-usage-row .rw-usage-meter {
+  grid-column: 1 / -1;
+}
+
+.rw-settings-alert-detail {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.rw-settings-alert-detail summary {
+  cursor: pointer;
+}
+
+.rw-settings-alert-detail code {
+  display: block;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
 }
 
 /* Console */
@@ -4554,7 +4662,7 @@ code,
 /* --- docked drawer --- */
 
 .rw-project-workspace {
-  --rw-drawer-w-base: min(46vw, 560px);
+  --rw-drawer-w-base: min(60vw, 880px);
   flex-direction: row;
 }
 

@@ -38,6 +38,13 @@ export function ResourceEvents({ kind, name }) {
   );
 }
 
+/** What a run is depends on what ran it. */
+const NO_RUNS = {
+  databases: "No backup or restore has run yet.",
+  "logical-databases": "No setup job has run yet.",
+  apps: "No schedule has run yet.",
+};
+
 export function ResourceRuns({ kind, name }) {
   const [selected, setSelected] = useState("");
   const runs = useQuery({ queryKey: ["runs", kind, name], queryFn: () => api(`/api/${kind}/${name}/runs`) });
@@ -54,7 +61,7 @@ export function ResourceRuns({ kind, name }) {
         {runs.error ? <Muted size="sm">{runs.error.message}</Muted> : null}
         <DataTable
           rows={rows}
-          empty={runs.isLoading ? "Loading…" : "No runs."}
+          empty={runs.isLoading ? "Loading…" : NO_RUNS[kind] || "No runs yet."}
           getRowKey={(row) => row.name}
           onRowClick={(row) => setSelected(row.name)}
           rowClassName={(row) => (row.name === selected ? "selected" : "")}
