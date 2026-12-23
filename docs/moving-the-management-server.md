@@ -4,6 +4,8 @@ This page is for the operators of hosted Geass. It has the runbook for a planned
 machine, which can be at another cloud. It also has the design and the test results. For the management server itself,
 see [hosted-architecture.md](hosted-architecture.md).
 
+If the old machine is lost, see [rebuilding-the-management-server.md](rebuilding-the-management-server.md).
+
 During a move, the console, deploys, and customers' control planes are away. Customers' apps keep running on the
 customers' own servers. Customers change nothing.
 
@@ -285,8 +287,6 @@ the canceled export passed all 27 checks. All AWS resources were deleted after e
   in the test had no server, and the state was about 400 MB.
 - A new control plane that is made after the move.
 - An arm64 machine, and a machine with `ufw` or `firewalld`.
-- A restore of the sign-up database from its backup. The test checks only that new backups arrive.
-- The loss of the old machine. There is no command that builds a management server from the bucket alone.
 
 ### Known limits
 

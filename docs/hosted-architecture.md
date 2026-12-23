@@ -526,6 +526,7 @@ The rehearsal made our own cloud from empty machines, as production does. It use
 5. Point the customers' host names at the server.
 6. To update Geass, copy the new installer to the server and run `geass --upgrade`.
 7. To move the server to a new machine or cloud, see [moving-the-management-server.md](moving-the-management-server.md).
+8. Keep the server token and the key of the bucket away from the server. If the machine is lost, see [rebuilding-the-management-server.md](rebuilding-the-management-server.md).
 
 ### Checks
 

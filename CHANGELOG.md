@@ -20,6 +20,10 @@ new version.
 - **Move a management server.** `geass move export` stops a management server and packs its state in one file.
   `geass move import` starts it on a new machine, which can be at another cloud. Customers' apps keep running, and
   customers change nothing. See [docs/moving-the-management-server.md](docs/moving-the-management-server.md).
+- **Rebuild a lost management server.** `geass rebuild` builds a management server again on a new machine from the backup
+  bucket, the key of the bucket, and the server token. Customers' servers connect again, and customers change nothing. A
+  customer who joined after the last snapshot does not come back. See
+  [docs/rebuilding-the-management-server.md](docs/rebuilding-the-management-server.md).
 - **One port for all control planes.** A GeassControlPlane with `spec.apiHost` is served on port 443 by name, with TLS
   SNI. Customer servers join with `--disable-apiserver-lb`, and a relay on each server carries pod traffic to the API
   server.
