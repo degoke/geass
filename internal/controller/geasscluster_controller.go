@@ -145,7 +145,8 @@ type GeassClusterReconciler struct {
 	DashboardElsewhere bool
 
 	// OperatorElsewhere is true when the operator runs outside this cluster, as for a hosted customer. The cluster's
-	// Prometheus then never sees the operator's metrics, and would report the operator as down.
+	// Prometheus then never sees the operator's metrics, and would report the operator as down. The operator sends the
+	// alerts of the cluster itself (see HostedAlerts).
 	OperatorElsewhere bool
 
 	// dashboardAddress replaces the lookup of the cluster's public address, which can ask a service on the internet, in tests.

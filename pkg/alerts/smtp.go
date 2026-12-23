@@ -58,9 +58,9 @@ func ValidateSMTP(host string, port int, security, username, from string) error 
 	return nil
 }
 
-// SMTPChecker connects to a mail server to see that the settings work: it connects, encrypts and signs in, and
-// sends nothing. Alertmanager does the sending, from its own pod, so this shows that the server and the login are
-// right and says nothing of whether the monitoring namespace can reach it.
+// SMTPChecker connects to a mail server. Verify sees that the settings work: it connects, encrypts and signs in, and
+// sends nothing. Where Alertmanager does the sending, from its own pod, that shows that the server and the login are
+// right and says nothing of whether the monitoring namespace can reach it. A Sender sends its mail through it.
 type SMTPChecker struct {
 	// DialContext connects to the mail server. Nil refuses unsafe addresses, as the webhooks do.
 	DialContext func(ctx context.Context, network, address string) (net.Conn, error)
@@ -135,6 +135,40 @@ func chooseAuth(offered, username, password string) (smtp.Auth, error) {
 // Verify connects, encrypts and signs in as a message would, and stops there. A wrong password or a closed port is
 // found out here, with the server's own words, before an alert depends on it.
 func (c *SMTPChecker) Verify(ctx context.Context, server SMTP) error {
+	return c.converse(ctx, server, func(*smtp.Client) error { return nil })
+}
+
+// send gives the mail server one message for all the recipients.
+func (c *SMTPChecker) send(ctx context.Context, server SMTP, recipients []string, message []byte) error {
+	from, err := ParseAddress(server.From)
+	if err != nil {
+		return err
+	}
+	return c.converse(ctx, server, func(client *smtp.Client) error {
+		if err := client.Mail(from.Address); err != nil {
+			return fmt.Errorf("the mail server refused the sender %s: %w", from.Address, err)
+		}
+		for _, recipient := range recipients {
+			if err := client.Rcpt(recipient); err != nil {
+				return fmt.Errorf("the mail server refused the recipient %s: %w", recipient, err)
+			}
+		}
+		body, err := client.Data()
+		if err != nil {
+			return fmt.Errorf("the mail server refused the message: %w", err)
+		}
+		if _, err := body.Write(message); err != nil {
+			return fmt.Errorf("could not send the message: %w", err)
+		}
+		if err := body.Close(); err != nil {
+			return fmt.Errorf("the mail server refused the message: %w", err)
+		}
+		return nil
+	})
+}
+
+// converse connects, encrypts and signs in, and then says what it is given.
+func (c *SMTPChecker) converse(ctx context.Context, server SMTP, say func(*smtp.Client) error) error {
 	// The form refuses this too, but the settings can also be written straight to the platform configuration, and the
 	// password that this would send is the one saved for the server.
 	if server.Security == SecurityNone && server.Username != "" {
@@ -190,7 +224,12 @@ func (c *SMTPChecker) Verify(ctx context.Context, server SMTP) error {
 			return fmt.Errorf("the mail server refused the username and password: %w", err)
 		}
 	}
-	return client.Quit()
+	if err := say(client); err != nil {
+		return err
+	}
+	// The message is the server's once it has said so, whatever becomes of the goodbye.
+	_ = client.Quit()
+	return nil
 }
 
 func dialReason(err error) string {

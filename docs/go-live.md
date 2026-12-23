@@ -181,10 +181,11 @@ Use a private browser window, and an email address that is not yours at Geass.
 8. Invite a second person as a member. That person must be able to look, and not to change anything.
 9. Install the command line, and run `geass login`.
 10. Restart the Geass server. Your app must stay up while it restarts.
-11. Send a test alert to your Slack channel. For example, shut down the customer server for 30 minutes.
+11. As the customer, add a Slack channel and an email channel in **Settings** → **Alerts**, and send a test to each one.
+12. Shut down the customer server for 30 minutes. Your Slack channel and the customer's channels must each get an alert.
 
 These items have never run against the real service: email through ZeptoMail, Google and GitHub sign-in, a push from a real
-GitHub App, and the Slack alerts.
+GitHub App, and the alerts to Slack and email, both yours and those of customers.
 
 ## Step 8: move your own products
 
@@ -197,9 +198,6 @@ restored a backup of the new one.
   comes back from the bucket. Nobody has rebuilt a whole Geass server with customers on it, and there is no runbook for it.
   [Moving the server](moving-the-management-server.md) needs the old server to work. Customers' apps keep running without
   the Geass server, but nobody can sign in or deploy.
-- **Fix the alerts of customers.** Customers can add an alert channel, but Geass sends no alerts to it. The rules read
-  numbers that go only to the Geass server. Your own Slack channel gets an alert when a customer has a problem
-  (`GeassFleetCustomerProblem`).
 - **Fix or hide the Cloudflare connector.** It saves a token and does nothing more, because it needs the **Domain** page,
   which customers do not have.
 - **Fix the removal of a server.** The dashboard cannot remove a server that joined with the command. The customer must

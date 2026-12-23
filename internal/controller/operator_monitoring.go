@@ -151,11 +151,17 @@ func (r *GeassClusterReconciler) reconcileOperatorMonitoring(ctx context.Context
 
 	desiredAlerts := alertRules()
 	alertRulesObject := &monitoringv1.PrometheusRule{ObjectMeta: metav1.ObjectMeta{Name: desiredAlerts.Name, Namespace: desiredAlerts.Namespace}}
-	_, alertsErr := controllerutil.CreateOrUpdate(ctx, r.Client, alertRulesObject, func() error {
-		alertRulesObject.Labels = desiredAlerts.Labels
-		alertRulesObject.Spec = desiredAlerts.Spec
-		return nil
-	})
+	var alertsErr error
+	if r.OperatorElsewhere {
+		// The operator evaluates and sends these itself. See HostedAlerts.
+		alertsErr = client.IgnoreNotFound(r.Delete(ctx, alertRulesObject))
+	} else {
+		_, alertsErr = controllerutil.CreateOrUpdate(ctx, r.Client, alertRulesObject, func() error {
+			alertRulesObject.Labels = desiredAlerts.Labels
+			alertRulesObject.Spec = desiredAlerts.Spec
+			return nil
+		})
+	}
 
 	if monitorErr == nil && rulesErr == nil && alertsErr == nil {
 		return 0
