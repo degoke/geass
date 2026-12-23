@@ -2,6 +2,7 @@ package installer
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -77,10 +79,10 @@ func (o *Options) parseMove(rest []string) error {
 func (o *Options) checkMove() error {
 	moving := o.Mode == ModeMoveExport || o.Mode == ModeMoveImport
 	switch {
-	case o.Move.Archive == "" && o.Move.Address == "":
+	case o.Move.Archive == "" && (o.Move.Address == "" || o.Rebuild.Asked):
 		return nil
 	case o.Move.Archive == "":
-		return errors.New("--address is for move import")
+		return errors.New("--address is for move import and rebuild")
 	case !moving || o.JoinServer != "" || o.EtcdSnapshots.Action != "" || o.Upgrade.K3sVersion != "" || o.Management.Enable:
 		return errors.New("move only moves a management server as it is, and cannot be combined with other commands")
 	}
@@ -120,6 +122,15 @@ type moveManifest struct {
 	// Started is set on the new machine when K3s is about to start there. From then on customers' servers can connect, so an
 	// import that is run again goes on with the state it finds and does not unpack the archive a second time.
 	Started bool `json:"started,omitempty"`
+
+	// The rest is of a rebuild (rebuild.go). Rebuild says that the state on this machine is from the bucket.
+	Rebuild bool `json:"rebuild,omitempty"`
+	// Snapshot is the copy that was restored, and CreatedAt is when it was written.
+	Snapshot string `json:"snapshot,omitempty"`
+	// Held are the control planes that have no copy of their datastore, and wait. Lost are the copies in the bucket whose
+	// control plane is not in the snapshot.
+	Held []string `json:"held,omitempty"`
+	Lost []string `json:"lost,omitempty"`
 }
 
 // writeMoveManifest puts the manifest on this machine.
@@ -231,10 +242,12 @@ type controlPlane struct {
 	Metadata struct {
 		Name       string `json:"name"`
 		Namespace  string `json:"namespace"`
+		UID        string `json:"uid"`
 		Generation int64  `json:"generation"`
 	} `json:"metadata"`
 	Spec struct {
-		APIHost string `json:"apiHost"`
+		APIHost   string          `json:"apiHost"`
+		Datastore json.RawMessage `json:"datastore"`
 	} `json:"spec"`
 	Status struct {
 		ObservedGeneration int64 `json:"observedGeneration"`
@@ -631,6 +644,11 @@ func (s *MoveUnpack) Run() error {
 	if err := setCustomerLimits(s.Name(), s.Manifest.CustomerLimits); err != nil {
 		return err
 	}
+	return setNodeName(s.Manifest.Node)
+}
+
+// setNodeName gives this machine the old node's name, which its volumes are bound to.
+func setNodeName(node string) error {
 	path := movePath("etc/rancher/k3s/config.yaml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -640,7 +658,7 @@ func (s *MoveUnpack) Run() error {
 	if err := yaml.Unmarshal(raw, &settings); err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
-	settings["node-name"] = s.Manifest.Node
+	settings["node-name"] = node
 	if raw, err = yaml.Marshal(settings); err != nil {
 		return err
 	}
@@ -674,8 +692,14 @@ func (s *MoveStartK3s) Run() error {
 	if err := s.start("start"); err != nil {
 		return err
 	}
-	if err := s.readdressNode(); err != nil {
+	changed, err := s.readdressNode()
+	if err != nil {
 		return err
+	}
+	if changed {
+		if err := s.start("restart"); err != nil {
+			return err
+		}
 	}
 	if err := waitForControlPlaneVersion(s.Name(), s.Manifest.K3sVersion, 10*time.Minute); err != nil {
 		return err
@@ -710,25 +734,25 @@ func (s *MoveStartK3s) retry(do func() error) error {
 	}
 }
 
-// readdressNode writes this machine's address in the Node object, and starts K3s again if it was another one. K3s's network
-// policy controller looks for the address of the Node object on this machine when it starts, and ends K3s a few seconds
-// later when it is not there. That is before K3s replaces the address, so K3s would start and end for ever.
-func (s *MoveStartK3s) readdressNode() error {
+// readdressNode writes this machine's address in the Node object, and says whether it was another one. K3s then has to
+// start again. K3s's network policy controller looks for the address of the Node object on this machine when it starts, and
+// ends K3s a few seconds later when it is not there. That is before K3s replaces the address, so K3s would start and end for
+// ever.
+func (s *MoveStartK3s) readdressNode() (changed bool, err error) {
 	detect := s.detect
 	if detect == nil {
 		detect = controlPlaneAddress
 	}
 	own, err := detect()
 	if err != nil {
-		return fmt.Errorf("find this machine's own address: %w", err)
+		return false, fmt.Errorf("find this machine's own address: %w", err)
 	}
 	patch, err := json.Marshal(map[string]any{"status": map[string]any{"addresses": []map[string]string{
 		{"type": "InternalIP", "address": own}, {"type": "Hostname", "address": s.Manifest.Node},
 	}}})
 	if err != nil {
-		return err
+		return false, err
 	}
-	changed := false
 	// The API server answers for some seconds of each start, so this can need more than one try.
 	if err := s.retry(func() error {
 		out, err := kubectl(s.Name(), nil, "get", "node", s.Manifest.Node, "-o", `jsonpath={.status.addresses[?(@.type=="InternalIP")].address}`)
@@ -741,26 +765,15 @@ func (s *MoveStartK3s) readdressNode() error {
 		changed = true
 		return nil
 	}); err != nil {
-		return fmt.Errorf("give the node its new address: %w", err)
+		return false, fmt.Errorf("give the node its new address: %w", err)
 	}
-	if !changed {
-		return nil
-	}
-	return s.start("restart")
+	return changed, nil
 }
 
 // prepare installs K3s and makes this machine the only member of the cluster's etcd.
 func (s *MoveStartK3s) prepare() error {
-	script, err := sh.run(s.Name(), commandOptions{}, "curl", "-sfL", "https://get.k3s.io")
-	if err != nil {
-		return fmt.Errorf("download the K3s installer: %w", err)
-	}
-	env, envLog := k3sInstallEnv(environWithout(os.Environ(), "INSTALL_K3S_SKIP_START"), s.Manifest.K3sVersion)
-	if _, err := sh.run(s.Name(), commandOptions{
-		env: append(env, "INSTALL_K3S_SKIP_START=true"), envLog: append(envLog, "INSTALL_K3S_SKIP_START=true"),
-		stdin: bytes.NewReader(script), echoStdout: true, echoStderr: true,
-	}, "sh", "-s", "-"); err != nil {
-		return fmt.Errorf("run the K3s installer: %w", err)
+	if err := installStoppedK3s(s.Name(), s.Manifest.K3sVersion); err != nil {
+		return err
 	}
 	if k3sUsesEtcd() {
 		// etcd knows its member by the old machine's address. K3s makes this machine the only member, and keeps the data. It
@@ -771,6 +784,22 @@ func (s *MoveStartK3s) prepare() error {
 		if _, err := sh.run(s.Name(), commandOptions{}, "k3s", "server", "--cluster-reset"); err != nil {
 			return fmt.Errorf("make this machine the member of the cluster's etcd: %w", err)
 		}
+	}
+	return nil
+}
+
+// installStoppedK3s installs K3s and does not start it.
+func installStoppedK3s(step, version string) error {
+	script, err := sh.run(step, commandOptions{}, "curl", "-sfL", "https://get.k3s.io")
+	if err != nil {
+		return fmt.Errorf("download the K3s installer: %w", err)
+	}
+	env, envLog := k3sInstallEnv(environWithout(os.Environ(), "INSTALL_K3S_SKIP_START"), version)
+	if _, err := sh.run(step, commandOptions{
+		env: append(env, "INSTALL_K3S_SKIP_START=true"), envLog: append(envLog, "INSTALL_K3S_SKIP_START=true"),
+		stdin: bytes.NewReader(script), echoStdout: true, echoStderr: true,
+	}, "sh", "-s", "-"); err != nil {
+		return fmt.Errorf("run the K3s installer: %w", err)
 	}
 	return nil
 }
@@ -829,6 +858,8 @@ func (s *MoveAuthImage) Run() error { return importAuthImage(s.Name()) }
 type MoveReady struct {
 	// Timeout is how long to wait; 15 minutes when zero.
 	Timeout time.Duration
+	// Manifest names the control planes that a rebuild holds back. It can be nil.
+	Manifest *moveManifest
 }
 
 func (s *MoveReady) Name() string { return "wait for the customers' control planes" }
@@ -843,6 +874,9 @@ func (s *MoveReady) Run() error {
 		planes, err := readControlPlanes(s.Name())
 		var waiting []string
 		for _, cp := range planes {
+			if s.Manifest != nil && slices.Contains(s.Manifest.Held, cp.Metadata.Namespace+"/"+cp.Metadata.Name) {
+				continue
+			}
 			if message := cp.notReady(); message != "" {
 				waiting = append(waiting, cp.Metadata.Name+" ("+message+")")
 			}
@@ -872,7 +906,7 @@ func (cp controlPlane) notReady() string {
 			if c.Status == "True" {
 				return ""
 			}
-			return c.Message
+			return cmp.Or(c.Message, "not ready")
 		}
 	}
 	return "no Ready condition"

@@ -126,6 +126,11 @@ test-management-move: ## Move a management server, with a customer's server join
 	$(MAKE) --no-print-directory build-geass docker-build-secrets GEASS_VERSION=v0.0.0-move GEASS_GOARCH=amd64
 	hack/management-move-test.sh
 
+.PHONY: test-management-rebuild
+test-management-rebuild: ## Cut the power of a management server that has a customer, and build it again on a new EC2 machine from the bucket. It spends money: see hack/management-rebuild-test.sh for the variables it needs.
+	$(MAKE) --no-print-directory build-geass docker-build-secrets GEASS_VERSION=v0.0.0-rebuild GEASS_GOARCH=amd64
+	hack/management-rebuild-test.sh
+
 .PHONY: loadtest
 loadtest: ## Measure what the operator costs as a cluster grows. Use: make loadtest LOADTEST_ARGS="-apps 250,500,1000" (see hack/loadtest/main.go).
 	go run ./hack/loadtest $(LOADTEST_ARGS)

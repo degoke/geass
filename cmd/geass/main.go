@@ -71,6 +71,8 @@ func run(args []string) int {
 		steps = installer.MoveExportSteps(opts)
 	case installer.ModeMoveImport:
 		steps = installer.MoveImportSteps(opts)
+	case installer.ModeRebuild:
+		steps = installer.RebuildSteps(opts)
 	case installer.ModeDashboardLink:
 		steps, summary = dashboardLinkSteps()
 	case installer.ModeReinstall:
