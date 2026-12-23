@@ -1,9 +1,9 @@
 ---
 title: "Project limits"
-description: "Cap the CPU, memory, disk, and running copies that a project and each of its environments can reserve, so that one project cannot take the whole cluster."
+description: "Cap the CPU, memory, disk, and running copies that a project and each of its environments can reserve, so that one project cannot use up your servers."
 ---
 
-Without limits, one project can reserve all the resources of the cluster. A runaway deploy, a service that someone scaled up by mistake, or too many pull request environments can leave nothing for the other projects. A **project limit** caps what a project can reserve. Limits are off until you set them.
+Without limits, one project can reserve all the resources of your servers. A runaway deploy, a service that someone scaled up by mistake, or too many pull request environments can leave nothing for the other projects. A **project limit** caps what a project can reserve. Limits are off until you set them.
 
 You can cap two things, separately or together:
 
@@ -38,7 +38,7 @@ The change applies immediately, without a deploy. Under **Whole project**, the p
 
 To remove the limits, empty all the fields, and click **Save**. The dashboard shows "Limits removed".
 
-A limit must be more than zero. A pod count must be a whole number from 1 to 100000.
+A limit must be more than zero. **Pods** must be a whole number from 1 to 100000.
 
 ## How a whole-project limit is shared
 
@@ -90,9 +90,9 @@ A script calls `POST /api/v1/projects/<project>/quota` with a token that has the
 
 ## What limits do not cover
 
-- **Shared database servers, builds, and the object storage server.** These belong to the platform, not to a project. A database of a project on a shared server uses the room of the shared server. See [Shared database servers](/docs/guides/shared-database-servers/#limits-and-tradeoffs).
+- **Shared database servers, builds, and the object storage server.** These belong to your organization, not to a project. A database of a project on a shared server uses the room of the shared server. See [Shared database servers](/docs/guides/shared-database-servers/#limits-and-tradeoffs).
 - **What a service uses.** A service that reserves little and uses a lot is not stopped. To see real use, open [Usage](/docs/guides/usage-and-capacity/) and the charts.
-- **The cluster as a whole.** The capacity check still refuses a deploy that the servers cannot hold. Limits can add up to more than the cluster has. They are a ceiling for each project, not a reservation.
+- **Your servers as a whole.** The capacity check still refuses a deploy that the servers cannot hold. Limits can add up to more than your servers have. They are a ceiling for each project, not a reservation.
 
 ## Troubleshooting
 
@@ -103,7 +103,7 @@ The environment or the project is at its limit. The message names the resource t
 - Stop something else in the project.
 
 **A service still waits minutes after you raised the limit.**
-Geass tries again with a delay that grows after each attempt. Wait a few minutes. To retry at once, click
+Geass tries again with a delay that grows after each attempt. Wait a few minutes. To retry immediately, click
 **Redeploy** on the service, or run `geass deploy APP`.
 
 **You set a limit, and nothing happened.**

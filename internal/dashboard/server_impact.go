@@ -36,6 +36,8 @@ type serverVolume struct {
 type serverImpact struct {
 	Server  string         `json:"server"`
 	Volumes []serverVolume `json:"volumes"`
+	// Only says that no other server is ready, so that what runs here has nowhere to go.
+	Only bool `json:"only"`
 }
 
 // handleAPIServerImpact serves GET /api/servers/{name}/impact: the data that is on the server alone, which is lost when
@@ -46,22 +48,21 @@ func (s *Server) handleAPIServerImpact(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/servers/"), "/impact")
 	ctx := r.Context()
-	var node geassv1alpha1.GeassNode
-	if err := s.Client.Get(ctx, client.ObjectKey{Name: name, Namespace: systemNamespace}, &node); err != nil {
-		if apierrors.IsNotFound(err) {
-			writeJSON(w, http.StatusNotFound, map[string]string{dashboardLiteralError: "server not found"})
-			return
-		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{dashboardLiteralError: "could not read the server"})
-		return
-	}
-	nodeName := node.Name
-	if node.Status.NodeName != "" {
-		nodeName = node.Status.NodeName
-	}
 	nodes, err := s.listNodes(ctx)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{dashboardLiteralError: "could not read cluster nodes"})
+		return
+	}
+	nodeName := name
+	var server geassv1alpha1.GeassNode
+	switch err := s.Client.Get(ctx, client.ObjectKey{Name: name, Namespace: systemNamespace}, &server); {
+	case err == nil:
+		nodeName = nodeNameOf(&server)
+	case !apierrors.IsNotFound(err):
+		writeJSON(w, http.StatusInternalServerError, map[string]string{dashboardLiteralError: "could not read the server"})
+		return
+	case !slices.ContainsFunc(nodes, func(node corev1.Node) bool { return node.Name == name }):
+		writeJSON(w, http.StatusNotFound, map[string]string{dashboardLiteralError: "server not found"})
 		return
 	}
 	var volumes corev1.PersistentVolumeList
@@ -75,8 +76,11 @@ func (s *Server) handleAPIServerImpact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, serverImpact{
-		Server:  node.Name,
+		Server:  name,
 		Volumes: volumesOnlyOnServer(nodeName, nodes, volumes.Items, claims.Items),
+		Only: !slices.ContainsFunc(nodes, func(node corev1.Node) bool {
+			return node.Name != nodeName && nodeReady(&node) && !platform.NodeBeingRemoved(&node)
+		}),
 	})
 }
 

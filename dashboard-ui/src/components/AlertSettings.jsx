@@ -6,7 +6,8 @@ import { action, api, resourceName } from "@/lib/api";
 import { alertError, notify } from "@/lib/notify";
 import { formatRelativeTime } from "@/lib/services";
 import { Badge, Button, Checkbox, Field, Input, Muted, Select, Switch, Textarea } from "@/components/geass-ui";
-import { SettingsFormActions, SettingsSheet } from "@/layout/SettingsShell";
+import { AppLink } from "@/components/AppLink";
+import { SettingsAlert, SettingsFormActions, SettingsSheet } from "@/layout/SettingsShell";
 
 const SECURITY_SHORT = { starttls: "STARTTLS", tls: "TLS", none: "no encryption" };
 
@@ -48,6 +49,38 @@ function severityBadge(alert) {
   return <Badge tone={alert.severity === "critical" ? "danger" : "warning"}>{alert.severity === "critical" ? "Critical" : "Warning"}</Badge>;
 }
 
+/**
+ * Why no alert can be sent. Alertmanager comes with the Metrics add-on, so while that is off there is one thing to do.
+ * `detail` is the server's own error, which names the cluster's parts: it is there for who looks for it.
+ */
+function AlertmanagerNotice({ org, detail }) {
+  const addons = useQuery({ queryKey: ["addons"], queryFn: () => api("/api/settings/addons"), enabled: !org });
+  if (org) return <SettingsAlert tone="warning">{detail || "Alerts cannot be sent right now."}</SettingsAlert>;
+  if (addons.isPending) return null;
+  const metrics = addons.data?.addons?.find((addon) => addon.name === "monitoring");
+  if (metrics && !metrics.enabled) {
+    return (
+      <SettingsAlert tone="warning">
+        Alerts need the Metrics add-on, which is off. <AppLink href="/settings/addons">Open Add-ons</AppLink>
+      </SettingsAlert>
+    );
+  }
+  if (metrics && metrics.state === "Installing") {
+    return <SettingsAlert tone="warning">The Metrics add-on is installing. Alerts start when it is ready.</SettingsAlert>;
+  }
+  return (
+    <SettingsAlert>
+      The alert service does not answer. <AppLink href="/settings/addons">Check the Metrics add-on</AppLink>
+      {detail ? (
+        <details className="rw-settings-alert-detail">
+          <summary>Details</summary>
+          <code>{detail}</code>
+        </details>
+      ) : null}
+    </SettingsAlert>
+  );
+}
+
 /** Where a firing alert is: the project and environment, or the cluster. */
 function whereIs(alert) {
   return [alert.projectName || alert.project, alert.environment].filter(Boolean).join(" · ") || "Cluster";
@@ -57,9 +90,10 @@ const INTEGRATIONS = { slack: "Slack", email: "email" };
 
 /**
  * Where Geass tells people that something went wrong: a mail server for email, and channels that post to Slack or write
- * to a list of addresses. Geass does not send the alerts itself: the cluster's Alertmanager does, which is part of the
- * monitoring add-on. The Slack address and the mail password are secrets: they are stored in Secrets and never come back
- * to the browser. A channel can be limited to some kinds of alert, some projects and some environments.
+ * to a list of addresses. On hosted Geass the customer's operator sends the alerts, and no add-on is needed. Elsewhere the
+ * cluster's Alertmanager does, which is part of the monitoring add-on. The Slack address and the mail password are
+ * secrets: they are stored in Secrets and never come back to the browser. A channel can be limited to some kinds of
+ * alert, some projects and some environments.
  */
 export function AlertSettings({ mutable, projects = [], org = false }) {
   // An organization has channels of its own, which post to Slack and hear only about its projects. They are served by the
@@ -141,8 +175,8 @@ export function AlertSettings({ mutable, projects = [], org = false }) {
     if (result) setEditing(null);
   };
 
-  // A test goes through Alertmanager, the way a real alert does, so it can take up to a minute: Alertmanager has to have
-  // loaded the channel first, and then says whether it sent the message.
+  // A test goes the way a real alert does. Through Alertmanager it can take up to a minute: Alertmanager has to have loaded
+  // the channel first, and then says whether it sent the message.
   const testChannel = async (channel) => {
     setBusy(`test-${channel.id}`);
     notify(`Sending a test to ${channel.name}…`);
@@ -235,13 +269,7 @@ export function AlertSettings({ mutable, projects = [], org = false }) {
           <Text fw={600} size="sm">Alerting</Text>
           <Badge tone={saved.listening ? "success" : "neutral"}>{saved.listening ? "On" : "Off"}</Badge>
         </Group>
-        {!saved.alertmanager.ready ? (
-          <Muted size="sm" c="red.4">
-            {org
-              ? saved.alertmanager.error || "Alerts cannot be sent right now."
-              : `Alertmanager cannot be reached. Turn on monitoring.${saved.alertmanager.error ? ` (${saved.alertmanager.error})` : ""}`}
-          </Muted>
-        ) : null}
+        {!saved.alertmanager.ready ? <AlertmanagerNotice org={org || saved.alertmanager.builtIn} detail={saved.alertmanager.error} /> : null}
         {failedDeliveries.map(([integration, delivery]) => (
           <Muted size="sm" c="red.4" key={integration}>
             {delivery.failed} of {delivery.sent} requests to {INTEGRATIONS[integration] || integration} failed.
@@ -274,6 +302,7 @@ export function AlertSettings({ mutable, projects = [], org = false }) {
                     {channel.type === "email" ? channel.recipients.join(", ") : channel.target || "Slack"}
                     {" · "}{describeEvents(channel, kinds)}{" · "}{describeScope(channel, projectNames)}
                   </div>
+                  {channel.problem ? <Muted size="sm" c="red.4">Last alert not sent: {channel.problem}</Muted> : null}
                 </div>
                 <Menu position="bottom-end" withinPortal>
                   <Menu.Target>
@@ -336,7 +365,7 @@ export function AlertSettings({ mutable, projects = [], org = false }) {
           </div>
         ) : (
           <Muted size="sm" className="rw-settings-empty-inline">
-            {saved.alertmanager.ready ? "Nothing is firing." : "Not known: Alertmanager cannot be reached."}
+            {saved.alertmanager.ready ? "Nothing is firing." : "Not known while alerts are off."}
           </Muted>
         )}
       </Stack>

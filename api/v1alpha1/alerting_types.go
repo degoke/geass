@@ -91,7 +91,7 @@ type GeassAlertChannel struct {
 	// +optional
 	Recipients []string `json:"recipients,omitempty"`
 	// Events limits which kinds of alert the channel hears about. Empty means every kind, including ones added later.
-	// +kubebuilder:validation:items:Enum=build.failed;deploy.failed;service.down;backup.failed;node.unhealthy;cluster.issue;workload.crashlooping;storage.filling
+	// +kubebuilder:validation:items:Enum=build.failed;deploy.failed;service.down;backup.failed;node.unhealthy;cluster.issue;workload.crashlooping;storage.filling;storage.failing
 	// +optional
 	Events []string `json:"events,omitempty"`
 	// Projects limits the channel to these projects. Empty means every project, and it is also what lets a

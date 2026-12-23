@@ -1,40 +1,14 @@
 import { useMemo, useState } from "react";
 import { Cloud, CloudCog, Database, GitBranch } from "lucide-react";
 import { list } from "@/lib/api";
-import { canMutate } from "@/lib/dashboard";
+import { canMutate, isHosted } from "@/lib/dashboard";
 import { isDataConnection } from "@/lib/compute";
-import { Button } from "@/components/geass-ui";
+import { ConnectorCard } from "@/components/ConnectorCard";
 import { CloudConnections } from "@/components/compute/CloudConnections";
 import { SettingsDivider, SettingsSection, SettingsSheet } from "@/layout/SettingsShell";
 import { GitHubConnectorPanel } from "@/pages/platform/GitHubConnectorPanel";
 import { CloudflareConnectorPanel } from "@/pages/platform/CloudflareConnectorPanel";
 import { CloudConnectionConnectorPanel } from "@/pages/platform/CloudConnectionConnectorPanel";
-
-const STATUS_LABEL = {
-  connected: "Connected",
-  pending: "Pending",
-  disconnected: "Not connected",
-};
-
-function ConnectorCard({ icon: Icon, name, description, actionLabel, onConfigure, status = "disconnected" }) {
-  return (
-    <div className={`rw-settings-integration-card is-${status}`} data-connection-status={status}>
-      <div className="rw-settings-integration-icon" aria-hidden="true">
-        <Icon size={22} />
-      </div>
-      <div className="rw-settings-integration-body">
-        <div className="rw-settings-integration-heading">
-          <h3>{name}</h3>
-          <span className={`rw-integration-status is-${status}`}>{STATUS_LABEL[status]}</span>
-        </div>
-        <p>{description}</p>
-        <Button type="button" variant="outline" onClick={onConfigure} aria-label={`${actionLabel} ${name}`}>
-          {actionLabel}
-        </Button>
-      </div>
-    </div>
-  );
-}
 
 function providerConnectionStatus(connections, provider) {
   const scoped = connections.filter((item) => item.spec?.provider === provider);
@@ -72,7 +46,11 @@ export function ConnectorsPage({ data, reload, githubInfo, cloudflareInfo }) {
             icon={CloudCog}
             name="Cloudflare"
             status={cloudflareStatus}
-            description={cloudflareConnected && !cloudflareReady ? "Setting up the tunnel." : "Tunnel routes and DNS."}
+            description={
+              isHosted(data)
+                ? "Domains for your services."
+                : cloudflareConnected && !cloudflareReady ? "Setting up the tunnel." : "Tunnel routes and DNS."
+            }
             actionLabel={cloudflareConnected ? "Manage" : "Configure"}
             onConfigure={() => setActive("cloudflare")}
           />

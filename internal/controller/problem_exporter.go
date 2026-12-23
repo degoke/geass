@@ -53,10 +53,12 @@ type series struct {
 // rules turn those into alerts. geass_project_namespace_info says which project owns each namespace, so that an alert made
 // from a Kubernetes metric (a pod that crashes, a volume that fills) can say which project it is in.
 type ProblemCollector struct {
-	mu      sync.RWMutex
-	series  []series
-	updated time.Time
-	now     func() time.Time
+	mu         sync.RWMutex
+	series     []series
+	problems   []problem
+	namespaces []namespaceInfo
+	updated    time.Time
+	now        func() time.Time
 
 	problemDesc, namespaceDesc, updatedDesc *prometheus.Desc
 }
@@ -122,13 +124,23 @@ func (c *ProblemCollector) set(problems []problem, namespaces []namespaceInfo, n
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.series, c.updated = made, now
+	c.series, c.problems, c.namespaces, c.updated = made, problems, namespaces, now
+}
+
+// latest is what the exporter last saw, or false when that is too long ago to be believed.
+func (c *ProblemCollector) latest() ([]problem, []namespaceInfo, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.updated.IsZero() || c.now().Sub(c.updated) > problemFreshFor {
+		return nil, nil, false
+	}
+	return c.problems, c.namespaces, true
 }
 
 func (c *ProblemCollector) clear() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.series, c.updated = nil, time.Time{}
+	c.series, c.problems, c.namespaces, c.updated = nil, nil, nil, time.Time{}
 }
 
 // ProblemExporter looks at the cluster and tells the collector what is wrong.

@@ -17,9 +17,10 @@ import (
 
 // Copies of the cluster's own state, off the control plane's disk.
 //
-// K3s takes a snapshot of its database (etcd) twice a day, at 00:00 and 12:00 server time, and keeps five. They sit on
-// the disk that holds the database, so a disk that is lost or corrupted takes them too. K3s can also send each one to an
-// S3 bucket (--etcd-s3). Two things make that fit Geass:
+// K3s takes a snapshot of its database (etcd) twice a day, at 00:00 and 12:00 server time, and keeps five. On a management
+// server the installer sets it to one each hour (EtcdSnapshotsHourly). They sit on the disk that holds the database, so a
+// disk that is lost or corrupted takes them too. K3s can also send each one to an S3 bucket (--etcd-s3). Two things make
+// that fit Geass:
 //
 //   - The host is told once, with a drop-in file in /etc/rancher/k3s/config.yaml.d that the installer writes
 //     (etcd-s3 and the name of a Secret). That needs a restart of K3s, so it is a step of its own that a person takes.
@@ -44,7 +45,7 @@ const (
 	// while spec.etcdSnapshots is.
 	ConditionEtcdSnapshotsCurrent = "EtcdSnapshotsCurrent"
 
-	// EtcdSnapshotsRecheck is how often the bucket is looked at. A copy arrives twice a day, so this is plenty.
+	// EtcdSnapshotsRecheck is how often the bucket is looked at. A copy arrives each hour at most, so this is plenty.
 	EtcdSnapshotsRecheck = 15 * time.Minute
 	// EtcdSnapshotsFirstCopyWithin is how long the first copy may take: K3s takes one every 12 hours, and a little over
 	// that allows for the one it was just before.
@@ -52,6 +53,11 @@ const (
 	// EtcdSnapshotsStaleAfter is how old the newest copy may be before something is wrong: two missed copies, and an hour
 	// for the upload.
 	EtcdSnapshotsStaleAfter = 25 * time.Hour
+
+	// ControlPlaneHostNamespace and ControlPlaneHostDeployment are what runs the customers' control planes. Only a
+	// management server has them.
+	ControlPlaneHostNamespace  = "geass-control-planes"
+	ControlPlaneHostDeployment = "geass-control-planes"
 
 	// Reasons of the ConditionEtcdSnapshotsCurrent condition.
 	EtcdSnapshotsReasonCurrent        = "CopyCurrent"
@@ -153,9 +159,38 @@ type EtcdSnapshotsAssessment struct {
 	Copies int
 }
 
-// AssessEtcdSnapshots says whether the bucket holds a recent enough copy. waitingSince is when this was first looked at
-// with nothing found, which is what the first copy's allowance counts from.
-func AssessEtcdSnapshots(copies []EtcdSnapshotCopy, now, waitingSince time.Time) EtcdSnapshotsAssessment {
+// EtcdSnapshotsSchedule is how often K3s is expected to send a copy, and how late one may be.
+type EtcdSnapshotsSchedule struct {
+	FirstCopyWithin time.Duration
+	StaleAfter      time.Duration
+	// next and stopped are the parts of a message that depend on the schedule.
+	next    string
+	stopped string
+}
+
+var (
+	// EtcdSnapshotsTwiceDaily is the schedule of K3s itself.
+	EtcdSnapshotsTwiceDaily = EtcdSnapshotsSchedule{
+		FirstCopyWithin: EtcdSnapshotsFirstCopyWithin,
+		StaleAfter:      EtcdSnapshotsStaleAfter,
+		next:            "K3s takes one at 00:00 and 12:00, server time",
+		stopped: "K3s sends one twice a day, so sending has stopped: look at `sudo journalctl -u k3s` on the control plane " +
+			"for the reason",
+	}
+	// EtcdSnapshotsHourly is the schedule that the installer gives a management server. The limits follow the same rule as
+	// the others. One that was installed before the hourly schedule passes them too, so the message says what to do there.
+	EtcdSnapshotsHourly = EtcdSnapshotsSchedule{
+		FirstCopyWithin: 2 * time.Hour,
+		StaleAfter:      3 * time.Hour,
+		next:            "A management server takes one each hour",
+		stopped: "A management server sends one each hour. If this one still sends one each 12 hours, run the installer on it " +
+			"with `etcd-snapshots enable`. If not, sending has stopped: look at `sudo journalctl -u k3s` on it for the reason",
+	}
+)
+
+// AssessEtcdSnapshots says whether the bucket holds a recent enough copy for the schedule. waitingSince is when this was
+// first looked at with nothing found, which is what the first copy's allowance counts from.
+func AssessEtcdSnapshots(copies []EtcdSnapshotCopy, schedule EtcdSnapshotsSchedule, now, waitingSince time.Time) EtcdSnapshotsAssessment {
 	assessment := EtcdSnapshotsAssessment{Copies: len(copies)}
 	for i := range copies {
 		if assessment.Newest == nil || copies[i].WrittenAt.After(assessment.Newest.WrittenAt) {
@@ -163,9 +198,9 @@ func AssessEtcdSnapshots(copies []EtcdSnapshotCopy, now, waitingSince time.Time)
 		}
 	}
 	if assessment.Newest == nil {
-		if waitingSince.IsZero() || now.Sub(waitingSince) < EtcdSnapshotsFirstCopyWithin {
+		if waitingSince.IsZero() || now.Sub(waitingSince) < schedule.FirstCopyWithin {
 			assessment.Status, assessment.Reason = metav1.ConditionFalse, EtcdSnapshotsReasonWaiting
-			assessment.Message = "Waiting for the first copy. K3s takes one at 00:00 and 12:00, server time. To take one now, " +
+			assessment.Message = "Waiting for the first copy. " + schedule.next + ". To take one now, " +
 				"run `sudo k3s etcd-snapshot save` on the control plane"
 			return assessment
 		}
@@ -176,10 +211,9 @@ func AssessEtcdSnapshots(copies []EtcdSnapshotCopy, now, waitingSince time.Time)
 		return assessment
 	}
 	age := now.Sub(assessment.Newest.WrittenAt)
-	if age > EtcdSnapshotsStaleAfter {
+	if age > schedule.StaleAfter {
 		assessment.Status, assessment.Reason = metav1.ConditionFalse, EtcdSnapshotsReasonStale
-		assessment.Message = fmt.Sprintf("The newest copy in the bucket is %s old (%s). K3s sends one twice a day, so sending has "+
-			"stopped: look at `sudo journalctl -u k3s` on the control plane for the reason", ageWords(age), assessment.Newest.Name)
+		assessment.Message = fmt.Sprintf("The newest copy in the bucket is %s old (%s). %s", ageWords(age), assessment.Newest.Name, schedule.stopped)
 		return assessment
 	}
 	assessment.Status, assessment.Reason = metav1.ConditionTrue, EtcdSnapshotsReasonCurrent

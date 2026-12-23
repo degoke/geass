@@ -17,11 +17,22 @@ new version.
 
 - **Management servers for hosted Geass.** `geass install --management` installs the control plane host. The host runs
   each customer's K3s server as a pod, and each customer's Geass operator beside it.
+- **Move a management server.** `geass move export` stops a management server and packs its state in one file.
+  `geass move import` starts it on a new machine, which can be at another cloud. Customers' apps keep running, and
+  customers change nothing. See [docs/moving-the-management-server.md](docs/moving-the-management-server.md).
+- **Rebuild a lost management server.** `geass rebuild` builds a management server again on a new machine from the backup
+  bucket, the key of the bucket, and the server token. Customers' servers connect again, and customers change nothing. A
+  customer who joined after the last snapshot does not come back. See
+  [docs/rebuilding-the-management-server.md](docs/rebuilding-the-management-server.md).
+- **Hourly snapshots on management servers.** A management server sends a snapshot of its state to the bucket each hour,
+  and keeps 72. Geass reports a problem when the newest copy is more than 3 hours old. On a server that you installed
+  before, run `geass etcd-snapshots enable`.
 - **One port for all control planes.** A GeassControlPlane with `spec.apiHost` is served on port 443 by name, with TLS
   SNI. Customer servers join with `--disable-apiserver-lb`, and a relay on each server carries pod traffic to the API
   server.
 - **Datastore backups.** Each customer's SQLite datastore streams to the bucket of the management server's etcd
   snapshots with Litestream. An empty volume is restored from the bucket before K3s starts.
+  The copy is at most about one minute old.
 - **Metrics in one store.** The management server runs VictoriaMetrics. Each customer's operator sends its cluster's
   metrics there with the label `geass_tenant`, and the customer's dashboard reads only its own.
 - **Secrets that only customer servers can open.** On hosted Geass, the dashboard and the command line seal each secret
@@ -30,6 +41,11 @@ new version.
   server.
 - **Secrets are encrypted at rest.** Each hosted cluster encrypts its Secrets, such as database passwords, in its
   datastore. The key is kept apart from the datastore and its backups.
+- **Limits on each hosted control plane.** Each customer's K3s server has a CPU limit and a memory limit. A network policy
+  keeps it away from the management cluster's API, its internal services, and the cloud's instance credentials.
+- **A disk limit for each customer.** A management server keeps customers' datastores on a disk of their own, with a quota
+  for each customer. The installer reserves half of the free space for it, and needs at least 8 GiB free.
+  Fleet alerts tell the Geass team when a customer's disk is more than 80% full, and again at 90%.
 - **Fleet alerts.** The management server watches every customer's control plane, operator, and datastore backups,
   and alerts the Geass team in Slack. Set the webhook with `GEASS_ALERTS_SLACK_WEBHOOK_FILE`.
 - **API keys and `geass login` on Better Auth.** On Geass, API keys and deploy hooks are Better Auth API keys of the
@@ -41,11 +57,14 @@ new version.
   instance. Geass keeps no key of your account. An AWS connection for machines can now hold only `roleArn`. A management
   server gets Geass's own AWS key from `GEASS_AWS_ACCESS_KEY_ID`, `GEASS_AWS_SECRET_ACCESS_KEY_FILE`, and
   `GEASS_AWS_TEMPLATE_URL`.
-- **Servers in Lagos and other AWS Local Zones.** **Create on AWS** offers Africa (Lagos), Local Zone. An EC2 server or
-  pool with the new **Zone** setting goes to that zone. Geass turns the zone on, makes a subnet there, and uses `gp2`
-  disks, because Local Zones do not sell `gp3`. If the Africa (Cape Town) Region is off in the AWS account, **Create on
-  AWS** turns it on and shows the progress. A key of an IAM user needs the extra policy in the AWS connector
-  documentation.
+- **Servers in Lagos and other AWS Local Zones.** **Create on AWS** offers Africa (Lagos), Local Zone, and selects it by
+  default. An EC2 server or pool with the new **Zone** setting goes to that zone. Geass turns the zone on, makes a
+  subnet there, and uses `gp2` disks, because Local Zones do not sell `gp3`. If the Africa (Cape Town) Region is off in
+  the AWS account, **Create on AWS** turns it on and shows the progress. A key of an IAM user needs the extra policy in
+  the AWS connector documentation.
+- **Cloudflare publishes services on hosted Geass.** In **Settings** → **Connectors**, select a zone, and then DNS records
+  or a Cloudflare Tunnel. Each service without a domain gets a hostname in the zone. Geass creates the records, and does
+  not change a record that it did not make. The address of the dashboard does not change.
 - **Copy the join command.** The command on **Add your first server** has a **Copy** button.
 - **Sign in without a password.** Geass has no passwords. To create an account, enter a name and an email, and then
   the 6-digit code from the email. To sign in, enter your email and the code. You can also continue with Google or
@@ -90,6 +109,17 @@ new version.
 
 ### Changed
 
+- **Support is by email.** The **Support** link in the dashboard opens a message to `support@rungeass.com`. It opened the GitHub
+  issues of the Geass repository, which is now private.
+- **The documentation uses plain words.** It says what you can do with your servers, apps, and databases, and it describes
+  the steps of hosted Geass.
+- **The Usage page shows charts.** **Usage** in the left rail shows how much CPU, memory, and storage is reserved and in
+  use, for the cluster and for each project, with charts. Point to a chart to read a value. **Settings** → **Usage** keeps
+  the servers, network isolation, regions, database recovery, and HA readiness.
+- **A card for each server cloud.** **Settings** → **Connectors** shows each cloud as a card, the same as the other
+  connectors.
+- **Object storage links to the comparison.** The comparison of SeaweedFS and Garage is now in the documentation.
+- **A wider panel.** The panel of a service or database on the canvas is up to 880 pixels wide.
 - **HTTPS needs no certificate email.** Geass creates its Let's Encrypt issuer without a contact email when none is set.
   **Certificate email** under **Settings** → **Domain** is now optional.
 - **Start arguments with spaces.** **Command** and **Arguments** are split as a shell splits words. To keep a space
@@ -119,6 +149,29 @@ new version.
 
 ### Fixed
 
+- **Alerts work on hosted Geass.** A customer could add a channel in **Settings** → **Alerts**, but no alert arrived.
+  Now each customer's operator sends the alerts of that customer, with no add-on on their servers. Only the alert for a
+  read-only disk, and the check of disks that are not the system disk, need the **Metrics** add-on. **Send test** answers
+  in a few seconds. A channel shows why its last alert was not sent. After the update, a channel gets the problems that
+  exist at that moment.
+- **A channel can select Storage failing.** Geass refused a channel that selected only some alerts when **Storage failing**
+  was one of them.
+- **No false alarm about Geass.** When a customer of hosted Geass turns on **Metrics**, the dashboard no longer reports
+  that Geass is down.
+- **`geass logout` removes the whole sign-in.** It left the part that renews the sign-in on the disk.
+- **Remove a server that joined with the command.** **Remove** in **Settings** → **Usage** and `geass servers remove`
+  answered "not found". Now Geass moves the services off, removes the server, and shows the command to run on the
+  machine. This also works for a server that is **Not ready**.
+- **A deleted Cloudflare tunnel is not used again.** Geass found a deleted tunnel by its name, and did not make a new one.
+- **Alerts say what they need.** On a cluster that is not hosted, when the Metrics add-on is off, **Settings** → **Alerts** says so and links to
+  **Add-ons**. Before, the page showed a network error.
+- **Settings pages line up.** The pages use the full width, sections have even spacing, and fields in dialogs have
+  borders again.
+- **General settings no longer repeats the list of settings pages.**
+- **Copy buttons work when the browser denies the clipboard.** Some browsers that are part of another app deny it, and it
+  does not exist on a page without HTTPS. The dashboard then copies in a different way. If that fails, you see a message.
+- **Launch stack opens in the Region of the role template.** Before, it always opened in US East (N. Virginia), which the
+  policy of some AWS organizations denies.
 - **A cloud connection that fails its first check now says why.** Before, the connection showed as not available with
   no reason, because the status could not be saved.
 - **Customers can connect GitHub.** A customer's dashboard refused to register a GitHub App until it verified a domain

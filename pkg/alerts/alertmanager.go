@@ -140,23 +140,29 @@ func (a *Alertmanager) HasReceiver(ctx context.Context, name string) (bool, erro
 	return false, nil
 }
 
-// PostTest gives Alertmanager an alert for one channel. It carries the channel's id, which the channel's test route
-// matches, so that it goes to that channel and to no other, and it is not sent again when it ends.
-func (a *Alertmanager) PostTest(ctx context.Context, channelID, channelName string, now time.Time) error {
+// testAlert is what a test says, and the labels that send it to one channel.
+func testAlert(channelID, channelName string) (labels, annotations map[string]string) {
 	id := make([]byte, 6)
 	_, _ = rand.Read(id)
-	alert := []map[string]any{{
-		"labels": map[string]string{
+	return map[string]string{
 			"alertname": "GeassTest", LabelKind: KindTest, LabelSeverity: string(SeverityWarning),
 			LabelTestChannel: channelID, LabelTestID: hex.EncodeToString(id), LabelResource: SafeLabel(channelName), LabelResourceKind: "channel",
-		},
-		"annotations": map[string]string{
+		}, map[string]string{
 			"title":       "Test alert from Geass",
 			"summary":     "This is a test message from Geass.",
 			"description": "If you can read this, the channel is set up to get Geass alerts.",
-		},
-		"startsAt": now.UTC().Format(time.RFC3339),
-		"endsAt":   now.Add(2 * time.Minute).UTC().Format(time.RFC3339),
+		}
+}
+
+// PostTest gives Alertmanager an alert for one channel. It carries the channel's id, which the channel's test route
+// matches, so that it goes to that channel and to no other, and it is not sent again when it ends.
+func (a *Alertmanager) PostTest(ctx context.Context, channelID, channelName string, now time.Time) error {
+	labels, annotations := testAlert(channelID, channelName)
+	alert := []map[string]any{{
+		"labels":      labels,
+		"annotations": annotations,
+		"startsAt":    now.UTC().Format(time.RFC3339),
+		"endsAt":      now.Add(2 * time.Minute).UTC().Format(time.RFC3339),
 	}}
 	_, err := a.do(ctx, http.MethodPost, "/api/v2/alerts", alert)
 	return err

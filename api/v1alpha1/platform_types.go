@@ -527,6 +527,8 @@ type GeassPlatformConfigSpec struct {
 	// +optional
 	RootDomain string `json:"rootDomain,omitempty"`
 	// DashboardExposure selects how the dashboard is published (ingress on a server or Cloudflare Tunnel for local dev).
+	// When the dashboard does not run in this cluster, as on hosted Geass, it selects how services are published
+	// through Cloudflare: DNS records that point at a server (ingress), or a tunnel.
 	// +kubebuilder:validation:Enum=ingress;cloudflare-tunnel
 	// +kubebuilder:default=ingress
 	// +optional
@@ -535,7 +537,13 @@ type GeassPlatformConfigSpec struct {
 	// +kubebuilder:validation:Pattern=`^[a-z0-9-]+(\.[a-z0-9-]+)+$`
 	// +optional
 	TunnelCNAMETarget string `json:"tunnelCNAMETarget,omitempty"`
-	PrometheusURL     string `json:"prometheusURL,omitempty"`
+	// ServiceAddress is the public IPv4 address that the DNS records of services point at, when Cloudflare is connected,
+	// the dashboard does not run in this cluster, and there is no tunnel. Empty means the public address of a server
+	// that is ready.
+	// +kubebuilder:validation:Pattern=`^([0-9]{1,3}\.){3}[0-9]{1,3}$`
+	// +optional
+	ServiceAddress string `json:"serviceAddress,omitempty"`
+	PrometheusURL  string `json:"prometheusURL,omitempty"`
 	// GitHubAppRef references a Secret containing the platform GitHub App credentials.
 	// +optional
 	GitHubAppRef *corev1.LocalObjectReference `json:"githubAppRef,omitempty"`

@@ -43,6 +43,7 @@ import (
 	"github.com/degoke/geass/internal/controller"
 	"github.com/degoke/geass/internal/dashboard"
 	"github.com/degoke/geass/internal/netcheck"
+	"github.com/degoke/geass/pkg/alerts"
 	"github.com/degoke/geass/pkg/clusterdial"
 	cnpgv1 "github.com/degoke/geass/pkg/cnpg/v1"
 	_ "github.com/degoke/geass/pkg/compute/all"
@@ -99,6 +100,14 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "netcheck" {
 		os.Exit(netcheck.Run(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == controller.CustomerDiskCommand {
+		ctrl.SetLogger(zap.New())
+		if err := controller.RunCustomerDiskReporter(ctrl.SetupSignalHandler(), os.Args[2:]); err != nil {
+			setupLog.Error(err, "Failed to run the customer disk reporter")
+			os.Exit(1)
+		}
+		return
+	}
 	var metricsAddr string
 	var metricsCertPath, metricsCertName, metricsCertKey string
 	var enableLeaderElection bool
@@ -108,7 +117,7 @@ func main() {
 	var dashboardAddr string
 	var lostNodeAfter time.Duration
 	var runControllers, runDashboard, runControlPlaneHost, outsideCluster bool
-	var operatorImage, secretsAgentImage, metricsStore, metricsTenant, consoleAddr string
+	var operatorImage, secretsAgentImage, metricsStore, metricsTenant, consoleAddr, storageClass string
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -144,6 +153,8 @@ func main() {
 	flag.StringVar(&operatorImage, "operator-image", "",
 		"The image of the Geass operator that the cluster's nodes can pull. "+
 			"With --control-planes, the image of each customer's operator.")
+	flag.StringVar(&storageClass, "control-plane-storage-class", "",
+		"The storage class of customers' datastores with --control-planes. Empty uses the cluster's default.")
 	flag.StringVar(&metricsStore, "metrics-store", "",
 		"The management server's VictoriaMetrics. With --control-planes, customers' operators send their metrics to it. "+
 			"With --outside-cluster, this operator sends its cluster's metrics to it and the dashboard reads them there.")
@@ -165,6 +176,7 @@ func main() {
 			probeAddr: probeAddr, leaderElect: enableLeaderElection, operatorImage: operatorImage,
 			secretsAgentImage: secretsAgentImage,
 			metricsStore:      metricsStore,
+			storageClass:      storageClass,
 			consoleAddr:       consoleAddr,
 		})
 		if err != nil {
@@ -356,6 +368,7 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		APIReader:          mgr.GetAPIReader(),
 		LostNodeAfter:      o.lostNodeAfter,
 		DashboardElsewhere: o.dashboardElsewhere,
+		OperatorElsewhere:  o.outsideCluster,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "geasscluster")
 		os.Exit(1)
@@ -422,6 +435,8 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		// Reports to GitHub must not hold the controller's worker while GitHub is slow.
 		AsyncReports: true,
 		Recorder:     mgr.GetEventRecorder("geass-app"),
+		// Cloudflare publishes services only, when the dashboard is not in this cluster.
+		DashboardElsewhere: o.dashboardElsewhere,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "geassapp")
 		os.Exit(1)
@@ -532,8 +547,23 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		setupLog.Error(err, "Failed to add the problem exporter")
 		os.Exit(1)
 	}
-	if err := (&controller.AlertRoutingReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+	routing := &controller.AlertRoutingReconciler{Client: mgr.GetClient(), Elsewhere: o.outsideCluster}
+	if err := routing.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "alertrouting")
+		os.Exit(1)
+	}
+	if o.outsideCluster {
+		// A customer's cluster has no Prometheus rules and no Alertmanager to depend on: its operator sends the alerts.
+		if err := mgr.Add(&controller.HostedAlerts{
+			Client: mgr.GetClient(), Problems: problemCollector, Sender: &alerts.Sender{},
+			Proxy: apiServerProxy(kubernetes.NewForConfigOrDie(restConfig)),
+		}); err != nil {
+			setupLog.Error(err, "Failed to add the alert sender")
+			os.Exit(1)
+		}
+	}
+	if err := (&controller.NodeRemovalReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "noderemoval")
 		os.Exit(1)
 	}
 	if err := (&controller.GeassNodePoolReconciler{
@@ -740,6 +770,7 @@ type controlPlaneHostOptions struct {
 	operatorImage     string
 	secretsAgentImage string
 	metricsStore      string
+	storageClass      string
 	// consoleAddr is where the customers' console listens. "0" means no console.
 	consoleAddr string
 }
@@ -776,6 +807,7 @@ func runControlPlanes(ctx context.Context, restConfig *rest.Config, o controlPla
 		OperatorImage:     image,
 		SecretsAgentImage: o.secretsAgentImage,
 		MetricsStore:      o.metricsStore,
+		StorageClass:      o.storageClass,
 		HostNamespace:     strings.TrimSpace(string(namespace)),
 	}).SetupWithManager(mgr); err != nil {
 		return err
@@ -844,16 +876,21 @@ func dialServicesThroughAPIServer(restConfig *rest.Config) error {
 	return nil
 }
 
+// apiServerProxy GETs a path of the cluster's API server.
+func apiServerProxy(kube kubernetes.Interface) func(ctx context.Context, path string) ([]byte, error) {
+	return func(ctx context.Context, path string) ([]byte, error) {
+		return kube.CoreV1().RESTClient().Get().AbsPath(path).DoRaw(ctx)
+	}
+}
+
 func addMetricsShipper(mgr ctrl.Manager, restConfig *rest.Config, m mode) error {
 	kube, err := kubernetes.NewForConfig(restConfig)
 	if err != nil {
 		return err
 	}
 	return mgr.Add(&controller.MetricsShipper{
-		Client: mgr.GetClient(),
-		Proxy: func(ctx context.Context, path string) ([]byte, error) {
-			return kube.CoreV1().RESTClient().Get().AbsPath(path).DoRaw(ctx)
-		},
+		Client:   mgr.GetClient(),
+		Proxy:    apiServerProxy(kube),
 		Gatherer: ctrlmetrics.Registry,
 		Store:    m.metricsStore,
 		Tenant:   m.metricsTenant,
@@ -881,6 +918,7 @@ func controlPlaneHostCache(own string) cache.Options {
 			&appsv1.StatefulSet{}:              customers,
 			&appsv1.Deployment{}:               customers,
 			&corev1.Service{}:                  customers,
+			&networkingv1.NetworkPolicy{}:      customers,
 		},
 	}
 }

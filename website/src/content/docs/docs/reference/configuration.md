@@ -1,6 +1,6 @@
 ---
 title: "Configuration"
-description: "Every configuration surface of Geass that you can reach: CLI variables, platform and cluster settings, defaults, limits, live settings, and ports."
+description: "Every configuration surface of Geass that you can reach: CLI variables, platform settings, add-ons, defaults, limits, live settings, and ports."
 ---
 
 Geass has no single configuration file. You reach the settings in these places:
@@ -9,8 +9,8 @@ Geass has no single configuration file. You reach the settings in these places:
 - The settings of each service, database, and bucket.
 - Flags, variables, and a login file for the `geass` command line.
 
-Geass runs the control plane, the operator, and the dashboard of your cluster, and sets their configuration. This page
-lists the settings that you can change, with defaults. It also says which settings take effect immediately.
+Geass runs the dashboard, and sets its configuration. This page lists the settings that you can change, with defaults. It
+also says which settings take effect immediately.
 
 ## Quick reference
 
@@ -23,7 +23,7 @@ lists the settings that you can change, with defaults. It also says which settin
 
 ## Command line
 
-The [`geass` command line](/docs/guides/command-line/) runs on your own machine, not in the cluster. It combines a flag, an environment
+The [`geass` command line](/docs/guides/command-line/) runs on your own machine, not on your servers. It combines a flag, an environment
 variable, and the saved login, from highest to lowest precedence. Every command also takes `--json` and `--yes`. For the full list, see
 the [CLI reference](/docs/reference/cli/).
 
@@ -78,7 +78,7 @@ uses the same login, flags, and variables, plus `--read-only`, `--allow-delete`,
 | Console session | Set when you sign in with your Geass account |
 | API tokens and deploy hooks | At most 600 together. Names up to 60 characters. Lifetime 1 to 3650 days, or none |
 | Deploy hooks | A hook answers one time every 30 seconds. At most one hook for each service |
-| Command-line sign-in | A request lives 10 minutes. The CLI polls every 5 seconds. At most 100 pending, and 10 started each minute from each address. The token that it gives lasts 30 days, unless the admin selects 7 or 90 |
+| Command-line sign-in | The code is valid for 30 minutes. The sign-in renews itself, and ends when you leave the organization |
 | `/api/v1` request body | At most 2 MiB |
 | Webhooks | At most 20 for each project. 3 delivery attempts. 10 second timeout. Geass keeps the last 20 deliveries |
 | Pull request environments | At most 25 open. Default 5 |
@@ -87,10 +87,10 @@ uses the same login, flags, and variables, plus `--read-only`, `--allow-delete`,
 | New object storage server size | 250m CPU and 512Mi memory for SeaweedFS, 100m and 256Mi for Garage. 10Gi volume, at least 1Gi. The volume can be raised later, and is never lowered |
 | Autoscaling | Target CPU 50 percent by default |
 | Replica count | 0 to 1000 |
-| Sleep when idle | Idle time 30 seconds to 24 hours, 300 seconds by default. 1 to 100 copies when awake, 3 by default |
+| Sleep when idle | Idle time 30 seconds to 24 hours, 300 seconds by default. 1 to 100 replicas when awake, 3 by default |
 | Function schedules | At most 8 for each function, in UTC cron syntax. A run times out after 120 seconds. A run is skipped if it cannot start within 5 minutes. A run never overlaps the previous run |
 | Function code | At most 256 KiB |
-| Compliance | At most 8 required tags for each project. At most 16 tags for each node |
+| Compliance | At most 8 required tags for each project. At most 16 tags for each server |
 | Environments | At most 100 for each project |
 | Backup retention | 7 days by default, 1 to 365. The backups of a deleted database stay for 7 days |
 | Deploy history | The last 12 deploys for each service |
@@ -112,46 +112,34 @@ Variables and secrets always need a deploy. See [Projects and environments](/doc
 
 ## Versions Geass pins
 
-Geass installs these add-ons and images at fixed versions. You cannot select other versions from the dashboard.
+Geass runs databases, object storage, and builds at fixed versions. You cannot select other versions from the dashboard.
 
-| Component | Version |
+| Part | Version |
 | --- | --- |
-| cert-manager (chart) | v1.21.3 |
-| kube-prometheus-stack (chart) | 69.8.2 |
-| Longhorn (chart) | 1.12.1 |
-| CloudNativePG operator (chart) | 0.23.2 |
-| MOCO, the MySQL operator for high availability (chart) | 0.27.0 |
-| mariadb-operator, which runs MariaDB databases | 26.10.1 |
-| MOCO's MySQL, for high availability MySQL (image) | 8.4.10 |
-| Victoria Logs (chart) | 0.13.10 |
-| Fluent Bit (chart) | 0.58.3 |
-| MySQL (image) | 8.4.11 |
-| Redis (image) | 7.4.11-alpine |
-| SeaweedFS (image), for in-cluster object storage | 4.48 |
-| Garage (image), for in-cluster object storage | v2.4.1 |
-| alpine/socat (image), the port forwarder next to SeaweedFS | 1.8.1.1 |
-| rqlite for SQLite databases | 8.36.16 |
-| KEDA (chart), for sleep when idle | 2.21.0 |
-| KEDA HTTP add-on (chart), for sleep when idle | 0.16.0 |
-| Kaniko for repository builds | v1.23.2 |
-| cloudflared | 2024.10.0 |
+| MySQL | 8.4.11 |
+| MySQL with high availability | 8.4.10 |
+| Redis | 7.4.11 |
+| SQLite (rqlite) | 8.36.16 |
+| SeaweedFS, for object storage | 4.48 |
+| Garage, for object storage | v2.4.1 |
+| Kaniko, for repository builds | v1.23.2 |
 
-Postgres runs the `ghcr.io/cloudnative-pg/postgresql` image at the major version in the `version` field of the database (default 16).
+Postgres runs at the major version in the `version` field of the database (default 16).
 
 ## Ports
 
 These ports are on your servers:
 
-| Port | Component | Protocol |
+| Port | Used for | Protocol |
 | --- | --- | --- |
-| 80, 443 | Traefik: your services | HTTP, HTTPS |
-| 8080 | The scale-to-zero proxy, in the cluster only, when that add-on is on | HTTP |
-| 10250 | kubelet | HTTPS |
-| 8472 | Overlay network (VXLAN) | UDP |
+| 80, 443 | Web traffic to your services | HTTP, HTTPS |
+| 8080 | Sleep when idle, only between your servers, when that add-on is on | HTTP |
+| 10250 | The Geass agent on each server | HTTPS |
+| 8472 | The network between your servers (VXLAN) | UDP |
 
 ## Troubleshooting
 
-**Metrics are empty.** Make sure that the monitoring add-on is turned on in **Settings** → **Add-ons**. See [Observability](/docs/guides/observability/).
+**Metrics are empty.** A new server or service has no numbers in its first minutes. Make sure that the server is **Ready**. See [Observability](/docs/guides/observability/).
 
 **Log history says "not set up".** The logging add-on is off. Turn on **Logs** in **Settings** → **Add-ons**.
 
@@ -161,7 +149,7 @@ These ports are on your servers:
 - The add-on is still coming up.
 - The service has no public host, or it still has CPU autoscaling on.
 
-See [Scale to zero](/docs/guides/scale-to-zero/).
+See [Sleep when idle](/docs/guides/scale-to-zero/).
 
 **`geass` says "not signed in".** Geass found no saved login, `GEASS_URL`, or `GEASS_TOKEN`. Run `geass login --url https://console.example.com`, or make sure that
 `GEASS_CONFIG` points at the file that you expect.

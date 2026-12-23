@@ -157,3 +157,17 @@ test("the template trusts Geass's account with the external ID, and allows only 
   assert.match(roleTemplate, /account:EnableRegion[\s\S]*?account:TargetRegion: af-south-1/, "turns on only Cape Town");
   assert.equal(awsFrom({ AWS_ACCESS_KEY_ID: "a", AWS_SECRET_ACCESS_KEY: "b" }).endpoint, "https://sts.us-east-1.amazonaws.com", "regional STS, for Lagos");
 });
+
+test("the launch link opens in the Region of the template", () => {
+  for (const [templateURL, region] of [
+    ["https://bucket.s3.eu-north-1.amazonaws.com/geass-role.yaml", "eu-north-1"],
+    ["https://s3.eu-west-1.amazonaws.com/bucket/geass-role.yaml", "eu-west-1"],
+    ["https://bucket.s3.dualstack.ap-southeast-2.amazonaws.com/geass-role.yaml", "ap-southeast-2"],
+    ["https://bucket.s3.amazonaws.com/geass-role.yaml", "us-east-1"],
+  ]) {
+    const url = new URL(launchURL(templateURL, "111122223333", "ext"));
+    assert.equal(url.hostname, `${region}.console.aws.amazon.com`);
+    assert.equal(url.searchParams.get("region"), region);
+    assert.equal(new URLSearchParams(url.hash.split("?")[1]).get("templateURL"), templateURL);
+  }
+});

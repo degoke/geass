@@ -30,10 +30,10 @@ See [Databases](/docs/guides/databases/).
 ## Before you start
 
 - To set up or remove a server, you must be a dashboard admin.
-- The cluster needs room for the server. The default is 0.25 CPU, 512 MB, and 10 GiB of storage.
-- For a high-availability server, the cluster needs at least three healthy servers, and you must run the readiness check. See [Instances and high availability](/docs/guides/databases/#instances-and-high-availability).
-- If your cluster uses regions, a shared server serves only projects in its own region. A project without a region uses the default region of the cluster. See [Scaling and placement](/docs/guides/scaling-and-placement/).
-- A project that requires compliance node tags can use a server only when the server runs on servers with those tags. See [Projects that require node tags](#projects-that-require-node-tags).
+- Your servers need room for the database server. The default is 0.25 CPU, 512 MB, and 10 GiB of storage.
+- For a high-availability server, you need at least three healthy servers, and you must run the readiness check. See [Instances and high availability](/docs/guides/databases/#instances-and-high-availability).
+- If your servers have regions, a shared server serves only projects in its own region. A project without a region uses your default region. See [Scaling and placement](/docs/guides/scaling-and-placement/).
+- A project that requires compliance tags can use a server only when the server runs on servers with those tags. See [Projects that require server tags](#projects-that-require-server-tags).
 
 ## Set up a shared server
 
@@ -46,14 +46,14 @@ See [Databases](/docs/guides/databases/).
 | --- | --- | --- |
 | **Engine** | **PostgreSQL** or **MySQL** | PostgreSQL |
 | **Name** | Optional resource ID that projects see when they select a server. Lowercase letters, numbers, and hyphens | `cluster-postgres` or `cluster-mysql` |
-| **Region** | Where the server runs. Shown only when the cluster has regions | Default region |
+| **Region** | Where the server runs. Shown only when your servers have regions | Default region |
 | **CPU**, **Memory** | For each instance. 0.1 to 2 CPU, 128 MB to 4 GB | 0.25 CPU, 512 MB |
 | **Storage** | Disk for each instance, 1 to 500 GB. The dashboard cannot change it after setup | 10 GB |
-| **High availability** | Three instances, so the server survives the loss of a server. Unavailable with "Needs at least three healthy nodes." until the cluster is ready | Off |
+| **High availability** | Three instances, so the server survives the loss of a server. Unavailable with "Needs at least three healthy nodes." until your servers are ready | Off |
 
 The server starts immediately. It has no draft or **Deploy** step. The table on the page lists each server with its engine, its region, its usage (for example "2 databases · 2 projects"), and its status (**Starting** or **Ready**).
 
-A new PostgreSQL server runs version 16. The dashboard has no control yet for the version, or for the node tags of the servers that it runs on.
+A new PostgreSQL server runs version 16. The dashboard has no control yet for the version, or for the tags of the servers that it runs on.
 
 ## Create a database on the server
 
@@ -126,9 +126,9 @@ On a shared server, these rules apply:
 
 The dashboard shows the server and the database name under **Settings**, **Logical database**. Both are read-only. The **Console** tab does not run queries on a logical database.
 
-## Projects that require node tags
+## Projects that require server tags
 
-A project can require compliance node tags, for example `hipaa`. See [Compliance node tags](/docs/guides/compliance-tags/). A shared server holds data for more than one project, so the tags of one project do not move it. A project that requires tags can use a shared server only when the server runs on servers with all of those tags.
+A project can require compliance tags, for example `hipaa`. See [Compliance tags](/docs/guides/compliance-tags/). A shared server holds data for more than one project, so the tags of one project do not move it. A project that requires tags can use a shared server only when the server runs on servers with all of those tags.
 
 The dashboard has no control yet to set up a server on tagged servers. Geass places the server one time, and does not move it later. A server made by an earlier release, before Geass recorded placement, can run anywhere. So Geass refuses every project with required tags on that server.
 
@@ -147,7 +147,7 @@ A logical database on a dedicated server of the project needs none of this. Geas
 ## What a project can and cannot do
 
 - A login reaches only its own logical database. Other databases on the server, for example the `postgres` maintenance database, keep the default access of the server.
-- Network isolation between projects does not cover a shared server. Any service in the cluster can connect to the address of the server. The logins keep projects apart. See [Network isolation](/docs/guides/network-isolation/).
+- Network isolation between projects does not cover a shared server. Any service on your servers can connect to the address of the server. The logins keep projects apart. See [Network isolation](/docs/guides/network-isolation/).
 - Geass applies `connectionLimit` only when it first creates the database. To change the limit later, change the login on the server: `ALTER ROLE ... CONNECTION LIMIT` on PostgreSQL, or `ALTER USER ... WITH MAX_USER_CONNECTIONS` on MySQL.
 
 ## Delete a logical database
@@ -203,7 +203,7 @@ The connection call needs a workspace token with Full access. It shows the host,
 The server is not **Ready** yet. Wait for **Ready** on **Settings**, **Databases**.
 
 **The High availability switch is unavailable.**
-The cluster is not ready for high availability. Open **Settings**, **Usage**, and run the readiness check. See [Instances and high availability](/docs/guides/databases/#instances-and-high-availability).
+Your servers are not ready for high availability. Open **Settings**, **Usage**, and run the readiness check. See [Instances and high availability](/docs/guides/databases/#instances-and-high-availability).
 
 **The logical database stays at "Waiting for the database server's administrator login".**
 This happens on a dedicated server of a project, the first time that it gets a logical database. Wait a few minutes, and check the status of the server.
@@ -243,6 +243,6 @@ Projects still have databases on it. Delete those logical databases first.
 - [Backups and restore](/docs/guides/backups-and-restore/)
 - [Network isolation](/docs/guides/network-isolation/)
 - [Scaling and placement](/docs/guides/scaling-and-placement/)
-- [Compliance node tags](/docs/guides/compliance-tags/)
+- [Compliance tags](/docs/guides/compliance-tags/)
 - [Command line](/docs/guides/command-line/)
 - [People and API tokens](/docs/guides/users-and-tokens/)

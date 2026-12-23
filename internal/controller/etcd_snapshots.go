@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -34,6 +35,7 @@ import (
 // reconciler has one worker, and what it returns counts toward the failures that pause it.
 
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch
 
 const (
 	annotationEtcdSnapshotsConfig = "geass.dev/etcd-snapshots-config"
@@ -49,7 +51,7 @@ const (
 	// left the dashboard saying "Waiting for the first copy" for as long as that after it had arrived.
 	etcdSnapshotsRetryFirstCopy = time.Minute
 	// etcdSnapshotsFirstCopySoon is how long after the destination was set a copy is expected to come from the installer.
-	// After it, a copy comes at K3s's own pace, twice a day, and five minutes is often enough to look.
+	// After it, a copy comes at K3s's own pace, each hour at most, and five minutes is often enough to look.
 	etcdSnapshotsFirstCopySoon = 15 * time.Minute
 
 	etcdSnapshotsErrorLimit = 300
@@ -57,7 +59,7 @@ const (
 	// cluster reconciler has one worker and runs for every node and volume that changes, and a look is a call over the network
 	// that can take as long as its timeout, so it is not made each time.
 	etcdSnapshotsMinInterval = 2 * time.Minute
-	// etcdSnapshotsLookTimeout bounds one look. K3s sends two copies a day: nothing here is worth waiting half a minute for.
+	// etcdSnapshotsLookTimeout bounds one look. K3s sends one copy an hour at most: nothing here is worth waiting half a minute for.
 	etcdSnapshotsLookTimeout = 15 * time.Second
 	// maxEtcdSnapshotCopiesCounted keeps the count of copies in what a status field holds.
 	maxEtcdSnapshotCopiesCounted = 1 << 30
@@ -160,6 +162,11 @@ func (r *GeassClusterReconciler) reconcileEtcdSnapshots(ctx context.Context, clu
 			return wait
 		}
 	}
+	schedule, err := r.etcdSnapshotsSchedule(ctx)
+	if err != nil {
+		log.Error(err, "Could not read whether this is a management server")
+		return etcdSnapshotsRetryFast
+	}
 	// A prefix with its slash: without it a folder called geass-eu is a part of the folder called geass.
 	objects, err := r.etcdSnapshotLister(spec, accessKey, secretKey).ListObjects(spec.Bucket, platform.EtcdSnapshotsFolder(spec)+"/")
 	if err != nil {
@@ -173,7 +180,7 @@ func (r *GeassClusterReconciler) reconcileEtcdSnapshots(ctx context.Context, clu
 	for _, object := range objects {
 		copies = append(copies, platform.EtcdSnapshotCopy{Name: lastPathElement(object.Key), WrittenAt: object.LastModified})
 	}
-	assessment := platform.AssessEtcdSnapshots(copies, r.snapshotClock(), since)
+	assessment := platform.AssessEtcdSnapshots(copies, schedule, r.snapshotClock(), since)
 	r.recordEtcdSnapshots(ctx, key, assessment)
 	switch assessment.Reason {
 	case platform.EtcdSnapshotsReasonWaiting:
@@ -182,6 +189,16 @@ func (r *GeassClusterReconciler) reconcileEtcdSnapshots(ctx context.Context, clu
 		return etcdSnapshotsRetryWaiting
 	}
 	return platform.EtcdSnapshotsRecheck
+}
+
+// etcdSnapshotsSchedule is how often a copy is expected: each hour on a management server, which is the cluster that runs
+// the customers' control planes.
+func (r *GeassClusterReconciler) etcdSnapshotsSchedule(ctx context.Context) (platform.EtcdSnapshotsSchedule, error) {
+	err := r.Get(ctx, client.ObjectKey{Namespace: platform.ControlPlaneHostNamespace, Name: platform.ControlPlaneHostDeployment}, &appsv1.Deployment{})
+	if apierrors.IsNotFound(err) {
+		return platform.EtcdSnapshotsTwiceDaily, nil
+	}
+	return platform.EtcdSnapshotsHourly, err
 }
 
 // etcdSnapshotsWaitingInterval is how often to look while no copy has arrived yet. since is when the destination was set:

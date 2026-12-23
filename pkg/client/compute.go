@@ -597,9 +597,14 @@ func (c *Client) AddServer(ctx context.Context, server ServerRequest) (string, e
 }
 
 // RemoveServer removes a server that was added on its own, confirming it by name. Its services move elsewhere, and a
-// machine made for it is deleted at the cloud.
-func (c *Client) RemoveServer(ctx context.Context, name string) error {
-	return c.Do(ctx, http.MethodDelete, "/servers/"+url.PathEscape(name), url.Values{"confirmName": {name}}, nil, nil)
+// machine made for it is deleted at the cloud. For a server that joined with a command, uninstall is what a person has
+// to run on the machine, which Geass cannot reach. It is "" otherwise.
+func (c *Client) RemoveServer(ctx context.Context, name string) (uninstall string, err error) {
+	var out struct {
+		Uninstall string `json:"uninstall"`
+	}
+	err = c.Do(ctx, http.MethodDelete, "/servers/"+url.PathEscape(name), url.Values{"confirmName": {name}}, nil, &out)
+	return out.Uninstall, err
 }
 
 // Server is a server that Geass joins to the cluster, as the operator knows it: also one that has not joined yet, or

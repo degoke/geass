@@ -15,7 +15,7 @@ Geass also tells GitHub the result of each build and deploy.
 
 ## Before you start
 
-- **A GitHub App registered in Geass.** One admin does this one time for the whole cluster. The app needs a public,
+- **A GitHub App registered in Geass.** One admin does this one time for the whole organization. The app needs a public,
   verified dashboard address. See [Connect GitHub](/docs/guides/connectors/github/) and
   [Domains and TLS](/docs/guides/domains-and-tls/). An app that an older Geass registered might need more permissions.
   See [Give an existing GitHub App the new permissions](#give-an-existing-github-app-the-new-permissions).
@@ -30,7 +30,7 @@ path does not use the build system of Geass.
 ## How a repository service works
 
 1. You click **Deploy changes**. Geass starts a **build** of the service.
-2. Geass clones the repository at the head commit of the branch, and builds the Dockerfile with Kaniko.
+2. Geass clones the repository at the head commit of the branch, and builds the Dockerfile.
 3. Geass pushes the image to your registry.
 4. Geass runs the service from that exact image, by its digest. While a build runs, the service shows
    `Git source is waiting for a successful build`. The previous copies continue to serve.
@@ -43,7 +43,7 @@ deploy shows as a GitHub Deployment. See [Reporting back to GitHub](#reporting-b
 You link each project separately. So each project can use a different GitHub account.
 
 1. Open **Settings** → **GitHub** of the project.
-2. On the **GitHub** card, click **Connect to GitHub**. If the card says "GitHub is not set up for this cluster yet",
+2. On the **GitHub** card, click **Connect to GitHub**. If the card says "The cluster has no GitHub App yet.",
    ask an admin to register the app first.
 3. On GitHub, select the account or organization, and the repositories that the app can read.
 4. GitHub returns you to the project, with the repository list open. The card now shows "Connected. Repositories can
@@ -498,8 +498,7 @@ export function verify(secret, header, rawBody) {
 or more is final. Geass does not follow redirects.
 
 **Allowed addresses.** A webhook cannot point at `localhost`, a loopback, link-local, or multicast address, or the
-cloud metadata address. A webhook also cannot point at a private network address, unless the platform allows it with
-`GEASS_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`. See [Configuration](/docs/reference/configuration/).
+cloud metadata address. A webhook also cannot point at a private network address.
 
 To manage webhooks, use **Settings** → **Webhooks** of the project.
 

@@ -13,9 +13,8 @@ the dashboard:
 2. Add services, databases, and buckets.
 3. Click **Deploy changes**.
 
-Geass runs them on your servers, connects them, backs them up, and shows you their logs and metrics. Geass runs the
-control plane on its own machines, and from there it watches, repairs, and upgrades the platform. Your apps and data
-stay on your servers.
+Geass runs them on your servers, connects them, backs them up, and shows you their logs and metrics. Geass also watches,
+repairs, and upgrades the platform for you. Your apps and data stay on your servers.
 
 ## Start here
 
@@ -28,7 +27,7 @@ stay on your servers.
   <LinkCard
     title="2. Connect a server"
     href="/docs/getting-started/add-servers/"
-    description="Connect a Linux server that you own or rent, over SSH."
+    description="Connect a Linux server that you own or rent, with one command."
   />
   <LinkCard
     title="3. Deploy your first app"
@@ -119,9 +118,9 @@ Geass uses accounts that you already have. To add one, open **Settings** → **C
 <CardGrid>
   <LinkCard title="GitHub" href="/docs/guides/connectors/github/" description="Deploy on every push." />
   <LinkCard
-    title="Cloudflare"
-    href="/docs/guides/connectors/cloudflare/"
-    description="Automatic hostnames and DNS, with an optional Cloudflare Tunnel."
+    title="Your domain"
+    href="/docs/getting-started/connect-domain/"
+    description="Put a service on your own domain with HTTPS."
   />
   <LinkCard title="AWS" href="/docs/guides/connectors/aws/" description="S3 buckets and database backups." />
   <LinkCard
@@ -151,7 +150,7 @@ Geass uses accounts that you already have. To add one, open **Settings** → **C
   />
 </CardGrid>
 
-## Under the hood
+## Learn more
 
-You do not need to know Kubernetes to use Geass. If you want to know how Geass works, see
-[How Geass works](/docs/overview/how-it-works/) and [Troubleshooting](/docs/operations/troubleshooting/).
+To learn what runs where and where your data is kept, see [How Geass works](/docs/overview/how-it-works/). To fix a
+problem, see [Troubleshooting](/docs/operations/troubleshooting/).

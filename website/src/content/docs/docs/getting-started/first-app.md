@@ -27,7 +27,7 @@ The walkthrough uses only the dashboard and your browser. A last section shows t
 A project holds the services, databases, and buckets of one application. At the start, a project has one environment, `production`.
 
 1. Open **Projects** in the left rail.
-2. Click **New project**. If your nodes belong to two or more regions, a drop-down list is beside the button. You can select a region in it first. If your nodes do not, there is no choice to make.
+2. Click **New project**. If your servers belong to two or more regions, a drop-down list is beside the button. You can select a region in it first.
 
 Geass immediately creates the project with a generated name, such as `swift-river`, and an ID of the form `proj-1a2b3c4d`. Then Geass opens the project. The canvas says **No resources deployed**. To rename the project later, use **Settings → General** of the project.
 
@@ -103,7 +103,7 @@ To watch the deploy, open the service and its **Deployments** tab. The newest de
 
 ## 7. Find the URL
 
-The **Deployments** tab shows the address of the service at the top, as a link. If there is no address, the tab shows one of these messages: `Not deployed yet`, `Service is starting`, `Service is offline`, or `No public domain`. The same address is in **Settings → Networking → Public networking**. A service has a public URL only when it has a hostname. A new service has no hostname unless Cloudflare is connected. Use one of these methods.
+The **Deployments** tab shows the address of the service at the top, as a link. If there is no address, the tab shows one of these messages: `Not deployed yet`, `Service is starting`, `Service is offline`, or `No public domain`. The same address is in **Settings → Networking → Public networking**. A service has a public URL only when it has a hostname. A new service has no hostname. Use one of these methods.
 
 ### With a domain you own
 
@@ -112,10 +112,6 @@ The **Deployments** tab shows the address of the service at the top, as a link. 
 3. Open `http://echo.example.com/`.
 
 You can turn on **HTTPS** now. With **HTTPS** on, Geass gets a certificate from Let's Encrypt, and the service answers only on HTTPS. Until the certificate arrives, the browser shows a warning. For more information, see [Domains and TLS](/docs/guides/domains-and-tls/).
-
-### With Cloudflare connected
-
-If Cloudflare is connected and ready under **Settings → Connectors**, Geass automatically gives a hostname under your domain to a service that has no hostname. For the `production` environment, the hostname is `<service-id>-<project-id>.<your domain>`, over HTTP. With a Cloudflare Tunnel, Geass also creates the DNS record. Without a tunnel, make sure that a DNS record covers the name, for example a wildcard record. For more information, see [Connect a domain](/docs/getting-started/connect-domain/).
 
 ### Without a domain
 
@@ -195,7 +191,7 @@ For the other commands, see [Command line](/docs/guides/command-line/). For ever
 
 **`This service needs about ... CPU and ... memory. The cluster currently has ... available. Scale up the cluster before creating it`.** Your servers have no room for the service. The parts that Geass adds to your servers also use CPU and memory. See **Usage** in the left rail and [Usage and capacity](/docs/guides/usage-and-capacity/).
 
-**The service stays on `Setting up` or shows `Unavailable`.** Open **Deployments → View logs**. A message that says that the project or the cluster is not ready means that Geass is still starting. Wait, and click **Retry**. If the logs are empty, check the image name. The server must also be able to download the image from its registry.
+**The service stays on `Setting up` or shows `Unavailable`.** Open **Deployments → View logs**. A message that says that the project or Geass is not ready means that Geass is still starting. Wait, and click **Retry**. If the logs are empty, check the image name. The server must also be able to download the image from its registry.
 
 **The status is `Failed` and the service header shows Retry.** Provisioning failed after several attempts. Fix the cause that the message names, and then click **Retry**.
 
@@ -205,7 +201,7 @@ For the other commands, see [Command line](/docs/guides/command-line/). For ever
 
 **The URL does not respond from the internet.** Port 80 is closed in the firewall of your provider, or the DNS record points to a different address.
 
-**The browser warns about the certificate after you turned HTTPS on.** Geass has no certificate for the hostname yet. Check the certificate issuer. See [Check the certificate issuer](/docs/getting-started/connect-domain/#1-check-the-certificate-issuer). Then check that the DNS record points at the server, and that port 80 is open. Or turn **HTTPS** off. For more information, see [Domains and TLS](/docs/guides/domains-and-tls/).
+**The browser warns about the certificate after you turned HTTPS on.** Geass has no certificate for the hostname yet. Make sure that the DNS record points at the server, and that port 80 is open. Or turn **HTTPS** off. For more information, see [Domains and TLS](/docs/guides/domains-and-tls/).
 
 **The response does not include your variables.** Variable changes apply on the next deploy. Make sure that **Up to date** shows, or deploy.
 

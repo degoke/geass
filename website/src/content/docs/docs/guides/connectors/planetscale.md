@@ -6,7 +6,7 @@ sidebar:
 ---
 
 With a PlanetScale connection, Geass creates a database in your PlanetScale organization, and a login for it. The
-database does not run in your cluster. Geass can create MySQL and Postgres databases in PlanetScale.
+database does not run on your servers. Geass can create MySQL and Postgres databases in PlanetScale.
 
 :::caution
 PlanetScale support is experimental. The dashboard cannot create PlanetScale databases yet. Create them with the API,
@@ -117,7 +117,7 @@ From the command line, run this command and paste the new token:
 geass connections update NAME --credential-file token=-
 ```
 
-Geass checks the new token at once. Databases that exist continue to work after a new token, because each has its own
+Geass checks the new token immediately. Databases that exist continue to work after a new token, because each has its own
 login.
 
 To remove the connection, click **Remove** on it. Geass refuses while a database uses the connection.
@@ -126,7 +126,7 @@ When you delete the Geass database, Geass forgets its login. Geass does not dele
 database and its login stay in your PlanetScale organization until you remove them there.
 
 :::note
-Compliance tags stop at the edge of the cluster. A PlanetScale database is outside the cluster. See
+Compliance tags apply only to your servers. A PlanetScale database is outside your servers. See
 [Compliance tags](/docs/guides/compliance-tags/).
 :::
 

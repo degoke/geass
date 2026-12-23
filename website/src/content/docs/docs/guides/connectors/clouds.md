@@ -7,7 +7,7 @@ sidebar:
 
 A connection for machines holds the credentials that Geass uses to create and delete servers at a cloud.
 [Pools](/docs/guides/node-pools/) use it, and so do servers that you add one at a time. Geass creates the machine,
-sets it up over SSH, and joins it to your cluster. This page tells you which credentials to make for each cloud, and
+sets it up over SSH, and joins it to your servers. This page tells you which credentials to make for each cloud, and
 what is special about each cloud.
 
 Geass can create machines at Amazon EC2, DigitalOcean, and Hetzner Cloud. For any other provider, Geass can call a
@@ -22,7 +22,7 @@ Hetzner Cloud drivers were tested only against a simulation of the API of each p
 
 ## How a connection for machines works
 
-- **It belongs to the cluster, never to a project.** A project must not spend money on machines. Geass refuses a pool
+- **It belongs to your organization, never to a project.** A project must not spend money on machines. Geass refuses a pool
   or a server that names a connection of a project.
 - **Only an admin can use it.** Only an admin can make, change, and remove a connection, list the sizes of a cloud,
   and make a pool or a server. A viewer can see the name of the connection, its cloud, whether it works, and what uses
@@ -89,16 +89,15 @@ The form in the dashboard has the same lists. `geass providers NAME` explains ea
 ### In the dashboard
 
 1. Open **Settings** → **Connectors**.
-2. Under **Server clouds**, click **Connect a cloud**.
-3. Select the **Cloud**.
-4. Enter a **Name**. Use lowercase letters, numbers, and hyphens. Pools and servers use the connection by that name.
-5. Optional: enter a **Default region**. Geass uses it when a pool or a server names no region.
-6. Enter the credentials. The form never shows a secret again after you save it.
-7. For AWS, leave **Buckets** and **Databases** under **Also use for** off. Make a separate connection for buckets.
-8. Click **Connect**. Geass asks the cloud whether it accepts the credentials. The card shows **Available**, or the
+2. Under **Server clouds**, click **Configure** on the card of your cloud. If the cloud has a connection, click **Manage**, and then **Connect another**.
+3. Enter a **Name**. Use lowercase letters, numbers, and hyphens. Pools and servers use the connection by that name.
+4. Optional: enter a **Default region**. Geass uses it when a pool or a server names no region.
+5. Enter the credentials. The form never shows a secret again after you save it.
+6. For AWS, leave **Buckets** and **Databases** under **Also use for** off. Make a separate connection for buckets.
+7. Click **Connect**. Geass asks the cloud whether it accepts the credentials. The card shows **Available**, or the
    message of the cloud.
 
-Each connection card has these buttons:
+Click **Manage** on the card of a cloud to see its connections. Each connection has these buttons:
 
 - **Verify now** asks the cloud again.
 - **Edit** changes the default region or replaces credentials. Enter only the credentials that change.
@@ -274,7 +273,7 @@ gives no prices, so the list shows the smallest size first.
 **Worth knowing.**
 
 - Geass makes the security group `geass-<cluster>` one time, in the VPC of the subnet. The group lets in tcp 22 and
-  10250 from the addresses of your nodes and of Geass. Geass does not change rules on other ports.
+  10250 from the addresses of your servers and of Geass. Geass does not change rules on other ports.
 - Instances accept only IMDSv2 with one network hop. So your services cannot read the credentials of the instance.
 - Geass launches burstable instances (the `t` families) with standard credits. The AWS default, unlimited, can bill
   more than the hourly price.
@@ -413,7 +412,7 @@ firewall. `vpcUuid` creates the machine in that VPC instead of the default VPC o
 
 - DigitalOcean limits the number of Droplets in an account. The connection warns when the account is at its limit.
   Before you set a large maximum on a pool, ask DigitalOcean to raise the limit.
-- Geass makes one Cloud Firewall for each cluster, `geass-<cluster>`, aimed at a tag. So the firewall covers a machine
+- Geass makes one Cloud Firewall, `geass-<cluster>`, aimed at a tag. So the firewall covers a machine
   from its first moment. The firewall allows all outgoing traffic.
 - When Geass deletes a Droplet, nothing else is left to bill.
 - The check cannot see the scopes of a token. A token without `droplet:create`, `tag:create`, or `firewall:create`
@@ -436,10 +435,11 @@ the machine to that private network.
 **Worth knowing.**
 
 - A read-only token passes the check, and fails at the first machine. The connection warns about this.
-- Geass makes the firewall `geass-<cluster>` one time. It lets in tcp 22 and 10250 from the addresses of your nodes
+- Geass makes the firewall `geass-<cluster>` one time. It lets in tcp 22 and 10250 from the addresses of your servers
   and of Geass. The firewall drops all other incoming traffic.
 - The machine gets a public IPv4 address and no IPv6 address. Hetzner releases the address when Geass deletes the
   server.
+
 ## Your own service (webhook)
 
 Use a webhook for a provider that Geass has no driver for. For example, a hosting company with its own API, a
@@ -459,7 +459,7 @@ Loopback and private addresses are allowed. Geass does not use a proxy for the s
 | --- | --- |
 | `POST /machines` | Create a machine from the request body, and answer 200, 201, or 202 with the machine. It must be idempotent on `name`: a second request with the same name returns the machine that exists. |
 | `GET /machines/{id}` | Return the machine, or 404 when it does not exist. |
-| `GET /machines?cluster=<id>&pool=<name>` | Return `{"machines": [...]}`, only the machines made for that cluster, and that pool when given. |
+| `GET /machines?cluster=<id>&pool=<name>` | Return `{"machines": [...]}`, only the machines made for that `cluster`, and that `pool` when given. |
 | `DELETE /machines/{id}` | Delete the machine and what only it used. 404 and any 2xx both mean that it is gone. |
 | `GET /sizes?region=` | Optional. Return `{"sizes": [{"id", "vcpus", "memoryMiB", "diskGB", "hourlyPrice", "currency", "arch"}]}`. Without it, the size list is empty, and Geass passes on the size of the pool as it is. |
 | `GET /verify` | Optional. Return `{"account": "...", "warnings": [...], "expiresAt": "RFC 3339"}`. |
@@ -482,13 +482,12 @@ failure. There is no answer for "no capacity" or "over quota".
 For each machine, Geass makes these things:
 
 - **A bare Ubuntu server** with a public IPv4 address and one login. The login is the user `geass`, with passwordless
-  `sudo` and the key of the cluster. The machine gets only the public half of that key. Geass never puts the join
+  `sudo` and the SSH key that Geass made for your servers. The machine gets only the public half of that key. Geass never puts the join
   token in the setup of the machine.
 - **Labels**: `geass-managed=true`, `geass-cluster`, `geass-pool`, and `geass-node`. Geass finds its machines by these
-  labels. The labels also stop one Geass installation from touching the machines of another installation in the same
-  account.
+  labels. The labels also stop Geass from touching the machines of another organization in the same account.
 - **A firewall**, for each cloud that has an API for one. The firewall lets in tcp 22 and 10250 from the addresses of
-  your nodes and of Geass. Geass never edits a firewall that you name in the settings of a pool.
+  your servers and of Geass. Geass never edits a firewall that you name in the settings of a pool.
 - **Nothing else that bills.** Geass makes no snapshots or backups. The disk and the address of a machine are deleted
   with it.
 
@@ -501,7 +500,7 @@ The estimated cost of a pool multiplies the price by the number of machines in t
 
 Some clouds bill each started hour. So a machine removed after ten minutes costs a full hour. Read the terms of your
 provider. If the cloud bills each started hour, set **Keep every node at least** to 55 minutes on the pool. See
-[Node pools](/docs/guides/node-pools/#cost).
+[Server pools](/docs/guides/node-pools/#cost).
 
 ## How far to trust it
 
@@ -509,7 +508,7 @@ provider. If the cloud bills each started hour, set **Keep every node at least**
 the policy on this page. These things worked:
 
 - The connection check, the size list, and repeated create and delete calls.
-- A real cluster: a pool made two machines under load, joined them in about 50 seconds, and ran services on them.
+- A real pool. It made two machines under load, joined them in about 50 seconds, and ran services on them.
   About 90 seconds after the load went, the pool removed both machines, and the firewall rules that Geass had opened.
 - A pool with a minimum of one machine. Geass replaced a machine that was terminated outside Geass in about 70
   seconds.
@@ -526,7 +525,7 @@ These things did **not** run, even at Amazon:
 - Fallback sizes and regions.
 - The removal of machines that no server owns.
 - Regions other than `eu-north-1`, and Arm sizes.
-- A cluster across two clouds.
+- Servers across two clouds.
 - A run longer than a few hours.
 
 **The DigitalOcean and Hetzner Cloud drivers have not run against a live account.** Each was written from the
@@ -575,19 +574,19 @@ Make a connection under **Server clouds**.
 
 **The cloud has no capacity, or the account is at a limit.** The machine waits, and its message names the problem.
 The pool then tries its fallback size and region. See
-[Node pools](/docs/guides/node-pools/#fallback-sizes-and-regions). For a limit, ask the cloud to raise it, or delete
+[Server pools](/docs/guides/node-pools/#fallback-sizes-and-regions). For a limit, ask the cloud to raise it, or delete
 machines that you do not use.
 
 **You cannot remove the connection.** A pool or a machine uses it. Geass refuses, so that those machines can still be
 deleted at the cloud. Delete the pool or the machines first.
 
-**Machines are left at the cloud.** See [Machines no node owns](/docs/guides/node-pools/#machines-no-node-owns), and
+**Machines are left at the cloud.** See [Machines that no server owns](/docs/guides/node-pools/#machines-that-no-server-owns), and
 delete the machines in the console of the cloud. When you remove a connection, Geass does not revoke its credentials
 at the cloud. Revoke them at the cloud too.
 
 ## Related
 
-- [Node pools and autoscaling](/docs/guides/node-pools/)
+- [Server pools and autoscaling](/docs/guides/node-pools/)
 - [Connect a server](/docs/getting-started/add-servers/)
 - [Cloud connectors](/docs/guides/connectors/)
 - [Connect AWS](/docs/guides/connectors/aws/) (buckets and backups)

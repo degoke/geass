@@ -1,10 +1,10 @@
 ---
 title: "Templates"
-description: "Deploy self-hosted software from the catalog in one step, or save services and databases as a template. Learn what each catalog entry creates."
+description: "Deploy ready-made software from the catalog in one step, or save services and databases as a template. Learn what each catalog entry creates."
 ---
 
 A **template** is a named set of services, functions, and databases that Geass creates in a project in one step. Geass
-ships a **catalog** of self-hosted software, such as Infisical, ReFHIR, and browserbay. You can also save a stack that
+ships a **catalog** of ready-made software, such as Infisical, ReFHIR, and browserbay. You can also save a stack that
 you built as your own template, and create the stack again in another project. A template adds **drafts** to your
 canvas. You review the drafts, and then you deploy them.
 
@@ -42,7 +42,7 @@ you can change anything before it runs.
 | **Gatus** | One service, `gatus`, that runs `twinproduction/gatus:v5.37.0` on port 8080. It has a `config.yaml` file that checks Gatus itself. | Add your own checks to the `config.yaml` variable on the **Variables** tab, and deploy. Gatus keeps results in memory, so a restart clears them. |
 | **Infisical** | A Postgres database, a Redis database, and a service, `infisical`, that runs `infisical/infisical:v0.166.8` on port 8080. The service gets the database URLs and a generated `ENCRYPTION_KEY` and `AUTH_SECRET`. `SITE_URL` starts as `http://localhost:8080`. | Add a domain, and set `SITE_URL` to its address. Keep a copy of `ENCRYPTION_KEY`. Without that key, nothing can read the stored secrets. The first start takes a few minutes. |
 | **ReFHIR** | A Postgres database and a service, `refhir`, that runs `ghcr.io/hai-hq/refhir:0.0.2` on port 8080. The service is a FHIR R4 server. It gets the database URL and a generated `REFHIR_AUDIT_KEY`. | The first start needs no internet access and takes less than a minute. Until then, `GET /readyz` answers 503. Keep a copy of `REFHIR_AUDIT_KEY`, the key of the audit trail. The API needs no credentials until you turn on SMART sign-in. So secure the API before you add a domain. To install other implementation guides, add `REFHIR_PACKAGE_DOWNLOAD=true`. Without it, such an install answers 403. |
-| **browserbay** | One service, `browserbay`, that runs `ghcr.io/degoke/browserbay:0.2.2` on port 8788. It is a relay and a Chromium node in one process. It gets a generated `BROWSERBAY_API_KEY`. | Add a domain with HTTPS before anything outside the cluster uses it. Your services present the API key to get a browser. It runs up to 5 browsers at the same time. A browser can open any address that the service can reach, so give tokens only to services that you trust. |
+| **browserbay** | One service, `browserbay`, that runs `ghcr.io/degoke/browserbay:0.2.2` on port 8788. It is a relay and Chromium in one process. It gets a generated `BROWSERBAY_API_KEY`. | Add a domain with HTTPS before anything outside your servers uses it. Your services present the API key to get a browser. It runs up to 5 browsers at the same time. A browser can open any address that the service can reach, so give tokens only to services that you trust. |
 
 Geass shows these notes again before and after you deploy.
 
@@ -58,8 +58,8 @@ use more than they reserve. For more information, see [Apps](/docs/guides/apps/#
 | **ReFHIR** | 0.25 CPU, 256 MB | 1 CPU, 1 GB | It peaked at 122 MiB under load with about 900 resources. The ceiling is room for more data, not a measured figure. If your data is much larger, raise the reserve. |
 | **browserbay** | 0.5 CPU, 1 GB | 2 CPU, 4 GB | It used 220 to 520 MiB idle, and up to 1569 MiB with five busy pages. At 1 GB, one of five pages timed out. |
 
-Each size comes from a run of the pinned image under a memory limit. Infisical and browserbay also ran on a real
-cluster through Geass.
+Each size comes from a run of the pinned image under a memory limit. Infisical and browserbay also ran on real
+servers through Geass.
 
 Starter examples, such as a function with a database, are not in the catalog.
 
@@ -79,7 +79,7 @@ Geass creates each resource as follows:
 
 | Resource | Created as |
 | --- | --- |
-| A database | An in-cluster database of that engine, with the default size and disk. The default disk is 10 GiB for Postgres and MySQL, and 1 GiB for SQLite. Backups are on where the engine supports them. |
+| A database | A database of that engine on your servers, with the default size and disk. The default disk is 10 GiB for Postgres and MySQL, and 1 GiB for SQLite. Backups are on where the engine supports them. |
 | A service | A draft with one replica, and the size and port of the template. Without a size, it gets 0.1 CPU and 128 MB. Without a ceiling, it uses no more than it reserves. Without a port, it gets 8080. It has no domain. |
 | A function | The same as a service, with the runtime, code, mode, and schedules of the template. |
 | A file | A config file in `/config` of the service, for example `/config/config.yaml`. The file also appears as a variable on the **Variables** tab. |
@@ -93,8 +93,7 @@ a resource, it removes the resources that it already created. So a failed deploy
 After you deploy a template, know these facts:
 
 - A service that uses a database starts when the database is ready. Until then, the service shows "Waiting for
-  database *name*". This wait is not a failure. On a cluster that never had a database, the first one takes a few
-  minutes.
+  database *name*". This wait is not a failure. The first database on your servers takes a few minutes.
 - A template sets no healthcheck. So Geass can show Infisical and ReFHIR as ready before they answer. If something
   depends on the service, add a healthcheck. See [Deploy settings](/docs/guides/apps/#deploy).
 - Backups are on by default for new Postgres, MySQL, and SQLite databases. They protect nothing until the project has
@@ -113,7 +112,7 @@ To turn an environment of a project into a template, do these steps:
 3. If the project has more than one environment, select the **Environment**.
 4. Click **Generate template**. A **View in Templates** link appears.
 
-Geass saves the **services, functions, and in-cluster databases** of that environment, with these settings:
+Geass saves the **services, functions, and databases** of that environment, with these settings:
 
 - For a service: the image, or the repository and branch, and the port when it is not 8080. Also the variables: plain
   variables that are not empty, references to databases in the same environment, and each secret as "generate a new
@@ -123,7 +122,7 @@ Geass saves the **services, functions, and in-cluster databases** of that enviro
 
 Geass does not save sizes, replicas, domains, sleep settings, healthchecks, build settings, shared variables, backup
 settings, or disk sizes. Geass never saves the value of a secret. Under the form, "Not included: …" lists what Geass
-cannot save: buckets, logical databases, and databases outside the cluster.
+cannot save: buckets, logical databases, and external databases.
 
 To delete a saved template, click the trash button on its card, and confirm in **Delete template?**. Projects that
 used the template do not change. You cannot delete catalog entries.

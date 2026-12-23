@@ -36,11 +36,18 @@ const (
 // that knows more arrives.
 type AlertRoutingReconciler struct {
 	client.Client
+	// Elsewhere is true when Geass sends the alerts itself, as for a hosted customer (see HostedAlerts). Then the
+	// AlertmanagerConfig is removed, so that nothing is sent twice when the Metrics add-on is on.
+	Elsewhere bool
 }
 
 // Reconcile makes the AlertmanagerConfig match the settings.
 func (r *AlertRoutingReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result, error) {
-	err := alerts.Sync(ctx, r.Client, platform.SystemNamespace)
+	sync := alerts.Sync
+	if r.Elsewhere {
+		sync = alerts.Unsync
+	}
+	err := sync(ctx, r.Client, platform.SystemNamespace)
 	switch {
 	case err == nil:
 		return ctrl.Result{RequeueAfter: alertRoutingResync}, nil

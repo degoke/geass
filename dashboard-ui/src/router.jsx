@@ -42,6 +42,7 @@ export function createDashboardRouteTree() {
     route("/projects/$projectName", "workspace", projectSearch),
     route("/pools", "pools"),
     route("/pools/$poolName", "pool"),
+    route("/usage", "usage"),
     route("/device", "device", deviceSearch),
     route("/organization", "organization"),
     route("/setup", "setup"),

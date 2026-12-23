@@ -29,7 +29,8 @@ This document records the decisions for hosted Geass, made on 2026-12-16 and 202
 | Secrets, own store | The customer can use their own AWS Secrets Manager, Vault, or Infisical. Geass stores only the name of each secret. |
 | Secrets, fallback | Encryption at rest with a key for each customer. Geass can read these secrets. |
 | Secret delivery | The Secrets Store CSI Driver gives a pod its secrets as files. No Kubernetes Secret is made. |
-| Metrics | Central. Each customer server runs a small agent (vmagent) that sends metrics to one VictoriaMetrics on Geass machines, with each customer kept apart. Alerts run centrally. |
+| Metrics | Central. Each customer server runs a small agent (vmagent) that sends metrics to one VictoriaMetrics on Geass machines, with each customer kept apart. |
+| Alerts | Each customer's operator sends that customer's alerts to the customer's own channels. Alerts for the Geass team run centrally. See "Customer alerts" and "Fleet alerts". |
 | Logs | On the customer's servers. The dashboard reads them through the tunnel when a user opens them. |
 | Replicated storage | Longhorn, in each customer's cluster, on the customer's disks. |
 | Geass operator | One instance for each customer, on Geass machines, connected to that customer's control plane through its service IP. |
@@ -310,8 +311,9 @@ The test did not check a Git build, alerts, or function triggers. They use the s
 `geass install --management` makes a management server. It does what a normal install does, and also these steps:
 
 1. Before K3s starts, it raises the inotify limits in `/etc/sysctl.d/90-geass-control-planes.conf`.
-2. After the operator starts, it applies the GeassControlPlane CRD and `config/control-plane-host`, with the installer's own operator image. The build puts them in the installer as `pkg/installer/assets/control-plane-host.yaml`.
-3. With `--domain`, customers use `console.<domain>`, and each organization gets `<slug>.<domain>`. Point `console.<domain>` and `*.<domain>` at the management server.
+2. It makes and mounts the disk for customers' datastores. See "Limits on each control plane".
+3. After the operator starts, it applies the GeassControlPlane CRD and `config/control-plane-host`, with the installer's own operator image. The build puts them in the installer as `pkg/installer/assets/control-plane-host.yaml`.
+4. With `--domain`, customers use `console.<domain>`, and each organization gets `<slug>.<domain>`. Point `console.<domain>` and `*.<domain>` at the management server.
 
 `geass upgrade` also applies the host's manifests when the server has a host. The host then gives the new image to each customer's operator, after the customer's CRDs.
 
@@ -364,6 +366,14 @@ This differs from the first plan. No metrics agent runs on customer servers, so 
 
 Each SQLite datastore streams to the bucket of the management server's etcd snapshots with Litestream 0.5.21, under `<folder>-control-planes/<namespace>/<name>-<UID>`. An init container restores an empty volume from the bucket before K3s starts. The UID in the path keeps a new control plane with an old name from starting with old state. When the control plane is deleted, its copies are deleted.
 
+Litestream copies the changes every minute (`monitor-interval` and `sync-interval`). A lost disk loses about the last minute of changes. A normal stop uploads the last changes first. The exception is the first minute of a new control plane: Litestream did not open the datastore yet, so a stop uploads nothing. `sync-interval` alone does not lower the uploads, because Litestream makes and uploads one file for each monitor interval. A local test on 2026-12-23 wrote one row each second for four minutes:
+
+| `monitor-interval` | `sync-interval` | Uploads in a minute |
+|---|---|---|
+| 1 s (default) | 1 s | 61 |
+| 1 s (default) | 1 min | 60 |
+| 1 min | 1 min | 2.4 |
+
 ### Shared PostgreSQL
 
 With `spec.datastore`, the K3s server uses a database in a shared PostgreSQL. On delete, the host stops the K3s server and then runs `DROP DATABASE … WITH (FORCE)`. It drops the database only when the database has no tables other than those of kine.
@@ -387,6 +397,8 @@ Limits:
 
 The management server runs `geass-fleet-alerts`: vmalert, which reads `geass-metrics`, and Alertmanager. The host operator sends the state of each control plane to `geass-metrics` every 30 seconds: `geass_control_plane_ready`, `geass_control_plane_backups_on`, `geass_control_plane_secrets_encrypted`, and `geass_control_plane_backup_age_seconds`. It finds the age by listing the datastore copies in the bucket every 5 minutes.
 
+The DaemonSet `geass-customer-disk` sends how full each customer's disk is: `geass_control_plane_disk_used_bytes` and `geass_control_plane_disk_limit_bytes`. It also sends `geass_customer_disk_used_bytes` and `geass_customer_disk_size_bytes` for the disk that all customers share. It runs without root, because `statfs` of a folder with an XFS project quota gives the quota as the size. To raise a customer's limit, see "Limits on each control plane".
+
 | Alert | When |
 | --- | --- |
 | `GeassFleetHostSilent` | The host operator sent nothing for 10 minutes |
@@ -395,12 +407,36 @@ The management server runs `geass-fleet-alerts`: vmalert, which reads `geass-met
 | `GeassFleetOperatorStuck` | A customer's operator runs, but does not check its cluster for 15 minutes |
 | `GeassFleetDatastoreBackupStale` | The newest datastore copy is older than 30 minutes |
 | `GeassFleetDatastoreBackupsOff` | A datastore has no backups for 30 minutes |
+| `GeassFleetCustomerDiskFilling` | A customer's disk is more than 80% full for 10 minutes |
+| `GeassFleetCustomerDiskAlmostFull` | A customer's disk is more than 90% full for 2 minutes |
+| `GeassFleetAllCustomersDiskFilling` | The disk that all customers share is more than 80% full for 10 minutes |
+| `GeassFleetDiskReporterSilent` | No server reported the use of customers' disks for 10 minutes |
 | `GeassFleetSecretsNotEncrypted` | A customer's Secrets are not rewritten with the key after 1 hour |
 | `GeassFleetCustomerProblem` | A customer's deploy, backup, server, or cluster problem lasts 15 minutes |
 | `GeassFleetOperatorBacklog` | A customer's operator has more than 100 items waiting for 15 minutes |
 | `GeassFleetOperatorMemoryHigh` | A customer's operator uses more than 400 MiB for 15 minutes |
 
 To send the alerts to Slack, put the webhook in a file, and run the installer with `GEASS_ALERTS_SLACK_WEBHOOK_FILE=<file>`, at install or with `--upgrade`. Without a webhook, the alerts stay in Alertmanager (port 9093 of the Service `geass-fleet-alerts`).
+
+### Customer alerts
+
+Each customer's operator finds what is wrong in that customer's cluster every 30 seconds, and sends the messages to the channels in **Settings** > **Alerts**. The code is `internal/controller/hosted_alerts.go` and `pkg/alerts`. There is no Prometheus and no Alertmanager in this path.
+
+- **Isolation.** The operator has the credentials of one customer's cluster. It reads the problems, the channels, and the channels' secrets from that cluster. No component holds the channels of two customers, so no filter can send an alert to the wrong one. `TestACustomerNeverGetsAnothersAlerts` checks this.
+- **One set of rules.** `alertRules()` gives the names, the waits, and the texts, on hosted Geass and elsewhere. Hosted Geass replaces only the queries. `TestEveryAlertRuleHasAHostedCounterpart` fails when a new rule has no hosted check.
+- **Metrics add-on.** When a customer turns it on, the operator does not install the `geass-alerts` rules or the Alertmanager channels, so no alert arrives two times.
+- **State.** The ConfigMap `geass-alert-state` in the customer's `geass-system` namespace records what was sent, so a restart sends nothing again. It holds no secrets.
+- **Network.** Messages leave from the management server. Geass refuses private, loopback, and link-local addresses when it connects, and follows no redirects.
+
+| Alert | Source |
+| --- | --- |
+| Builds, deploys, services, backups, servers, cluster problems | What the operator already finds for `geass_problem` |
+| Crash loops | The status of the pods |
+| Storage filling | The kubelet of each server, through the API server. For other disks, the Metrics add-on |
+| Volume that lost copies | The Longhorn volumes |
+| Read-only disk | The Metrics add-on, because only its node exporter knows |
+
+The alternative was vmalert and one Alertmanager on the management server, as for fleet alerts. That design puts every customer's Slack URLs and mail passwords in one place, relies on label filters to keep customers apart, and lets one bad channel stop the configuration of all.
 
 ### Add-ons on first use
 
@@ -486,9 +522,13 @@ The rehearsal made our own cloud from empty machines, as production does. It use
      geass install --management --etcd-snapshots
    ```
 
+   K3s sends a snapshot each hour, and keeps 72 on the disk and in the bucket. Other clusters send one each 12 hours.
+
 4. For sign-up email, add `GEASS_SMTP_PASSWORD_FILE` and `GEASS_MAIL_FROM` to the install in step 3. See "Sign-up and the console" below.
 5. Point the customers' host names at the server.
 6. To update Geass, copy the new installer to the server and run `geass --upgrade`.
+7. To move the server to a new machine or cloud, see [moving-the-management-server.md](moving-the-management-server.md).
+8. Keep the server token and the key of the bucket away from the server. If the machine is lost, see [rebuilding-the-management-server.md](rebuilding-the-management-server.md).
 
 ### Checks
 
@@ -787,6 +827,63 @@ The test found three problems:
 - The dashboard's TLS Secret stayed after the deletion, because cert-manager does not delete it. The console now deletes every Secret whose name starts with the control plane's name.
 
 Not checked live: a real passkey ceremony, which needs an authenticator, and the third fix, which only the unit test covers.
+
+## Limits on each control plane (2026-12-23)
+
+Customers share the management server. A customer is root on their own servers, and can become an admin of their own control plane. So treat each control plane as untrusted.
+
+**CPU and memory.** A K3s server requests 100m CPU and 512 MiB, and is limited to 1 CPU and 1536 MiB. `GOMEMLIMIT` is 90% of the memory limit. `spec.resources` of the GeassControlPlane replaces all these values. The Litestream container is limited to 500m CPU and 512 MiB.
+
+**Disk.** Customers' datastores are on a disk of their own. The installer makes the image file `/var/lib/geass/customers.xfs` with half of the free space of the management server, and mounts it at `/var/lib/geass/customers`. The storage class `geass-customers` makes one folder for each volume, with an XFS project quota of the volume's size (2 GiB by default). So a customer can fill neither the disk of the management server nor the volume of another customer. The quotas can add up to more than the disk. A control plane whose volume is full refuses changes, but still answers reads. Logs and files outside the volume are limited to 1 GiB.
+
+To raise the limit of one customer, run these commands on the management server:
+
+```bash
+folder=$(ls -d /var/lib/geass/customers/*_geass-customers_data-<control plane>-0)
+sudo xfs_quota -x -c "limit -p bhard=4g $(stat -c %i "$folder")" /var/lib/geass/customers
+```
+
+An update makes the disk on a management server that has none. Control planes that exist keep their old volume, which has no limit. When the disk is not mounted, control planes wait for it. They do not start empty.
+
+**Network.** Each control plane has a NetworkPolicy with its name.
+
+| Direction | Allowed |
+|---|---|
+| Out | DNS in `kube-system`, its own API, and port 443 on public addresses |
+| Out, with `spec.datastore` or a bucket that is not on AWS | Also the port of that datastore or bucket, on every address except `169.254.0.0/16` |
+| In, with `apiHost` | Port 6443, from Traefik, the customer's own operator, and the control plane host |
+| In, without `apiHost` | Port 6443, from every address |
+
+A private S3 interface endpoint is not allowed. Use the public endpoint or a gateway endpoint of AWS.
+
+The update to a release with these limits restarts each customer's K3s server one time.
+
+A local test ran K3s v1.35.5 in Docker as the management cluster, with one customer control plane without `apiHost` and one joined server. The pod specification and the policies came from the operator's code.
+
+| Check | Unrestricted pod | Customer's K3s server |
+|---|---|---|
+| Internal service, management API, and kubelet | Open | Blocked |
+| Port 80 on the internet | Open | Blocked |
+| DNS and port 443 on the internet | Open | Open |
+
+- The server joined, and its kubelet answered through the tunnel.
+- With the `apiHost` policy, pods with the labels of Traefik, the customer's operator, and the host got in. Another customer's operator and an unlabeled pod did not.
+- A 40-second flood of large ConfigMaps and lists peaked at 1,358 MiB. The kernel killed nothing, the CPU was throttled, and the management API answered in 1 to 3 seconds.
+
+The disk test used K3s in Docker, the installer's script, and two control planes with volumes of 300 MiB:
+
+- When customer A's volume was full, A's writes failed with `database or disk is full`, and A's reads worked. Customer B and the management cluster could still write.
+- After the limit was raised, A's writes worked with no restart. Deleting B removed its folder.
+
+A later test on EC2 restarted a management server. The disk was mounted again with its quotas. See [moving-the-management-server.md](moving-the-management-server.md).
+
+The alert test used K3s in Docker and two volumes with a limit of 300 MiB. The reporter sent 280 MiB and 30 MiB, which was the data in them, and used 22 MiB of memory. The condition of `GeassFleetCustomerDiskAlmostFull` was true only for the first volume. The rules also passed in `vmalert-tool` with simulated time. The test did not send a message to Slack.
+
+What is left:
+
+- A control plane from before the disk limit has no alert, because its volume has no limit.
+- The customer's operator has no network policy for outgoing connections.
+- The test did not cover a real management server, Traefik, a bucket, or a shared PostgreSQL.
 
 ## Next steps
 

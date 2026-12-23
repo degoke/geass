@@ -4,11 +4,12 @@ import { formatBytes, formatCPU, formatPercent, usingOfReserved } from "@/lib/us
 import { CapacityBar, DataTable, Muted, PageSection } from "@/components/geass-ui";
 
 /** Usage per project, read live from the API and refreshed while the page is open. */
-export function useUsage() {
+export function useUsage(enabled = true) {
   return useQuery({
     queryKey: ["usage"],
     queryFn: () => api("/api/usage"),
     refetchInterval: 30000,
+    enabled,
   });
 }
 
@@ -73,7 +74,7 @@ export function UsagePanel({ projectName, title = "Usage by project" }) {
       <DataTable
         columns={[
           { label: "Project", key: "name" },
-          { label: "Region", key: "region" },
+          ...(rows.some((row) => row.region !== "—") ? [{ label: "Region", key: "region" }] : []),
           { label: "Services running", key: "pods" },
           { label: "CPU", key: "cpu" },
           { label: "Memory", key: "memory" },

@@ -98,7 +98,9 @@ describe("creating the first server on AWS", () => {
     }));
     show({ organization: "org1", cluster: "none", canConnect: true, role: "owner" });
     fireEvent.click(await screen.findByRole("button", { name: "Create on AWS" }));
-    fireEvent.change(await screen.findByLabelText("Size"), { target: { value: "t3.small" } });
+    expect((await screen.findByLabelText("Region")).value).toBe("af-south-1-los-1a");
+    fireEvent.change(screen.getByLabelText("Region"), { target: { value: "eu-north-1" } });
+    fireEvent.change(screen.getByLabelText("Size"), { target: { value: "t3.small" } });
     fireEvent.change(screen.getByLabelText("Region"), { target: { value: "af-south-1-los-1a" } });
     expect(screen.getByText(/Geass turns on the Africa \(Cape Town\) Region/)).toBeTruthy();
     expect(screen.getByLabelText("Size").value).toBe("t3.medium");

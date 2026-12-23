@@ -392,7 +392,7 @@ function ObjectStorageManagePanel({ server, serverName, ready, data, reload }) {
                 {!fits && (
                   <Muted size="sm">
                     Not enough cluster capacity for this size.{" "}
-                    <AppLink href="/cluster">Open cluster capacity</AppLink>
+                    <AppLink href="/usage">Open cluster capacity</AppLink>
                   </Muted>
                 )}
                 {canMutate(data) && (
@@ -544,7 +544,7 @@ function ObjectStorageSetupPanel({ engine, data, reload }) {
         {storageProblem && <Muted size="sm">{storageProblem}</Muted>}
         {!fits && (
           <Muted size="sm">
-            Not enough cluster capacity. <AppLink href="/cluster">Open cluster capacity</AppLink>
+            Not enough cluster capacity. <AppLink href="/usage">Open cluster capacity</AppLink>
           </Muted>
         )}
         <SettingsFormActions>

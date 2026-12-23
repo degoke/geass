@@ -42,6 +42,11 @@ const (
 	// snapshot of a small cluster is a few megabytes.
 	etcdSnapshotsRetention = 14
 
+	// A management server takes one each hour, because a customer who joined after the last one is lost with the machine.
+	// They are kept for three days, on its disk too.
+	managementSnapshotsCron      = "0 * * * *"
+	managementSnapshotsRetention = 72
+
 	etcdSnapshotsAcknowledgement = "saved"
 
 	// k3sEtcdDataDir exists when K3s's datastore is its embedded etcd, which is the only one that can be snapshotted.
@@ -62,17 +67,30 @@ func etcdSnapshotsDropInPath() string {
 // EtcdSnapshotsDropIn is the file that tells K3s to send its snapshots to S3 and to read the settings from the Secret
 // that the cluster keeps. It sets no other S3 option: K3s ignores the Secret when it finds one.
 func EtcdSnapshotsDropIn() string {
-	raw, err := yaml.Marshal(map[string]any{
+	settings := map[string]any{
 		"etcd-s3":                 true,
 		"etcd-s3-config-secret":   platform.EtcdSnapshotsSecretName,
 		"etcd-snapshot-retention": etcdSnapshotsRetention,
-	})
+	}
+	if isManagementServer() {
+		settings["etcd-snapshot-schedule-cron"] = managementSnapshotsCron
+		settings["etcd-snapshot-retention"] = managementSnapshotsRetention
+	}
+	raw, err := yaml.Marshal(settings)
 	if err != nil {
 		return ""
 	}
 	return "# Written by the Geass installer (etcd-snapshots enable). Remove it with: etcd-snapshots disable.\n" +
 		"# K3s sends every snapshot to the S3 bucket named in the Secret kube-system/" + platform.EtcdSnapshotsSecretName + ".\n" +
 		string(raw)
+}
+
+// nextEtcdSnapshot says when K3s takes the next snapshot by itself.
+func nextEtcdSnapshot() string {
+	if isManagementServer() {
+		return "at the start of the next hour"
+	}
+	return "at 00:00 or 12:00, server time"
 }
 
 // EtcdSnapshotsDestination is where the copies go, as given to the installer. It is what the spec.etcdSnapshots of the
@@ -567,7 +585,7 @@ func encodedData(data map[string][]byte) map[string]string {
 }
 
 // TakeFirstEtcdSnapshot takes a copy at once, once the cluster has told K3s where copies go. K3s takes its snapshots at 00:00 and
-// 12:00, and the one before the destination was set stays on the disk, so without this the first copy in the bucket is up to
+// 12:00 (each hour on a management server), and the one before the destination was set stays on the disk, so without this the first copy in the bucket is up to
 // half a day away and nobody knows until then whether it works. It is only an attempt: a failure is said, and is not the
 // install's.
 type TakeFirstEtcdSnapshot struct {
@@ -603,15 +621,15 @@ func (s *TakeFirstEtcdSnapshot) Run() error {
 			break
 		}
 		if !time.Now().Before(deadline) {
-			Warnf(s.Name(), "The operator has not written the settings that K3s reads within %s, so no copy was taken now. K3s takes one at "+
-				"00:00 or 12:00, server time; to take one yourself, run `sudo k3s etcd-snapshot save`", wait)
+			Warnf(s.Name(), "The operator has not written the settings that K3s reads within %s, so no copy was taken now. K3s takes one %s; "+
+				"to take one yourself, run `sudo k3s etcd-snapshot save`", wait, nextEtcdSnapshot())
 			return nil
 		}
 		fmt.Println("  waiting for the operator to say where copies go...")
 		time.Sleep(pollInterval)
 	}
 	if _, err := sh.run(s.Name(), commandOptions{echoStderr: true}, "k3s", "etcd-snapshot", "save", "--name", "geass-first-copy"); err != nil {
-		Warnf(s.Name(), "The first copy could not be taken: %v. Look at `sudo journalctl -u k3s`; K3s tries again at 00:00 or 12:00, server time", err)
+		Warnf(s.Name(), "The first copy could not be taken: %v. Look at `sudo journalctl -u k3s`; K3s tries again %s", err, nextEtcdSnapshot())
 		return nil
 	}
 	fmt.Printf("  a copy of the cluster is in bucket %s\n", bucket)

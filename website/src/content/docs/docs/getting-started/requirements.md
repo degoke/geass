@@ -1,11 +1,10 @@
 ---
 title: "Server requirements"
-description: "What each server that you connect to Geass needs: CPU, operating system, memory, disk, SSH access, open ports, and the optional accounts."
+description: "What each server that you connect to Geass needs: CPU, operating system, memory, disk, access, open ports, and the optional accounts."
 ---
 
-Your servers run your apps, databases, and buckets. Geass runs the control plane of your cluster on its own machines.
-So your servers need room only for your work and for a few parts that Geass adds. This page tells you what each server
-needs.
+Your servers run your apps, databases, and buckets. They need room only for your work and for a few parts that Geass
+adds. This page tells you what each server needs.
 
 You do not need a domain or any outside account to connect a server and deploy your first app.
 
@@ -14,17 +13,15 @@ You do not need a domain or any outside account to connect a server and deploy y
 | Requirement | Minimum |
 | --- | --- |
 | CPU architecture | `amd64` (x86_64) or `arm64` (aarch64) |
-| Operating system | Linux. Any common distribution that [K3s](https://k3s.io/) supports works. |
+| Operating system | Ubuntu 22.04 or later is recommended. Other common Linux distributions can also work |
 | Memory | 2 GB. Use 4 GB or more for more than two small databases. |
 | Disk | 10 GiB free on `/` |
-| Access | SSH, as `root` or as a user that can run `sudo` without a password |
+| Access | `root`, or a user that can run `sudo` |
 | Network | Outbound HTTPS to the internet, and inbound ports 80 and 443 |
 
 ## Memory and disk
 
-Geass adds some parts to each server: the agent that connects the server to your cluster, the web entry point, and log
-collection. These parts use about 600 MB of memory before you deploy anything. When you turn on metrics, Geass also
-runs them on your servers.
+Geass adds some parts to each server. They connect the server to Geass, receive web traffic, and collect logs. These parts use about 600 MB of memory before you deploy anything.
 
 On a server with 2 GB of memory, these parts and two small Postgres servers use about 800 MB. The server is then full
 for new services, because each database reserves 512 MB. To run more databases, use a server with 4 GB or more.
@@ -40,15 +37,15 @@ Open these ports in the firewall or security group of your provider:
 
 | Port | From | Purpose |
 | --- | --- | --- |
-| 22/tcp, or your SSH port | Geass | Geass connects the server over SSH. |
 | 80/tcp and 443/tcp | The internet | Web traffic to your services. Let's Encrypt also uses port 80 to issue certificates. |
 | 8472/udp and 10250/tcp | Your other servers only | Traffic between your servers. You need these ports only when you have more than one server. |
 
-Your servers do not need an inbound port for the control plane. Each server opens an outbound connection to the control
-plane on Geass machines. Your app traffic goes straight to your servers. It does not pass through Geass machines.
+If you add a server over SSH from the command line, also open its SSH port to Geass.
+
+Your servers do not need an inbound port for Geass itself. Each server opens an outbound connection to Geass. Your app traffic goes straight to your servers. It does not pass through Geass machines.
 
 :::caution
-Allow 10250/tcp only from your other servers. This port gives access to the inside of the cluster.
+Allow 10250/tcp only from your other servers. This port gives access to what runs on your servers.
 :::
 
 ## DNS
@@ -56,21 +53,18 @@ Allow 10250/tcp only from your other servers. This port gives access to the insi
 You do not need a domain to connect a server or to run a service. You need a domain for these tasks:
 
 - To give your services a public hostname with HTTPS.
-- To use some features of GitHub and Cloudflare.
 
-For HTTPS on a domain, you also need a real email address for Let's Encrypt. See
-[Connect a domain](/docs/getting-started/connect-domain/).
+See [Connect a domain](/docs/getting-started/connect-domain/).
 
 ## Optional accounts
 
 | Account | What it gives you | What Geass needs |
 | --- | --- | --- |
 | [GitHub](/docs/guides/connectors/github/) | Deploys from a repository, deploy on push, and pull request environments | A GitHub account or organization |
-| [Cloudflare](/docs/guides/connectors/cloudflare/) | Automatic DNS records and hostnames. A Cloudflare Tunnel, which publishes services without open ports. | An API token for your domain |
 | [AWS](/docs/guides/connectors/aws/) | S3 buckets and database backups | An access key |
 | [PlanetScale](/docs/guides/connectors/planetscale/) | PlanetScale databases | A service token and the organization name |
 | [A cloud that creates servers](/docs/guides/connectors/clouds/) | Servers that Geass creates and removes for you. Experimental. | Credentials that can create and delete machines |
-| Let's Encrypt (no account) | HTTPS certificates for your domains | A real contact email address |
+| Let's Encrypt (no account) | HTTPS certificates for your domains | Nothing |
 
 ## Your own machine
 
@@ -100,8 +94,8 @@ If you limit outbound traffic from your servers, allow HTTPS to these hosts:
 
 | Host | Used for |
 | --- | --- |
-| Your control plane on Geass machines | The connection of the server to your cluster |
-| `github.com` and the hosts that it redirects to, and `get.k3s.io` | The agent that connects the server |
+| The Geass address that your servers connect to | The connection of the server to Geass |
+| `github.com` and the hosts that it redirects to, and `get.k3s.io` | The software that connects the server to Geass |
 | `charts.jetstack.io`, `victoriametrics.github.io`, `fluent.github.io`, `prometheus-community.github.io`, `charts.longhorn.io`, `cloudnative-pg.github.io`, `cybozu-go.github.io`, `kedacore.github.io` | The parts that Geass adds. Some of them install only when you use the feature. |
 | `acme-v02.api.letsencrypt.org` | HTTPS certificates |
 | Docker Hub, `ghcr.io`, and the registries of your own images | Container images |
@@ -111,4 +105,4 @@ If you limit outbound traffic from your servers, allow HTTPS to these hosts:
 
 - [Connect a server](/docs/getting-started/add-servers/)
 - [Usage and capacity](/docs/guides/usage-and-capacity/)
-- [Node pools and autoscaling](/docs/guides/node-pools/)
+- [Server pools and autoscaling](/docs/guides/node-pools/)

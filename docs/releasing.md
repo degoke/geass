@@ -59,8 +59,9 @@ The release does not publish the installer, because Geass is hosted. The workflo
 days. Only people who can read the repository can download it. Use it to install or update a management server (see
 [hosted-architecture.md](hosted-architecture.md)).
 
-Every file also has signed build provenance (a GitHub attestation of the workflow run and commit that built it), checked
-with `gh attestation verify <file> --repo degoke/geass`. The release notes are the version's section of
+While the repository is public, every file also has signed build provenance (a GitHub attestation of the workflow run
+and commit that built it). GitHub does not offer it for a private repository without Enterprise Cloud, so the workflow then
+skips it. Check it with `gh attestation verify <file> --repo degoke/geass`. The release notes are the version's section of
 [CHANGELOG.md](../CHANGELOG.md).
 
 The release workflow also pushes two images for `linux/amd64` and `linux/arm64`, with the version tag only:
@@ -147,8 +148,6 @@ You need push access to `main` and tags. Nothing in these scripts pushes for you
 These are settings on GitHub rather than files, so a pull request cannot make them. Do them once, as an admin of
 `degoke/geass`:
 
-- **Private vulnerability reporting**, which [SECURITY.md](../SECURITY.md) tells reporters to use:
-  `gh api --method PUT repos/degoke/geass/private-vulnerability-reporting`
 - **Dependabot alerts and security updates**:
   `gh api --method PUT repos/degoke/geass/vulnerability-alerts` and
   `gh api --method PUT repos/degoke/geass/automated-security-fixes`
@@ -164,5 +163,6 @@ These are settings on GitHub rather than files, so a pull request cannot make th
 - **The download bucket**: make a bucket that the public can read, for example Cloudflare R2 with a public domain. Set
   the repository variables `CLI_BUCKET` and `CLI_BUCKET_ENDPOINT`, and the repository secrets
   `CLI_BUCKET_ACCESS_KEY_ID` and `CLI_BUCKET_SECRET_ACCESS_KEY`, to a key that can only write to that bucket.
-- **The website build**: set `CLI_DOWNLOAD_URL` to the bucket's public address in the Cloudflare Pages project.
+- **The website build**: in the Cloudflare Pages project, set `CLI_DOWNLOAD_URL` to the bucket's public address. When the
+  console is live, set `CONSOLE_URL` to its address.
 - **Actions**: leave the default workflow permission at read only; the workflows ask for what they need per job.

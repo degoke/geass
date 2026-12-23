@@ -79,12 +79,16 @@ type alertChannelView struct {
 	HasSecret bool `json:"hasSecret"`
 	// Org is the organization the channel belongs to, empty for the platform's.
 	Org string `json:"org,omitempty"`
+	// Problem is why the last alert to the channel could not be sent. Only a hosted dashboard knows it.
+	Problem string `json:"problem,omitempty"`
 }
 
 // alertmanagerView says whether the dashboard can reach Alertmanager, which alerts go through.
 type alertmanagerView struct {
 	Ready bool   `json:"ready"`
 	Error string `json:"error,omitempty"`
+	// BuiltIn says that Geass sends the alerts itself, so no add-on is needed for them.
+	BuiltIn bool `json:"builtIn,omitempty"`
 }
 
 type firingView struct {
@@ -154,7 +158,14 @@ func (s *Server) handleAPIAlertSettings(w http.ResponseWriter, r *http.Request) 
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	manager := s.alertmanager()
-	if err := manager.Ready(ctx); err != nil {
+	if s.Hosted {
+		var firing []alerts.Firing
+		firing, view.Alertmanager = s.hostedAlerts(ctx, view.Channels)
+		for _, alert := range firing {
+			view.Firing = append(view.Firing, firingOf(alert))
+		}
+		sortFiring(view.Firing)
+	} else if err := manager.Ready(ctx); err != nil {
 		view.Alertmanager = alertmanagerView{Error: err.Error()}
 	} else {
 		view.Alertmanager.Ready = true
@@ -268,6 +279,10 @@ var errNoAlertmanager = alertInputError("Saved. Nothing can be sent until the mo
 // applyAlerting puts what was saved into the cluster's AlertmanagerConfig at once, instead of leaving it for the
 // operator's next look. What was saved stays saved if this fails, and the operator tries again.
 func (s *Server) applyAlerting(ctx context.Context) error {
+	if s.Hosted {
+		// The operator reads the settings each time it looks.
+		return nil
+	}
 	err := alerts.Sync(asSystem(ctx), s.Client, systemNamespace)
 	switch {
 	case err == nil:
@@ -729,6 +744,16 @@ func (s *Server) alertChannelTest(w http.ResponseWriter, r *http.Request) {
 	}
 	if reason := alerts.Untestable(config, id); reason != "" {
 		reply(false, reason)
+		return
+	}
+	if s.Hosted {
+		ctx, cancel := context.WithTimeout(r.Context(), hostedTestWait)
+		defer cancel()
+		if err := s.alertSender().SendTest(ctx, config, channel); err != nil {
+			reply(false, "The test was not sent: "+err.Error()+".")
+			return
+		}
+		reply(true, "")
 		return
 	}
 	integration := alerts.TypeSlack

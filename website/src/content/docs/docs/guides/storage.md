@@ -18,7 +18,7 @@ Read this page before you create databases that you care about. Geass selects th
 | --- | --- | --- |
 | PostgreSQL, MySQL, MariaDB, and SQLite databases | One for each instance | 10 GiB by default (1 GiB for SQLite), or the size that you select |
 | Redis | None. Redis is a cache in memory | Not applicable |
-| Object storage server (SeaweedFS or Garage) | One, shared by all in-cluster buckets | 10 GiB by default, or the size that you select at setup |
+| Object storage server (SeaweedFS or Garage) | One, shared by all buckets on your servers | 10 GiB by default, or the size that you select at setup |
 | Monitoring and log add-ons | One each | 5 GiB (metrics), 6 GiB (logs) |
 | Services and functions | None | Not applicable |
 
@@ -29,13 +29,13 @@ The dashboard labels a size of 10 GiB as "10 GB". The sizes are gibibytes (`10Gi
 | | Local storage | Replicated storage |
 | --- | --- | --- |
 | Where the data is | One copy on the disk of one server | One, two, or three copies on different servers |
-| If the server is lost | The data is unavailable until the server returns. If the disk is gone, the data is gone | The data stays available from another copy, and the database starts on another server. See [When a node is lost](/docs/operations/high-availability/#when-a-node-is-lost) |
+| If the server is lost | The data is unavailable until the server returns. If the disk is gone, the data is gone | The data stays available from another copy, and the database starts on another server. See [When a server is lost](/docs/operations/high-availability/#when-a-server-is-lost) |
 | Make a disk larger | No | Yes |
-| When it is used | The cluster has no replicated storage, or the database is older than the replicated storage | The cluster had replicated storage when Geass first created the disk |
+| When it is used | Replicated storage is off, or the database is older than the replicated storage | Replicated storage was on when Geass first created the disk |
 
-A new cluster starts on local storage. Geass turns on replicated storage when the cluster first has two ready servers. A cluster without replicated storage uses local storage. You can use Geass on local storage. But you cannot make those disks larger, and the loss of a server loses its data.
+A new organization starts on local storage. Geass turns on replicated storage when you first have two ready servers. You can use Geass on local storage. But you cannot make those disks larger, and the loss of a server loses its data.
 
-The number of copies follows the number of servers: one copy on a one-server cluster, two on two servers, and three on three or more. In a cluster with regions, the copies of a project stay in the region of the project.
+The number of copies follows the number of servers: one copy on one server, two on two servers, and three on three or more. If your servers have regions, the copies of a project stay in the region of the project.
 
 ## The storage choice is fixed for each database
 
@@ -44,7 +44,7 @@ Geass selects the kind of storage for a database when it first creates the disk.
 - With replicated storage, a new database gets copies on several servers. A high-availability database gets one copy for each instance, on the server of that instance. Its instances copy the data to each other.
 - Without replicated storage, a new database gets local storage.
 - If replicated storage is still starting, a new database waits with "Storage is starting". It does not fall back to local storage. After 15 minutes, the message changes to "Storage is unavailable", and Geass soon stops with "Provisioning failed after repeated errors". After you fix the storage, click **Retry**.
-- A database in a region, or in a project that requires node tags, waits until the storage for that region or those tags is ready. This wait has no time limit.
+- A database in a region, or in a project that requires tags, waits until the storage for that region or those tags is ready. This wait has no time limit.
 
 The object storage server follows the same rules. See [The object storage server's volume](#the-object-storage-servers-volume).
 
@@ -58,18 +58,18 @@ To put your databases on replicated storage from the start, add a second server 
 
 ## Compliance tags and where copies are kept
 
-A project can require compliance node tags, for example `hipaa`. See [Compliance node tags](/docs/guides/compliance-tags/). With replicated storage, these rules apply:
+A project can require compliance tags, for example `hipaa`. See [Compliance tags](/docs/guides/compliance-tags/). With replicated storage, these rules apply:
 
 - A new database of the project keeps every copy on servers in its region that carry all the required tags.
 - The disks of other projects keep their copies off compliance servers. Geass does not move copies that were on a server before it became a compliance server.
-- A shared database server has no project. Its copies stay off compliance servers, even when the server runs on them. See [Shared database servers](/docs/guides/shared-database-servers/#projects-that-require-node-tags).
+- A shared database server has no project. Its copies stay off compliance servers, even when the server runs on them. See [Shared database servers](/docs/guides/shared-database-servers/#projects-that-require-server-tags).
 - The object storage server keeps its copies on servers with the tags that you gave it at setup.
 
 Without replicated storage, a disk stays on the one server where its database runs. Geass runs the database only on servers with the required tags.
 
 ## The object storage server's volume
 
-The object storage server keeps every in-cluster bucket on one disk. Geass selects the kind of storage when it creates the server, and keeps it.
+The object storage server keeps every bucket on your servers on one disk. Geass selects the kind of storage when it creates the object storage server, and keeps it.
 
 - With replicated storage, the data is on up to three servers. A server placed in a region keeps its copies in that region. A server placed on servers with tags keeps its copies on servers with those tags.
 - Without replicated storage, the data is on one server.
@@ -79,7 +79,7 @@ See [Where the server's data is kept](/docs/guides/object-storage/#where-the-ser
 
 ## Turn on replicated storage
 
-Geass turns on replicated storage when the cluster gets its second server. To turn it on earlier, do these steps. You must be an admin.
+Geass turns on replicated storage when you connect your second server. To turn it on earlier, do these steps. You must be an admin.
 
 1. Open **Settings** → **Add-ons**.
 2. Under **Replicated storage**, click **Turn on**.
@@ -88,7 +88,7 @@ Geass turns on replicated storage when the cluster gets its second server. To tu
 
 The message under the title says what Geass waits for, for example a server without the iSCSI initiator. Databases that you create after the badge says **Ready** use replicated storage.
 
-To do the same from the command line, run `geass addons enable longhorn --wait`. If the badge says **Failed**, read the reason. If the reason names the install job, click **Retry install**, or run `geass addons retry longhorn`.
+To do the same from the command line, run `geass addons enable longhorn --wait`. If the badge says **Failed**, read the reason. If the reason names the installation, click **Retry install**, or run `geass addons retry longhorn`.
 
 You cannot turn off replicated storage. Geass never removes it, because it holds your data.
 
@@ -109,7 +109,7 @@ You can make the disk of a deployed database larger. You cannot make it smaller.
 
 The size is for each instance. A high-availability database has three disks, and each one grows. Through the REST API, you can send any size of `1Gi` or more as `storageSize`. See [Databases](/docs/guides/databases/#size-storage-and-resizing).
 
-The **Size** field is locked when the database is on local storage. The dashboard then shows "This storage can't be resized". One cluster can have databases of both kinds. You might also see these messages:
+The **Size** field is locked when the database is on local storage. The dashboard then shows "This storage can't be resized". You can have databases of both kinds. You might also see these messages:
 
 | Message | Meaning |
 | --- | --- |
@@ -141,16 +141,16 @@ High-availability databases do not use disk copies. They run three or more insta
 
 ## Existing volumes follow the server count
 
-When the cluster grows, Geass adds copies to existing disks, up to three. For example, a disk made on a one-server cluster gets a second copy when a second server joins. These rules apply:
+When you add servers, Geass adds copies to existing disks, up to three. For example, a disk made when you had one server gets a second copy when a second server joins. These rules apply:
 
 - Geass never removes copies when a server leaves.
 - Geass does not add copies to disks of high-availability databases or to disks on local storage.
 - Geass waits until replicated storage is ready on every server.
 - The storage copies the whole disk to the new server. Expect extra disk and network load until the copies finish.
 
-## Nodes that must not hold data
+## Servers that must not hold data
 
-The servers of a [node pool](/docs/guides/node-pools/) come and go. So by default, a pool keeps data off them. You can do the same for a server that you add one at a time: set **Data on this server** to **None**. The dashboard marks such a server **Ephemeral**.
+The servers of a [server pool](/docs/guides/node-pools/) come and go. So by default, a pool keeps data off them. You can do the same for a server that you add one at a time: set **Data on this server** to **None**. The dashboard marks such a server **Ephemeral**.
 
 On an ephemeral server, these rules apply:
 
@@ -198,7 +198,7 @@ Geass waits until replicated storage is ready on every server. A new server with
 **A disk shows as degraded after you added a server.**
 The storage is copying the disk to the new server. Wait for the copy to finish.
 
-**The cluster ran out of disk.**
+**Your servers ran out of disk.**
 Each server holds a copy of each replicated disk. Free space on the server, add a server with more disk, or delete databases that you do not need.
 
 ## Related
@@ -207,7 +207,7 @@ Each server holds a copy of each replicated disk. Free space on the server, add 
 - [Backups and restore](/docs/guides/backups-and-restore/)
 - [Object storage](/docs/guides/object-storage/)
 - [Scaling and placement](/docs/guides/scaling-and-placement/)
-- [Node pools and autoscaling](/docs/guides/node-pools/)
-- [Compliance node tags](/docs/guides/compliance-tags/)
+- [Server pools and autoscaling](/docs/guides/node-pools/)
+- [Compliance tags](/docs/guides/compliance-tags/)
 - [Server requirements](/docs/getting-started/requirements/)
 - [High availability](/docs/operations/high-availability/)

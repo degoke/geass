@@ -72,14 +72,14 @@ roll to the new image when their builds succeed. **Watch paths** also apply here
 
 | Copied | How it changes in the copy |
 | --- | --- |
-| In-cluster databases (Postgres, MySQL, Redis, SQLite) | Same engine, version, size, and storage. One instance, with no high availability. **Empty**: no data. Backups are off. |
+| Databases on your servers (Postgres, MySQL, Redis, SQLite) | Same engine, version, size, and storage. One instance, with no high availability. **Empty**: no data. Backups are off. |
 | Services and functions | The same settings, variables, and secrets. One replica, no autoscaling. References to a copied database point at the copy. The copy [sleeps when idle](#sleep-when-idle), unless the original has its own sleep setting. |
 | Repository services | A service that builds the repository of the pull request follows the branch of the pull request. A service for another repository keeps its branch. No copy keeps a pinned commit. |
 | Shared variables | Copied, including secret values. |
 
 Geass does not copy these things:
 
-- Buckets, logical databases, and databases outside the cluster (AWS RDS, PlanetScale). A copied service that uses one
+- Buckets, logical databases, and external databases (AWS RDS, PlanetScale). A copied service that uses one
   of them points at the original.
 - Domains. The copy has no custom domain.
 - Backups and restore points.
@@ -90,10 +90,7 @@ Geass does not copy these things:
 
 A copied service has no domain of its own. How you reach it depends on your setup:
 
-- If Cloudflare is connected, the copy gets a default domain, for example
-  `amber-fern-pr12-proj-1a2b3c4d-pr-12.example.com`. See
-  [Domains and TLS](/docs/guides/domains-and-tls/#default-hostnames).
-- If Cloudflare is not connected, set a **Custom domain** under **Settings** → **Networking** of the copied service.
+- To open it from the internet, set a **Custom domain** under **Settings** → **Networking** of the copied service.
 - Other services in the environment reach the copy at its private address, in the same section.
 
 A copy without a public domain cannot [sleep when idle](#sleep-when-idle).
@@ -171,7 +168,7 @@ also removes the pull request from the list.
   and 256 MB, and a Postgres database of 0.25 CPU and 512 MB with a 10 GiB volume. Each pull request then costs 0.75
   CPU, 1 GB of memory, and 10 GiB of disk while awake. Five open pull requests cost 3.75 CPU, 5 GB, and 50 GiB.
 - Geass builds every repository service of a copy when it creates the environment, and again for each push. Builds
-  also use the cluster.
+  also use the capacity of your servers.
 - The capacity check of **Deploy changes** does not run for copies. A copy that does not fit shows **Unavailable** with
   a capacity message. See [Usage and capacity](/docs/guides/usage-and-capacity/).
 
@@ -200,8 +197,8 @@ check the webhook URL, click **Test GitHub App** in **Settings** → **Connector
 does not get an environment later by itself. After you make room, push to the pull request or reopen it.
 
 **The services never become Ready.** A repository service needs a successful build. Check the registry and
-**Build Logs**. See [GitHub and builds](/docs/guides/github-and-builds/#troubleshooting). If the build succeeded, the
-cluster might be out of capacity.
+**Build Logs**. See [GitHub and builds](/docs/guides/github-and-builds/#troubleshooting). If the build succeeded, your
+servers might be out of capacity.
 
 **The copy has no URL.** See [URLs](#urls).
 
