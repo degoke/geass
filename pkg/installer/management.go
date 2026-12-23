@@ -9,6 +9,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/degoke/geass/pkg/platform"
 	"github.com/degoke/geass/pkg/release"
 )
 
@@ -22,8 +23,8 @@ type ManagementOptions struct {
 }
 
 const (
-	controlPlaneHostNamespace  = "geass-control-planes"
-	controlPlaneHostDeployment = "geass-control-planes"
+	controlPlaneHostNamespace  = platform.ControlPlaneHostNamespace
+	controlPlaneHostDeployment = platform.ControlPlaneHostDeployment
 	// The fleet alerts' receiver (config/control-plane-host/alerting.yaml).
 	alertsSlackWebhookEnv = "GEASS_ALERTS_SLACK_WEBHOOK_FILE"
 	fleetAlertsSecret     = "fleet-alerts"
