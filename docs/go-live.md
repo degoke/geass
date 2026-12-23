@@ -202,8 +202,8 @@ restored a backup of the new one.
 
 - **Practice the recovery of the Geass server.** `geass rebuild` makes a lost server again from the bucket. See
   [Rebuild a lost management server](rebuilding-the-management-server.md). The test on AWS used one customer with one
-  server, and private DNS names. A customer who joined after the last snapshot does not come back, and snapshots are 12
-  hours apart.
+  server, and private DNS names. A customer who joined after the last snapshot does not come back. The server sends
+  a snapshot each hour.
 - **Change the Support link** in `dashboard-ui/src/lib/platform-nav.js` to the support address, if the repository is
   private.
 - **Use plain words in the dashboard.** About 60 labels still say "cluster", "node", or "pod".
