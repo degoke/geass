@@ -311,7 +311,7 @@ rm -f /root/prober.missed; systemctl stop prober 2>/dev/null; systemd-run -q --u
 
 DISK=/var/lib/geass/customers
 RAISED=3145728
-BEFORE_DISK=before-the-disk
+BEFORE_DISK="before-the-disk"
 plane_ready() { [ "$(K "$1" -n geass-customers get geasscontrolplanes "$2" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')" = True ]; }
 # The second control plane has no server, and is asked inside its own pod.
 B() { local m="$1"; shift; K "$m" -n geass-customers exec "${BEFORE_DISK}-0" -c k3s -- kubectl "$@"; }
