@@ -35,6 +35,10 @@ const (
 	ModeEtcd Mode = "etcd"
 	// ModeDashboardLink prints a new setup link for the dashboard, on a control plane server. It changes nothing else.
 	ModeDashboardLink Mode = "dashboard-link"
+	// ModeMoveExport stops a management server and packs its state, and ModeMoveImport starts it from there on a new
+	// machine.
+	ModeMoveExport Mode = "move-export"
+	ModeMoveImport Mode = "move-import"
 )
 
 // Options are what the installer was asked to do.
@@ -54,6 +58,8 @@ type Options struct {
 	EtcdSnapshots EtcdSnapshotsOptions
 	// Management makes a new cluster a management server.
 	Management ManagementOptions
+	// Move is what was asked about moving a management server to a new machine.
+	Move MoveOptions
 	// Version and Help ask the installer to print something and stop.
 	Version, Help bool
 }
@@ -112,6 +118,12 @@ updates the Geass that is already here, keeping everything it holds. It never re
   dashboard-link           print a new link that creates a dashboard admin, or resets the password of the user you
                            name. It works once, for 24 hours. Use it when nobody can sign in
 
+  move export <file>       on a management server: stop it for good, and pack its state in this file. Customers' apps keep
+                           running. Follow docs/moving-the-management-server.md
+  move import <file> --address <ip>
+                           on a new machine with no K3s: start the management server from that file. The address is this
+                           machine's public IPv4 address. Point the domain at it before you run this
+
 Run on a server that joined a cluster, with no options, the installer only puts the operator's image on it, which is what
 lets the operator run there when the first server is gone. Run it on each of them after the first one is updated.
 
@@ -141,6 +153,7 @@ func ParseOptions(args []string, getenv func(string) string) (Options, error) {
 	fs.BoolVar(&etcdSnapshots, "etcd-snapshots", false, "")
 	fs.BoolVar(&opts.Management.Enable, "management", false, "")
 	fs.StringVar(&opts.Management.Domain, "domain", "", "")
+	fs.StringVar(&opts.Move.Address, "address", "", "")
 	fs.BoolVar(&opts.Version, "version", false, "")
 	fs.BoolVar(&opts.Help, "help", false, "")
 	fs.BoolVar(&opts.Help, "h", false, "")
@@ -164,6 +177,13 @@ func ParseOptions(args []string, getenv func(string) string) (Options, error) {
 			}
 			opts.Mode = ModeEtcd
 			i++
+			continue
+		}
+		if a == moveCommand {
+			if err := opts.parseMove(args[i+1:]); err != nil {
+				return Options{}, err
+			}
+			i += 2
 			continue
 		}
 		if a == string(ModeDashboardLink) {
@@ -250,7 +270,7 @@ func ParseOptions(args []string, getenv func(string) string) (Options, error) {
 	if opts.K3sVersion != "" && !release.ValidK3s(opts.K3sVersion) {
 		return Options{}, fmt.Errorf("%q is not a K3s release: use the full name, such as v1.36.5+k3s1 (a channel such as stable is not accepted)", opts.K3sVersion)
 	}
-	return opts, nil
+	return opts, opts.checkMove()
 }
 
 // Usage is what --help prints.
@@ -277,6 +297,8 @@ type Existing struct {
 	GeassPresent bool
 	// Unreachable is why the K3s server could not be asked, when it could not be.
 	Unreachable error
+	// MoveStarted says that a move import started K3s here and did not finish.
+	MoveStarted bool
 }
 
 // ChooseMode decides what to do from what was asked for and what is here. It is where the installer stops being
@@ -290,6 +312,26 @@ func ChooseMode(want Mode, here Existing) (Mode, error) {
 			return "", errors.New("this machine is a worker, which has no database to snapshot. Run this on a control plane server")
 		}
 		return ModeEtcdSnapshots, nil
+	}
+	if want == ModeMoveExport {
+		switch {
+		case !here.K3sPresent:
+			return "", errors.New("this machine has no K3s, so there is no management server to move")
+		case here.Agent, here.JoinedServer:
+			return "", errors.New("this machine is part of a cluster that another server started. Only a management server with one node can move")
+		case here.Unreachable != nil:
+			return "", fmt.Errorf("K3s could not be asked what it holds, so it cannot be moved: %w", here.Unreachable)
+		case !here.GeassPresent:
+			return "", errors.New("the K3s on this machine has no Geass in it")
+		}
+		return ModeMoveExport, nil
+	}
+	if want == ModeMoveImport {
+		if here.K3sPresent && !here.MoveStarted {
+			return "", errors.New("this machine already has K3s, and a management server moves to a machine that has none. " +
+				"If the cluster here is not needed, remove it with k3s-uninstall.sh and run this again")
+		}
+		return ModeMoveImport, nil
 	}
 	if want == ModeEtcd {
 		switch {
@@ -361,7 +403,7 @@ func ChooseMode(want Mode, here Existing) (Mode, error) {
 
 // DetectExisting looks at this machine.
 func DetectExisting() Existing {
-	here := Existing{K3sPresent: K3sInstalled()}
+	here := Existing{K3sPresent: K3sInstalled(), MoveStarted: moveStarted()}
 	if !here.K3sPresent {
 		return here
 	}

@@ -67,6 +67,10 @@ func run(args []string) int {
 		steps = installer.EtcdSnapshotsSteps(opts)
 	case installer.ModeEtcd:
 		steps = installer.EtcdSteps()
+	case installer.ModeMoveExport:
+		steps = installer.MoveExportSteps(opts)
+	case installer.ModeMoveImport:
+		steps = installer.MoveImportSteps(opts)
 	case installer.ModeDashboardLink:
 		steps, summary = dashboardLinkSteps()
 	case installer.ModeReinstall:

@@ -17,6 +17,9 @@ new version.
 
 - **Management servers for hosted Geass.** `geass install --management` installs the control plane host. The host runs
   each customer's K3s server as a pod, and each customer's Geass operator beside it.
+- **Move a management server.** `geass move export` stops a management server and packs its state in one file.
+  `geass move import` starts it on a new machine, which can be at another cloud. Customers' apps keep running, and
+  customers change nothing. See [docs/moving-the-management-server.md](docs/moving-the-management-server.md).
 - **One port for all control planes.** A GeassControlPlane with `spec.apiHost` is served on port 443 by name, with TLS
   SNI. Customer servers join with `--disable-apiserver-lb`, and a relay on each server carries pod traffic to the API
   server.

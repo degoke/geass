@@ -489,6 +489,7 @@ The rehearsal made our own cloud from empty machines, as production does. It use
 4. For sign-up email, add `GEASS_SMTP_PASSWORD_FILE` and `GEASS_MAIL_FROM` to the install in step 3. See "Sign-up and the console" below.
 5. Point the customers' host names at the server.
 6. To update Geass, copy the new installer to the server and run `geass --upgrade`.
+7. To move the server to a new machine or cloud, see [moving-the-management-server.md](moving-the-management-server.md).
 
 ### Checks
 
