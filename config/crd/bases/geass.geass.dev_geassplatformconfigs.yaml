@@ -75,6 +75,7 @@ spec:
                             - cluster.issue
                             - workload.crashlooping
                             - storage.filling
+                            - storage.failing
                             type: string
                           type: array
                         id:

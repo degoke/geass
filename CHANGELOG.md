@@ -142,6 +142,8 @@ new version.
   read-only disk, and the check of disks that are not the system disk, need the **Metrics** add-on. **Send test** answers
   in a few seconds. A channel shows why its last alert was not sent. After the update, a channel gets the problems that
   exist at that moment.
+- **A channel can select Storage failing.** Geass refused a channel that selected only some alerts when **Storage failing**
+  was one of them.
 - **No false alarm about Geass.** When a customer of hosted Geass turns on **Metrics**, the dashboard no longer reports
   that Geass is down.
 - **`geass logout` removes the whole sign-in.** It left the part that renews the sign-in on the disk.
