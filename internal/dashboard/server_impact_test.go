@@ -123,7 +123,7 @@ func TestRemovingAServerThatHoldsNothingAloneSaysSo(t *testing.T) {
 func TestAServerThatIsNotThereHasNoImpactToAskAbout(t *testing.T) {
 	srv := &Server{Client: newFakeClient(hostnameNode("w1"))}
 
-	rec, _ := getServerImpact(t, srv, "w1")
+	rec, _ := getServerImpact(t, srv, "gone")
 
 	require.Equal(t, http.StatusNotFound, rec.Code)
 }

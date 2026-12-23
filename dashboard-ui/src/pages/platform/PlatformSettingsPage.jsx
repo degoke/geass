@@ -61,6 +61,7 @@ export function PlatformSettingsPage({ data, page, reload }) {
     enabled: connectorsPage || page === "domain",
     staleTime: 0,
     refetchOnMount: "always",
+    refetchInterval: (query) => (connectorsPage && query.state.data?.connected && !query.state.data.ready ? 5000 : false),
   });
   // Everything but the tokens is the platform's: an organization's administrators are not offered it, and would be refused.
   if (page !== "tokens" && page !== "alerts" && page !== "registry" && page !== "secrets" && !isPlatformSession(data)) {

@@ -353,7 +353,7 @@ var v1Operations = []v1Operation{
 	{http.MethodPost, "/servers/{name}/host-keys", "Replace the host keys Geass accepts from a server you have, for example after you rebuilt the machine. Only the lines for that server change", accessAdmin, tagCompute, []v1Field{
 		{"knownHosts", jsonString, "The lines that ssh-keyscan prints for the server", true},
 	}, false},
-	{http.MethodDelete, "/servers/{name}", "Remove a server that was added on its own: its services move elsewhere and a machine made for it is deleted", accessAdmin, tagCompute, []v1Field{fieldConfirm}, false},
+	{http.MethodDelete, "/servers/{name}", "Remove a server that was added on its own: its services move elsewhere and a machine made for it is deleted. For a server that joined with a command, uninstall in the answer is what to run on the machine", accessAdmin, tagCompute, []v1Field{fieldConfirm}, false},
 	{http.MethodGet, "/cluster/metrics", "What services use across the cluster, and what the machines are doing", accessViewer, tagNodes, nil, false},
 	{http.MethodGet, "/operator/metrics", "How the operator is doing", accessViewer, tagNodes, nil, false},
 

@@ -66,6 +66,8 @@ type capacityNode struct {
 	// CordonedBy is "upgrade" or "pool" when Geass cordoned the node, to upgrade it or to empty it, and Geass undoes it
 	// itself. It is empty for a node that nobody cordoned, and for one that an administrator did.
 	CordonedBy string `json:"cordonedBy,omitempty"`
+	// Removing says that somebody asked for the node to be removed, and that Geass is moving its work away.
+	Removing bool `json:"removing,omitempty"`
 }
 
 type capacityIssue struct {
@@ -168,6 +170,7 @@ func describeCapacityNode(node corev1.Node) capacityNode {
 	entry.Region, entry.Zone, entry.Tags = placement.Region, placement.Zone, placement.Tags
 	entry.Pool, entry.Ephemeral = node.Labels[platform.LabelPool], platform.IsEphemeralNode(&node)
 	entry.CordonedBy = cordonedBy(&node)
+	entry.Removing = platform.NodeBeingRemoved(&node)
 	for _, condition := range node.Status.Conditions {
 		switch condition.Type {
 		case corev1.NodeReady:

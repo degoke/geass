@@ -48,6 +48,9 @@ type DashboardDomainReconcileResult struct {
 	Message string
 }
 
+// IsDomain says whether name is a domain that spec.rootDomain can hold.
+func IsDomain(name string) bool { return domainPattern.MatchString(name) }
+
 func NormalizeRootDomainInput(raw string) string {
 	raw = strings.TrimSpace(strings.ToLower(raw))
 	raw = strings.TrimPrefix(raw, "https://")

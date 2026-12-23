@@ -17,6 +17,7 @@ import { NodePlacementDialog } from "@/components/NodePlacementDialog";
 import { ServerHostKeysDialog } from "@/components/ServerHostKeysDialog";
 import { AddServerSheet } from "@/components/compute/AddServerSheet";
 import { AddServerCommand } from "@/components/AddServerCommand";
+import { CopyCommand } from "@/components/CopyCommand";
 import { useConsole } from "@/lib/console";
 import { Callout, ConfirmDelete } from "@/components/compute/ComputeBits";
 import { Badge, Button, DataTable, Field, Muted, PageSection, Select } from "@/components/geass-ui";
@@ -66,7 +67,7 @@ function NetworkPolicySection({ data }) {
 }
 
 /** What is on a server and nowhere else, which is lost with it. Read when the dialog opens, from the cluster's volumes. */
-function ServerImpact({ name }) {
+function ServerImpact({ name, hosted }) {
   // null while it is being read, false when it could not be.
   const [impact, setImpact] = useState(null);
   useEffect(() => {
@@ -83,24 +84,33 @@ function ServerImpact({ name }) {
     return <Callout tone="danger">Could not check what is stored on this server. Data kept only here is lost when it is removed.</Callout>;
   }
   const volumes = impact.volumes || [];
-  if (!volumes.length) return <Muted size="sm">Nothing is stored only on this server.</Muted>;
+  const last = impact.only ? (
+    <Callout tone="danger">
+      No other server is ready, so your services stop.
+      {hosted ? <> Save your recovery key first, in <Link to="/settings/secrets">Secrets key</Link>.</> : null}
+    </Callout>
+  ) : null;
+  if (!volumes.length) return <>{last}<Muted size="sm">Nothing is stored only on this server.</Muted></>;
   return (
-    <div className="cp-callout is-danger">
-      Lost with this server:
-      <ul>
-        {volumes.map((volume) => (
-          <li key={`${volume.namespace}/${volume.name}`}>
-            <strong>{volume.name}</strong> <Muted size="sm" component="span">({volume.namespace})</Muted>
-            {" "}
-            {!volume.database
-              ? "is a volume with one copy."
-              : volume.otherCopies > 0
-                ? `has a copy here. Its ${volume.otherCopies === 1 ? "other copy stays" : `${volume.otherCopies} other copies stay`} on other servers.`
-                : "is a database whose only copy is on this server."}
-          </li>
-        ))}
-      </ul>
-    </div>
+    <>
+      {last}
+      <div className="cp-callout is-danger">
+        Lost with this server:
+        <ul>
+          {volumes.map((volume) => (
+            <li key={`${volume.namespace}/${volume.name}`}>
+              <strong>{volume.name}</strong> <Muted size="sm" component="span">({volume.namespace})</Muted>
+              {" "}
+              {!volume.database
+                ? "is a volume with one copy."
+                : volume.otherCopies > 0
+                  ? `has a copy here. Its ${volume.otherCopies === 1 ? "other copy stays" : `${volume.otherCopies} other copies stay`} on other servers.`
+                  : "is a database whose only copy is on this server."}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
   );
 }
 
@@ -177,6 +187,7 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
   const [removing, setRemoving] = useState(null);
   const [removeBusy, setRemoveBusy] = useState(false);
   const [removeError, setRemoveError] = useState("");
+  const [uninstall, setUninstall] = useState(null);
   const [hostKeys, setHostKeys] = useState(null);
   const [working, setWorking] = useState("");
   const servers = useServers().data || [];
@@ -198,14 +209,14 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
       pool: node.pool || "",
       ephemeral: Boolean(node.ephemeral),
       // A server that was added on its own can be removed again; the control plane and a pool's nodes cannot.
-      removable: server ? server.canRemove : node.role !== "control-plane" && !node.pool,
+      removable: !node.removing && (server ? server.canRemove : node.role !== "control-plane" && !node.pool),
       joined: true,
       cordoned: !node.schedulable,
       cordonedBy: node.cordonedBy || "",
       server,
       raw: node,
       pressure: node.pressure?.length ? node.pressure.join(", ") : "—",
-      status: failed ? "Failed" : !node.ready ? "Not ready" : !node.schedulable ? "Cordoned" : "Ready",
+      status: failed ? "Failed" : node.removing ? "Removing" : !node.ready ? "Not ready" : !node.schedulable ? "Cordoned" : "Ready",
       tone: failed || !node.ready ? "danger" : !node.schedulable ? "warning" : "success",
       message: failed ? server.message : "",
     };
@@ -261,16 +272,13 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
     setRemoveBusy(true);
     setRemoveError("");
     try {
-      await action(`/servers/${encodeURIComponent(removing.serverName)}/delete`, { confirmName: removing.serverName });
+      const answer = await action(`/servers/${encodeURIComponent(removing.serverName)}/delete`, { confirmName: removing.serverName });
       notify(`Removing ${removing.serverName}`, "success");
+      if (answer?.uninstall) setUninstall({ name: removing.serverName, command: answer.uninstall });
       setRemoving(null);
       await Promise.all([reload?.(), refreshCompute()]);
     } catch (error) {
-      setRemoveError(
-        error.status === 404
-          ? `Geass did not add ${removing.serverName} as a server, so it cannot remove it here. Remove it where it was set up.`
-          : error.message,
-      );
+      setRemoveError(error.message);
     } finally {
       setRemoveBusy(false);
     }
@@ -370,10 +378,16 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
         onConfirm={removeServer}
       >
         <p>
-          This removes the server <strong>{removing?.serverName}</strong> from the cluster. A machine Geass created at a cloud is deleted there; a server you added yourself is only taken out.
+          {removing?.server
+            ? <>This removes the server <strong>{removing.serverName}</strong> from the cluster. A machine Geass created at a cloud is deleted there; a server you added yourself is only taken out.</>
+            : <>This moves the services of <strong>{removing?.serverName}</strong> to other servers and takes it out of the cluster.</>}
         </p>
-        {removing ? <ServerImpact name={removing.serverName} /> : null}
+        {removing ? <ServerImpact name={removing.serverName} hosted={isHosted(data)} /> : null}
       </ConfirmDelete>
+      <Modal opened={Boolean(uninstall)} onClose={() => setUninstall(null)} title={`Uninstall Geass from ${uninstall?.name || ""}`} size="lg" centered>
+        <Muted size="sm" mb="sm">When the server is gone from the list, run this on it. Without this, it can join again.</Muted>
+        <CopyCommand command={uninstall?.command || ""} />
+      </Modal>
     </>
   );
 

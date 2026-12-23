@@ -231,7 +231,7 @@ func (c *Console) openTokens(ctx context.Context, organizationID string) (int, e
 }
 
 // uninstallCommand removes Geass from a customer's server after its organization is deleted.
-const uninstallCommand = "sudo /usr/local/bin/k3s-agent-uninstall.sh"
+const uninstallCommand = platform.UninstallAgentCommand
 
 // deleteOrganization deletes the person's organization: its cluster here, then the organization in geass-auth. Only an
 // owner may, after typing the organization's name.

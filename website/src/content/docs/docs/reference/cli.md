@@ -1575,8 +1575,8 @@ server. If you give no name, the command makes one up. With `--address`, the ser
 required, and Geass joins the server over SSH as `--ssh-user`.
 
 `remove` (also `rm` and `delete`) asks you to confirm (`--yes` skips the question). Then it moves the server's
-services elsewhere if there is room, and deletes a machine that Geass made for the server. It refuses a node that
-belongs to a pool.
+services elsewhere if there is room, and deletes a machine that Geass made for the server. For a server that joined with
+the command from the console, it prints the command that you run on the machine. It refuses a node that belongs to a pool.
 
 | Flag | Type | Default | Meaning |
 | --- | --- | --- | --- |

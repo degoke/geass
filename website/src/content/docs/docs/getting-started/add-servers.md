@@ -241,14 +241,31 @@ How you remove a server depends on how you added it.
 
 ### A server that you added with the command
 
-On the server, run this command. It stops everything that Geass runs on the server, and removes the software:
+:::danger
+Back up the data on the server first. The command in step 5 deletes the volumes that are on the server.
+:::
 
-```bash
-sudo /usr/local/bin/k3s-agent-uninstall.sh
-```
+1. Open **Settings**, and then **Usage**.
+2. In **Nodes**, open the menu of the server, and select **Remove**.
+3. Read the list of data that is only on this server. Then enter the name of the server, and click **Remove server**.
+4. Wait until the server is gone from the **Nodes** table. Geass moves the services to your other servers for up to five
+   minutes. Until then, the **Status** column shows **Removing**.
+5. On the server, run the command that the dashboard shows. It stops everything that Geass runs on the server, and
+   removes the software:
 
-Move or back up the data on the server first. The **Nodes** table still shows the server, as **Not ready**. **Remove** in its
-menu does not work for a server that you added this way.
+   ```bash
+   sudo /usr/local/bin/k3s-agent-uninstall.sh
+   ```
+
+If you do not do step 5, the server can join again when it restarts.
+
+From a terminal, run `geass servers remove NAME`. It prints the same command.
+
+**A server that is gone or broken.** You can also remove a server that shows **Not ready**. Geass removes it immediately,
+and starts its services on your other servers. If the machine starts again later, run the command in step 5 on it.
+
+**Your only server.** Your services stop, because they have no other server to run on. Before you remove the server, save
+the recovery key in **Settings** → **Secrets key**. Without the key, a new server cannot open the secrets of your apps.
 
 ### A server that Geass added over SSH or created at a cloud
 
