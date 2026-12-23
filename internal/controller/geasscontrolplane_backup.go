@@ -22,10 +22,12 @@ import (
 )
 
 // Each customer's SQLite datastore streams to the bucket of the management cluster's own snapshots, with Litestream. An
-// empty volume is filled from the bucket before K3s starts, so a lost disk loses at most the last second.
+// empty volume is filled from the bucket before K3s starts, so a lost disk loses about the last minute.
 
 const (
-	datastoreBackupImage      = "litestream/litestream:0.5.21-scratch"
+	datastoreBackupImage = "litestream/litestream:0.5.21-scratch"
+	// Litestream uploads one file for each monitor interval, so the sync interval alone does not lower the uploads.
+	datastoreBackupInterval   = "1m"
 	datastoreBackupConfigKey  = "litestream.yml"
 	datastoreBackupConfigDir  = "/etc/litestream"
 	datastoreBackupAccessKey  = "LITESTREAM_ACCESS_KEY_ID"
@@ -91,7 +93,7 @@ func (r *GeassControlPlaneReconciler) datastoreBackupFor(ctx context.Context, cp
 }
 
 func (b *datastoreBackup) config() ([]byte, error) {
-	replica := map[string]any{"type": "s3", "bucket": b.Spec.Bucket, "path": b.Path, "sync-interval": "1s"}
+	replica := map[string]any{"type": "s3", "bucket": b.Spec.Bucket, "path": b.Path, "sync-interval": datastoreBackupInterval}
 	if b.Spec.Region != "" {
 		replica["region"] = b.Spec.Region
 	}
@@ -101,7 +103,7 @@ func (b *datastoreBackup) config() ([]byte, error) {
 	}
 	return yaml.Marshal(map[string]any{
 		"snapshot": map[string]any{"interval": "24h", "retention": "168h"},
-		"dbs":      []any{map[string]any{"path": controlPlaneStateDB, "replica": replica}},
+		"dbs":      []any{map[string]any{"path": controlPlaneStateDB, "monitor-interval": datastoreBackupInterval, "replica": replica}},
 	})
 }
 

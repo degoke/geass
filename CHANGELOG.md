@@ -22,6 +22,7 @@ new version.
   server.
 - **Datastore backups.** Each customer's SQLite datastore streams to the bucket of the management server's etcd
   snapshots with Litestream. An empty volume is restored from the bucket before K3s starts.
+  The copy is at most about one minute old.
 - **Metrics in one store.** The management server runs VictoriaMetrics. Each customer's operator sends its cluster's
   metrics there with the label `geass_tenant`, and the customer's dashboard reads only its own.
 - **Secrets that only customer servers can open.** On hosted Geass, the dashboard and the command line seal each secret

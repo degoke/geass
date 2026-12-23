@@ -364,6 +364,14 @@ This differs from the first plan. No metrics agent runs on customer servers, so 
 
 Each SQLite datastore streams to the bucket of the management server's etcd snapshots with Litestream 0.5.21, under `<folder>-control-planes/<namespace>/<name>-<UID>`. An init container restores an empty volume from the bucket before K3s starts. The UID in the path keeps a new control plane with an old name from starting with old state. When the control plane is deleted, its copies are deleted.
 
+Litestream copies the changes every minute (`monitor-interval` and `sync-interval`). A lost disk loses about the last minute of changes. A normal stop uploads the last changes first. `sync-interval` alone does not lower the uploads, because Litestream makes and uploads one file for each monitor interval. A local test on 2026-12-23 wrote one row each second for four minutes:
+
+| `monitor-interval` | `sync-interval` | Uploads in a minute |
+|---|---|---|
+| 1 s (default) | 1 s | 61 |
+| 1 s (default) | 1 min | 60 |
+| 1 min | 1 min | 2.4 |
+
 ### Shared PostgreSQL
 
 With `spec.datastore`, the K3s server uses a database in a shared PostgreSQL. On delete, the host stops the K3s server and then runs `DROP DATABASE … WITH (FORCE)`. It drops the database only when the database has no tables other than those of kine.
