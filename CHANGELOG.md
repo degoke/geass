@@ -24,6 +24,9 @@ new version.
   bucket, the key of the bucket, and the server token. Customers' servers connect again, and customers change nothing. A
   customer who joined after the last snapshot does not come back. See
   [docs/rebuilding-the-management-server.md](docs/rebuilding-the-management-server.md).
+- **Hourly snapshots on management servers.** A management server sends a snapshot of its state to the bucket each hour,
+  and keeps 72. Geass reports a problem when the newest copy is more than 3 hours old. On a server that you installed
+  before, run `geass etcd-snapshots enable`.
 - **One port for all control planes.** A GeassControlPlane with `spec.apiHost` is served on port 443 by name, with TLS
   SNI. Customer servers join with `--disable-apiserver-lb`, and a relay on each server carries pod traffic to the API
   server.

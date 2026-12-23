@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -48,6 +49,7 @@ type snapshotFixture struct {
 func newSnapshotFixture(t *testing.T, spec *geassv1alpha1.GeassClusterEtcdSnapshotsSpec, objects ...client.Object) *snapshotFixture {
 	t.Helper()
 	scheme := longhornTestScheme(t)
+	require.NoError(t, appsv1.AddToScheme(scheme))
 	cluster := &geassv1alpha1.GeassCluster{
 		ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: platform.SystemNamespace},
 		Spec:       geassv1alpha1.GeassClusterSpec{EtcdSnapshots: spec},
@@ -218,6 +220,21 @@ func TestACopyThatStoppedArrivingIsReported(t *testing.T) {
 	f.reconcile()
 	require.Equal(t, platform.EtcdSnapshotsReasonStale, f.condition().Reason)
 	require.Equal(t, "etcd-snapshot-cp1-100", f.latest().Status.EtcdSnapshots.LastCopyName, "what is known of the last one stays known")
+}
+
+func TestOnlyAManagementServerIsExpectedToSendACopyEachHour(t *testing.T) {
+	host := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: platform.ControlPlaneHostDeployment, Namespace: platform.ControlPlaneHostNamespace}}
+	fourHoursOld := []cloud.S3Object{{Key: "geass/etcd-snapshot-cp1-100", LastModified: snapshotTestNow.Add(-4 * time.Hour)}}
+
+	management := newSnapshotFixture(t, snapshotSpec(), snapshotCredentials("AKIA", "shh"), host)
+	management.bucket.objects = fourHoursOld
+	management.reconcile()
+	require.Equal(t, platform.EtcdSnapshotsReasonStale, management.condition().Reason)
+
+	other := newSnapshotFixture(t, snapshotSpec(), snapshotCredentials("AKIA", "shh"))
+	other.bucket.objects = fourHoursOld
+	other.reconcile()
+	require.Equal(t, platform.EtcdSnapshotsReasonCurrent, other.condition().Reason)
 }
 
 func TestABucketThatCannotBeReadIsReportedWithoutTheKeyAndKeepsWhatWasKnown(t *testing.T) {

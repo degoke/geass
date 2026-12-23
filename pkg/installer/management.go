@@ -9,6 +9,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/degoke/geass/pkg/platform"
 	"github.com/degoke/geass/pkg/release"
 )
 
@@ -22,8 +23,8 @@ type ManagementOptions struct {
 }
 
 const (
-	controlPlaneHostNamespace  = "geass-control-planes"
-	controlPlaneHostDeployment = "geass-control-planes"
+	controlPlaneHostNamespace  = platform.ControlPlaneHostNamespace
+	controlPlaneHostDeployment = platform.ControlPlaneHostDeployment
 	// The fleet alerts' receiver (config/control-plane-host/alerting.yaml).
 	alertsSlackWebhookEnv = "GEASS_ALERTS_SLACK_WEBHOOK_FILE"
 	fleetAlertsSecret     = "fleet-alerts"
@@ -36,6 +37,13 @@ var dnsName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z
 var sysctlDropIn = "/etc/sysctl.d/90-geass-control-planes.conf"
 
 const managementSysctl = "fs.inotify.max_user_instances = 8192\nfs.inotify.max_user_watches = 1048576\n"
+
+// isManagementServer says whether this machine is one. The file is there before K3s starts, on a new server, a moved one and
+// a rebuilt one.
+func isManagementServer() bool {
+	_, err := os.Stat(sysctlDropIn)
+	return err == nil
+}
 
 func (o ManagementOptions) validate(mode Mode) error {
 	if !o.Enable {

@@ -14,7 +14,7 @@ deploy. Customers change nothing during a rebuild, with the exceptions in "Custo
 
 | Data | Copy in the bucket | What you can lose |
 |---|---|---|
-| The state of the management cluster, which includes the list of control planes and their keys | A snapshot at 00:00 and at 12:00 | Up to 12 hours |
+| The state of the management cluster, which includes the list of control planes and their keys | A snapshot each hour, kept for 3 days | Up to 1 hour |
 | The cluster of each customer, which includes their projects, deploys, and Secrets | Each minute | About 1 minute |
 | The sign-up database, which has the accounts, the organizations, and the sessions | Its log, at least each 5 minutes | About 5 minutes |
 | The metrics of 30 days, and the logs of the management server | None | All |
@@ -23,6 +23,16 @@ deploy. Customers change nothing during a rebuild, with the exceptions in "Custo
 
 The first row is the most important one. The keys of a control plane are only in the snapshot. A customer who joined
 after the last snapshot does not come back.
+
+If snapshots stop, you can lose more. Geass reports this when the newest copy is more than 3 hours old, and raises a
+**Cluster problem** alert. To look yourself, run `geass etcd-snapshots status`.
+
+A management server from before hourly snapshots takes one each 12 hours, so Geass reports old copies there each day. To
+change the schedule, run the current installer on the server. K3s restarts, and customers' apps keep running:
+
+```bash
+geass etcd-snapshots enable
+```
 
 ## Prepare before you need it
 
@@ -258,6 +268,8 @@ An earlier run on the same day had a customer with few objects. The command ende
 
 - Let's Encrypt and public DNS. The test names are private, so the server had self-signed certificates.
 - More than one customer with servers, and a customer with more than one server.
+- The hourly schedule and the report after 3 hours. They were added after the run. Unit tests cover the K3s configuration
+  that the installer writes, and the limit.
 - A snapshot that is many hours old. The oldest one in the test was 69 minutes old.
 - A control plane that has no copy of its datastore. Only a unit test covers it.
 - The restore of a customer's databases after the customer joins again.
