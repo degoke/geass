@@ -78,9 +78,9 @@ instance is billed to your AWS account until you remove the server.
 7. Select the **Region** and the **Size** of the server.
 8. Click **Create server**. Geass checks the role, starts your cluster, and then creates the server.
 
-To put the server in Lagos, select **Africa (Lagos), Local Zone** in step 7. Lagos sells fewer sizes than a region, at
-higher prices. If the Africa (Cape Town) Region is off in your AWS account, Geass turns it on first. This can take a few
-minutes. See [Local Zones](/docs/guides/connectors/clouds/#local-zones).
+The default in step 7 is **Africa (Lagos), Local Zone**. Lagos sells fewer sizes than a region, at higher prices. To put
+the server in a different place, select another region. If the Africa (Cape Town) Region is off in your AWS account,
+Geass turns it on first. This can take a few minutes. See [Local Zones](/docs/guides/connectors/clouds/#local-zones).
 
 The connection is named `aws` in **Settings** → **Connectors**. To add more servers to the same account, use it in
 **Add server**. To stop Geass from using your account, remove your servers, and then delete the `geass` stack.

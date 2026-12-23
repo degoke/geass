@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Group, Menu, Modal, Stack, Text } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { Copy, KeyRound, MoreVertical, Plus } from "lucide-react";
+import { copyToClipboard } from "@/lib/clipboard";
 import { action, api, resourceDisplayName, resourceName } from "@/lib/api";
 import { dashboardSession, isPlatformSession, sessionScopes } from "@/lib/dashboard";
 import { alertUser, alertError } from "@/lib/notify";
@@ -155,7 +156,7 @@ export function ApiTokens({ scope, project, projects = [], mutable, data }) {
   };
 
   const copy = (text, message) => {
-    navigator.clipboard?.writeText(text).then(
+    copyToClipboard(text).then(
       () => alertUser(message),
       () => alertUser("Could not copy"),
     );

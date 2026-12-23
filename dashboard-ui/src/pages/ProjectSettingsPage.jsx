@@ -21,6 +21,7 @@ import {
   Variable,
   Webhook,
 } from "lucide-react";
+import { copyToClipboard } from "@/lib/clipboard";
 import { action, resourceDisplayName, resourceName } from "@/lib/api";
 import { canMutate, sessionScopes } from "@/lib/dashboard";
 import { ProjectOrganization } from "@/components/ProjectOrganization";
@@ -199,7 +200,7 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
     + resources.stores.length;
 
   const copyProjectId = () => {
-    navigator.clipboard?.writeText(name).then(
+    copyToClipboard(name).then(
       () => alertUser("Copied to clipboard"),
       () => alertUser("Could not copy"),
     );

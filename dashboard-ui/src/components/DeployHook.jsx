@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Group, Modal, Stack, Text } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { Copy, Webhook } from "lucide-react";
+import { copyToClipboard } from "@/lib/clipboard";
 import { action, api } from "@/lib/api";
 import { alertUser, alertError } from "@/lib/notify";
 import { publicOrigin } from "@/lib/transport";
@@ -59,7 +60,7 @@ export function DeployHook({ project, environment, app, gitSource }) {
   };
 
   const copy = (text) => {
-    navigator.clipboard?.writeText(text).then(() => alertUser("Copied"), () => alertUser("Could not copy"));
+    copyToClipboard(text).then(() => alertUser("Copied"), () => alertUser("Could not copy"));
   };
 
   const url = created ? `${publicOrigin()}/hooks/deploy/${created.token}` : "";

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Group, Menu, Modal, Stack, Text } from "@mantine/core";
 import { Copy, MoreVertical, Plus, Webhook as WebhookIcon } from "lucide-react";
+import { copyToClipboard } from "@/lib/clipboard";
 import { action, resourceName } from "@/lib/api";
 import { alertUser, alertError } from "@/lib/notify";
 import { formatRelativeTime } from "@/lib/services";
@@ -103,7 +104,7 @@ export function ProjectWebhooks({ project, mutable, reload }) {
   };
 
   const copySecret = () => {
-    navigator.clipboard?.writeText(secret.value).then(
+    copyToClipboard(secret.value).then(
       () => alertUser("Signing secret copied"),
       () => alertUser("Could not copy"),
     );

@@ -8,6 +8,7 @@ import {
   Settings,
   ShieldCheck,
 } from "lucide-react";
+import { copyToClipboard } from "@/lib/clipboard";
 import { action, resourceDisplayName, resourceName } from "@/lib/api";
 import { canMutate, databaseVersion } from "@/lib/dashboard";
 import { alertUser, alertError } from "@/lib/notify";
@@ -232,7 +233,7 @@ export function ResourceSettings({ item, kind, name, data, project, reload, navi
   };
 
   const copyResourceId = () => {
-    navigator.clipboard?.writeText(name).then(
+    copyToClipboard(name).then(
       () => alertUser("Copied to clipboard"),
       () => alertUser("Could not copy"),
     );

@@ -41,11 +41,11 @@ new version.
   instance. Geass keeps no key of your account. An AWS connection for machines can now hold only `roleArn`. A management
   server gets Geass's own AWS key from `GEASS_AWS_ACCESS_KEY_ID`, `GEASS_AWS_SECRET_ACCESS_KEY_FILE`, and
   `GEASS_AWS_TEMPLATE_URL`.
-- **Servers in Lagos and other AWS Local Zones.** **Create on AWS** offers Africa (Lagos), Local Zone. An EC2 server or
-  pool with the new **Zone** setting goes to that zone. Geass turns the zone on, makes a subnet there, and uses `gp2`
-  disks, because Local Zones do not sell `gp3`. If the Africa (Cape Town) Region is off in the AWS account, **Create on
-  AWS** turns it on and shows the progress. A key of an IAM user needs the extra policy in the AWS connector
-  documentation.
+- **Servers in Lagos and other AWS Local Zones.** **Create on AWS** offers Africa (Lagos), Local Zone, and selects it by
+  default. An EC2 server or pool with the new **Zone** setting goes to that zone. Geass turns the zone on, makes a
+  subnet there, and uses `gp2` disks, because Local Zones do not sell `gp3`. If the Africa (Cape Town) Region is off in
+  the AWS account, **Create on AWS** turns it on and shows the progress. A key of an IAM user needs the extra policy in
+  the AWS connector documentation.
 - **Copy the join command.** The command on **Add your first server** has a **Copy** button.
 - **Sign in without a password.** Geass has no passwords. To create an account, enter a name and an email, and then
   the 6-digit code from the email. To sign in, enter your email and the code. You can also continue with Google or
@@ -119,6 +119,10 @@ new version.
 
 ### Fixed
 
+- **Copy buttons work when the browser denies the clipboard.** Some browsers that are part of another app deny it, and it
+  does not exist on a page without HTTPS. The dashboard then copies in a different way. If that fails, you see a message.
+- **Launch stack opens in the Region of the role template.** Before, it always opened in US East (N. Virginia), which the
+  policy of some AWS organizations denies.
 - **A cloud connection that fails its first check now says why.** Before, the connection showed as not available with
   no reason, because the status could not be saved.
 - **Customers can connect GitHub.** A customer's dashboard refused to register a GitHub App until it verified a domain

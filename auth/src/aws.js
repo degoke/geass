@@ -113,13 +113,22 @@ export async function enableRegion(aws, credentials, region) {
   await accountCall(aws, credentials, "/enableRegion", { RegionName: region });
 }
 
-/** launchURL opens the CloudFormation page that makes the role, with Geass's account and the external ID filled in. */
+// templateRegion is the Region in the S3 address of the template. An address without one is of us-east-1.
+const templateRegion = (templateURL) =>
+  new URL(templateURL).hostname.match(/(?:^|\.)s3[.-](?:dualstack\.)?([a-z]{2}(?:-[a-z]+)+-\d)\.amazonaws\.com$/)?.[1] ?? "us-east-1";
+
+/**
+ * launchURL opens the CloudFormation page that makes the role, with Geass's account and the external ID filled in. The
+ * page opens in the template's Region: a policy of the customer's organization can deny the others. The role works in
+ * every Region.
+ */
 export function launchURL(templateURL, accountId, externalId) {
   if (!templateURL) return null;
   const query = new URLSearchParams({
     templateURL, stackName: "geass", param_GeassAccountId: accountId, param_ExternalId: externalId,
   });
-  return `https://console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks/quickcreate?${query}`;
+  const region = templateRegion(templateURL);
+  return `https://${region}.console.aws.amazon.com/cloudformation/home?region=${region}#/stacks/quickcreate?${query}`;
 }
 
 // The policy is the one in the AWS connector documentation: Geass launches only instances it tags geass-managed=true,

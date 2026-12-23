@@ -42,6 +42,8 @@ const PLACES = [
   },
 ];
 
+const DEFAULT_PLACE = "af-south-1-los-1a";
+
 const regionName = (region) => PLACES.find((p) => p.id === region)?.label || region;
 
 function Failure({ error }) {
@@ -60,7 +62,7 @@ const ROLE_ARN = /^arn:aws:iam::\d{12}:role\/[\w+=,.@/-]+$/;
 export function CreateOnAws({ onStart }) {
   const setup = useQuery({ queryKey: ["console", "aws"], queryFn: awsSetup, staleTime: Infinity, retry: false });
   const [roleArn, setRoleArn] = useState("");
-  const [placeId, setPlaceId] = useState("us-east-1");
+  const [placeId, setPlaceId] = useState(DEFAULT_PLACE);
   const [size, setSize] = useState("t3.medium");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
