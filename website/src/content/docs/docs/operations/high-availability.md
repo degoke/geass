@@ -26,7 +26,7 @@ These features do not make your domains or object storage highly available. This
 
 Geass starts a highly available database only when a readiness check says that the cluster can hold one.
 
-1. Open **Usage** in the left rail.
+1. Open **Settings**, and then **Usage**.
 2. Scroll to **HA readiness**. It shows "Needs at least three healthy nodes.", **Healthy nodes**, and **Ready for HA**.
 3. Click **Run readiness check**. Only admins can click this button.
 4. Read the table under **Ready for HA**. It has one row for each check, and its **Result** column shows **Passed** or
@@ -150,7 +150,7 @@ Geass also installs its agent again on a server that it joined over SSH and that
 
 **A highly available database stays Unavailable.** Do these checks in this order:
 
-1. Open **Usage**, and look at **Healthy nodes**. You need three servers that are ready and accept new work. A cordoned server does not count. To let new work start on it, select **Uncordon** in its menu.
+1. Open **Settings** → **Usage**, and look at **Healthy nodes** in **HA readiness**. You need three servers that are ready and accept new work. A cordoned server does not count. To let new work start on it, select **Uncordon** in its menu.
 2. Make sure that somebody clicked **Run readiness check**. Without the first check, Geass never creates the database.
 3. Look at **Ready for HA**. If it shows **No**, find the row in the table under it with the result **Not passed**. For example, an add-on might still be installing.
 

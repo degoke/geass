@@ -473,9 +473,7 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
       )}
 
       {section === "tokens" && (
-        <SettingsSection title="Tokens" flat>
-          <ApiTokens scope="project" project={project} projects={[project]} mutable={mutable} />
-        </SettingsSection>
+        <ApiTokens title="Tokens" scope="project" project={project} projects={[project]} mutable={mutable} />
       )}
 
       {section === "integrations" && (

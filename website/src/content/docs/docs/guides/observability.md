@@ -27,7 +27,7 @@ This page tells you where to find each one, how long Geass keeps the data, and w
 | A project | The **Metrics** tab of the project. It shows the environment that you select in the environment bar. | CPU, Memory, Network out, Network in |
 | A service | The **Metrics** tab of the service. | CPU, Memory, Network out, Network in, Requests |
 | A database | The **Monitor** tab of the database. | CPU, Memory, Disk used, Network out, Network in |
-| All servers | **Usage**, under **Cluster metrics**. | CPU used by services, Memory used by services, Machines busy (CPU), Machines memory in use, Network out, Network in |
+| All servers | **Usage**, under **Over time**. | CPU used by services, Memory used by services, Machines busy (CPU), Machines memory in use, Network out, Network in |
 | Geass itself | **Usage**, under **Geass health**. | See [Metrics and alerts for the operator](#metrics-and-alerts-for-the-operator). |
 
 Each page has a **Time range** menu: **Last 15 min**, **Last hour**, **Last 6 hours**, or **Last 24 hours**. The charts refresh every 15 seconds. A chart with no data shows "No data for this time range".

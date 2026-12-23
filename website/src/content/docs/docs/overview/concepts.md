@@ -137,7 +137,7 @@ See [Sleep when idle](/docs/guides/scale-to-zero/).
 A node is one of your servers in the cluster. Geass adds each node over SSH. A node is a server that you have, or a
 machine that Geass creates at a cloud. The control plane is not a node. It runs on Geass machines.
 
-Geass shows nodes in the **Nodes** table on the **Usage** page, in the left rail. The table shows the role of each node,
+Geass shows nodes in the **Nodes** table in **Settings** → **Usage**. The table shows the role of each node,
 its pool, region, tags, CPU, memory, pressure, and status (**Ready**, **Not ready**, or **Cordoned**). See
 [Connect a server](/docs/getting-started/add-servers/).
 
@@ -165,13 +165,13 @@ You can tag nodes to control where workloads run:
 - A **region** groups nodes that are close together, for example `eu` or `us`. A project with a region runs only on
   nodes in that region. You can select the region of a project when you create it. You can change the region under
   **Settings → General** of the project. You cannot change the region while the project has an in-cluster database,
-  because the data is on those nodes. The **Usage** page also holds a default region for projects that do not select a
+  because the data is on those nodes. **Settings** → **Usage** also holds a default region for projects that do not select a
   region.
 - A **site** is the provider or location in a region, for example `hetzner-fsn1`.
 - A **tag** says what a node is for, for example `storage` or `gpu`. A tag can be **reserved**. A reserved tag keeps
   off the node every workload that does not ask for the tag.
 - A **compliance tag** is a reserved tag that a project can **require**, for example `hipaa`. To use it, do these steps:
-  1. Mark the tag on the nodes that qualify. On the **Usage** page, click **Edit** on a node.
+  1. Mark the tag on the nodes that qualify. In **Settings** → **Usage**, click **Edit** on a node.
   2. Select the tag under **Settings → Compliance** of the project.
 
   After that, everything that the project runs stays on nodes that have the tag. This includes its databases, buckets,
@@ -212,8 +212,8 @@ Geass stores the credentials on your servers. See [Cloud connectors](/docs/guide
 
 | Page | What is on it |
 | --- | --- |
-| **General** | A summary: clusters, dashboard URL, healthy nodes, and links to the other pages |
-| **Usage** | Cluster capacity, the nodes and their placement, usage for each project, cluster metrics, the health of Geass itself (**Geass health**), the default region, and high availability readiness. See [Usage and capacity](/docs/guides/usage-and-capacity/) |
+| **General** | A summary: clusters, dashboard URL, and healthy servers |
+| **Usage** | The nodes and their placement, network isolation, database recovery, the default region, and high availability readiness. The **Usage** page in the left rail shows the capacity and the charts. See [Usage and capacity](/docs/guides/usage-and-capacity/) |
 | **Domain** | The public address of the dashboard. See [Connect a domain](/docs/getting-started/connect-domain/) |
 | **Connectors** | The four connectors above |
 | **Tokens** | Workspace API tokens |

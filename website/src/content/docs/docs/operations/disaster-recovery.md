@@ -35,7 +35,7 @@ The backups of each database are in a folder with the name of its project. **Bes
 
 To recover the databases, do these steps:
 
-1. On the new cluster, open **Usage**, and select **Recover databases from a bucket**.
+1. On the new cluster, open **Settings** → **Usage**, and select **Recover databases from a bucket**.
 2. Enter the bucket, its region, and the AWS key that Geass used for backups. Geass uses that key to make a restricted user for the bucket, as it does for every project.
 
 Geass then does these things:

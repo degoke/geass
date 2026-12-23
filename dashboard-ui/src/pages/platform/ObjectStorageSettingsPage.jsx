@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Layers, Warehouse } from "lucide-react";
 import { condition } from "@/lib/api";
-import { CLUSTER_SERVER_ENGINES, clusterObjectStoreServer, startingSizeLabel } from "@/lib/object-storage";
+import { CLUSTER_SERVER_ENGINES, clusterObjectStoreServer } from "@/lib/object-storage";
+import { DOCS_URL } from "@/lib/platform-nav";
 import { Badge, Button } from "@/components/geass-ui";
 import { SettingsSection, SettingsSheet } from "@/layout/SettingsShell";
 import { PlatformPage } from "@/layout/PlatformPage";
@@ -37,64 +38,6 @@ const PROVIDERS = {
   },
 };
 
-/** Rows of the side-by-side comparison. `values` is keyed by engine; a function gets the dashboard data. */
-const COMPARISON = [
-  {
-    label: "Memory when idle",
-    values: {
-      SeaweedFS: { text: "About 60 MB", note: (data) => startingSize(data, "SeaweedFS") },
-      Garage: { text: "About 6 MB", note: (data) => startingSize(data, "Garage") },
-    },
-  },
-  {
-    label: "S3 coverage",
-    values: {
-      SeaweedFS: {
-        text: "Broad: multipart uploads, presigned links, conditional writes, server-side encryption, versioning, "
-          + "object lock, tagging and bucket policies.",
-      },
-      Garage: {
-        text: "Core S3: upload, download, list, delete, multipart uploads and presigned links. "
-          + "No versioning, tagging, object lock or bucket policies; limited server-side encryption.",
-      },
-    },
-  },
-  {
-    label: "Best for",
-    values: {
-      SeaweedFS: { text: "Less common S3 features, bigger or growing workloads." },
-      Garage: { text: "Small clusters, low-memory nodes, plain uploads." },
-    },
-  },
-  {
-    label: "Footprint",
-    values: {
-      SeaweedFS: { text: "One process running four components" },
-      Garage: { text: "One small binary" },
-    },
-  },
-  {
-    label: "License",
-    values: {
-      SeaweedFS: { text: "Apache-2.0" },
-      Garage: { text: "AGPL-3.0 (Geass runs it unmodified)" },
-    },
-  },
-];
-
-/** What is true whichever server is chosen, said once. */
-const SAME_ON_BOTH = [
-  "Each project gets logins that reach only its own buckets.",
-  "Apps cannot change bucket settings such as versioning or policies.",
-  "One server on one node; its volume is replicated when the cluster has replicated storage.",
-  "One choice for the whole cluster. Switching means deleting the buckets and their data first.",
-];
-
-function startingSize(data, engine) {
-  const size = startingSizeLabel(data, engine);
-  return size ? `Starts at ${size}` : "";
-}
-
 function ObjectStorageProviderCard({ engine, onSetUp }) {
   const provider = PROVIDERS[engine];
   const Icon = provider.icon;
@@ -116,47 +59,6 @@ function ObjectStorageProviderCard({ engine, onSetUp }) {
           Set up
         </Button>
       </div>
-    </div>
-  );
-}
-
-function ObjectStorageComparison({ data }) {
-  const [first, second] = CLUSTER_SERVER_ENGINES;
-  const cell = (value, engine) => {
-    const note = value.note ? value.note(data) : "";
-    return (
-      <td key={engine} data-label={engine}>
-        {value.text}
-        {note ? <span className="rw-storage-compare-note">{note}</span> : null}
-      </td>
-    );
-  };
-  return (
-    <div className="rw-storage-compare-block">
-      <h3 className="rw-settings-subtitle">Compare {first} and {second}</h3>
-      <div className="rw-storage-compare">
-        <table className="rw-storage-compare-table">
-          <thead>
-            <tr>
-              <th scope="col"><span className="rw-storage-sr">Compared</span></th>
-              <th scope="col">{first}</th>
-              <th scope="col">{second}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {COMPARISON.map((row) => (
-              <tr key={row.label}>
-                <th scope="row">{row.label}</th>
-                {CLUSTER_SERVER_ENGINES.map((engine) => cell(row.values[engine], engine))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <h3 className="rw-settings-subtitle">The same on both</h3>
-      <ul className="rw-storage-list rw-storage-same">
-        {SAME_ON_BOTH.map((line) => <li key={line}>{line}</li>)}
-      </ul>
     </div>
   );
 }
@@ -184,7 +86,9 @@ export function ObjectStorageSettingsPage({ data, reload, embedded = false }) {
             <ObjectStorageProviderCard key={name} engine={name} onSetUp={() => openSetup(name)} />
           ))}
         </div>
-        <ObjectStorageComparison data={data} />
+        <a className="rw-text-link" href={`${DOCS_URL}guides/object-storage/#choosing-seaweedfs-or-garage`} target="_blank" rel="noreferrer">
+          Compare SeaweedFS and Garage
+        </a>
       </div>
     </SettingsSection>
   ) : null;

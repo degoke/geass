@@ -15,7 +15,7 @@ export function formatBytes(value) {
 
 export function formatCPU(millis) {
   const cores = (Number(millis) || 0) / 1000;
-  return `${cores >= 10 ? cores.toFixed(0) : cores.toFixed(2)} vCPU`;
+  return `${cores >= 10 ? cores.toFixed(0) : cores >= 0.1 ? cores.toFixed(2) : Number(cores.toFixed(3))} vCPU`;
 }
 
 export function formatPercent(fraction) {

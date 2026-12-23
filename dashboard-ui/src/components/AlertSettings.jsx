@@ -6,7 +6,8 @@ import { action, api, resourceName } from "@/lib/api";
 import { alertError, notify } from "@/lib/notify";
 import { formatRelativeTime } from "@/lib/services";
 import { Badge, Button, Checkbox, Field, Input, Muted, Select, Switch, Textarea } from "@/components/geass-ui";
-import { SettingsFormActions, SettingsSheet } from "@/layout/SettingsShell";
+import { AppLink } from "@/components/AppLink";
+import { SettingsAlert, SettingsFormActions, SettingsSheet } from "@/layout/SettingsShell";
 
 const SECURITY_SHORT = { starttls: "STARTTLS", tls: "TLS", none: "no encryption" };
 
@@ -46,6 +47,38 @@ function describeEvents(channel, kinds) {
 
 function severityBadge(alert) {
   return <Badge tone={alert.severity === "critical" ? "danger" : "warning"}>{alert.severity === "critical" ? "Critical" : "Warning"}</Badge>;
+}
+
+/**
+ * Why no alert can be sent. Alertmanager comes with the Metrics add-on, so while that is off there is one thing to do.
+ * `detail` is the server's own error, which names the cluster's parts: it is there for who looks for it.
+ */
+function AlertmanagerNotice({ org, detail }) {
+  const addons = useQuery({ queryKey: ["addons"], queryFn: () => api("/api/settings/addons"), enabled: !org });
+  if (org) return <SettingsAlert tone="warning">{detail || "Alerts cannot be sent right now."}</SettingsAlert>;
+  if (addons.isPending) return null;
+  const metrics = addons.data?.addons?.find((addon) => addon.name === "monitoring");
+  if (metrics && !metrics.enabled) {
+    return (
+      <SettingsAlert tone="warning">
+        Alerts need the Metrics add-on, which is off. <AppLink href="/settings/addons">Open Add-ons</AppLink>
+      </SettingsAlert>
+    );
+  }
+  if (metrics && metrics.state === "Installing") {
+    return <SettingsAlert tone="warning">The Metrics add-on is installing. Alerts start when it is ready.</SettingsAlert>;
+  }
+  return (
+    <SettingsAlert>
+      The alert service does not answer. <AppLink href="/settings/addons">Check the Metrics add-on</AppLink>
+      {detail ? (
+        <details className="rw-settings-alert-detail">
+          <summary>Details</summary>
+          <code>{detail}</code>
+        </details>
+      ) : null}
+    </SettingsAlert>
+  );
 }
 
 /** Where a firing alert is: the project and environment, or the cluster. */
@@ -235,13 +268,7 @@ export function AlertSettings({ mutable, projects = [], org = false }) {
           <Text fw={600} size="sm">Alerting</Text>
           <Badge tone={saved.listening ? "success" : "neutral"}>{saved.listening ? "On" : "Off"}</Badge>
         </Group>
-        {!saved.alertmanager.ready ? (
-          <Muted size="sm" c="red.4">
-            {org
-              ? saved.alertmanager.error || "Alerts cannot be sent right now."
-              : `Alertmanager cannot be reached. Turn on monitoring.${saved.alertmanager.error ? ` (${saved.alertmanager.error})` : ""}`}
-          </Muted>
-        ) : null}
+        {!saved.alertmanager.ready ? <AlertmanagerNotice org={org} detail={saved.alertmanager.error} /> : null}
         {failedDeliveries.map(([integration, delivery]) => (
           <Muted size="sm" c="red.4" key={integration}>
             {delivery.failed} of {delivery.sent} requests to {INTEGRATIONS[integration] || integration} failed.
@@ -336,7 +363,7 @@ export function AlertSettings({ mutable, projects = [], org = false }) {
           </div>
         ) : (
           <Muted size="sm" className="rw-settings-empty-inline">
-            {saved.alertmanager.ready ? "Nothing is firing." : "Not known: Alertmanager cannot be reached."}
+            {saved.alertmanager.ready ? "Nothing is firing." : "Not known while alerts are off."}
           </Muted>
         )}
       </Stack>

@@ -87,7 +87,7 @@ The connection is named `aws` in **Settings** → **Connectors**. To add more se
 
 ## Add a server from the dashboard or the command line
 
-1. In the left rail, open **Usage**.
+1. Open **Settings**, and then **Usage**.
 2. In **Nodes**, click **Add server**.
 3. Under **Where does the server come from?**, select **A server I have** or **A cloud machine**.
 4. Complete the form, as the next lists tell you.
@@ -167,7 +167,7 @@ apply:
 
 ## Watch the server join
 
-A server takes a few minutes to join. It appears in the **Nodes** table on the **Usage** page as soon as you add it.
+A server takes a few minutes to join. It appears in the **Nodes** table in **Settings** → **Usage** as soon as you add it.
 The **Status** column shows where the server is:
 
 | Status | Meaning |
@@ -190,7 +190,7 @@ If the server does not reach **Ready** after 10 minutes, see [Troubleshooting](#
 
 When a server fails, Geass stops and waits for you. It does not try again by itself.
 
-1. Open **Usage** in the left rail.
+1. Open **Settings**, and then **Usage**.
 2. In **Nodes**, find the server. Read the error in the **Status** column.
 3. Fix the cause. See [Troubleshooting](#troubleshooting) for the usual errors.
 4. Click **Retry**. Geass starts again from the first step.
@@ -233,7 +233,7 @@ Placement groups servers, so that you can keep a project on part of the cluster.
 - An optional **Site**: the provider or the location in the region, for example `aws-eu-north-1`.
 - Up to 16 **Tags**, for example `storage` or `gpu`.
 
-1. Open **Usage** in the left rail.
+1. Open **Settings**, and then **Usage**.
 2. In **Nodes**, find the server, and click **Edit**.
 3. Enter the **Region**, the **Site**, and the **Tags**. Separate the tags with a comma.
 4. To keep all other work off the server, turn on **Reserve this node for `<tag>`**. A reserved server runs only work

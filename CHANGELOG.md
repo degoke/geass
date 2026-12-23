@@ -90,6 +90,13 @@ new version.
 
 ### Changed
 
+- **The Usage page shows charts.** **Usage** in the left rail shows how much CPU, memory, and storage is reserved and in
+  use, for the cluster and for each project, with charts. Point to a chart to read a value. **Settings** → **Usage** keeps
+  the servers, network isolation, regions, database recovery, and HA readiness.
+- **A card for each server cloud.** **Settings** → **Connectors** shows each cloud as a card, the same as the other
+  connectors.
+- **Object storage links to the comparison.** The comparison of SeaweedFS and Garage is now in the documentation.
+- **A wider panel.** The panel of a service or database on the canvas is up to 880 pixels wide.
 - **HTTPS needs no certificate email.** Geass creates its Let's Encrypt issuer without a contact email when none is set.
   **Certificate email** under **Settings** → **Domain** is now optional.
 - **Start arguments with spaces.** **Command** and **Arguments** are split as a shell splits words. To keep a space
@@ -119,6 +126,11 @@ new version.
 
 ### Fixed
 
+- **Alerts say what they need.** When the Metrics add-on is off, **Settings** → **Alerts** says so and links to
+  **Add-ons**. Before, the page showed a network error.
+- **Settings pages line up.** The pages use the full width, sections have even spacing, and fields in dialogs have
+  borders again.
+- **General settings no longer repeats the list of settings pages.**
 - **Copy buttons work when the browser denies the clipboard.** Some browsers that are part of another app deny it, and it
   does not exist on a page without HTTPS. The dashboard then copies in a different way. If that fails, you see a message.
 - **Launch stack opens in the Region of the role template.** Before, it always opened in US East (N. Virginia), which the

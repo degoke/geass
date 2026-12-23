@@ -364,7 +364,7 @@ automatically:
 - **Project limits.** A project can cap what it asks for as a whole, and what each of its environments asks for. The
   limits are off by default. See [Project limits](/docs/guides/project-limits/).
 - **A check that policies are enforced.** All of this depends on a network plugin that acts on policies. Geass tests the
-  plugin, and the **Usage** page says **Not enforced** when the plugin does not act on them. See
+  plugin, and **Settings** → **Usage** says **Not enforced** when the plugin does not act on them. See
   [Network isolation](/docs/guides/network-isolation/#check-that-the-cluster-enforces-policies).
 - **Telemetry.** The Prometheus and log stores have no login, and they hold the data of every project. Thus, Geass limits
   them to the platform with network policies.

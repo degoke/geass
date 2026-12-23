@@ -89,16 +89,15 @@ The form in the dashboard has the same lists. `geass providers NAME` explains ea
 ### In the dashboard
 
 1. Open **Settings** → **Connectors**.
-2. Under **Server clouds**, click **Connect a cloud**.
-3. Select the **Cloud**.
-4. Enter a **Name**. Use lowercase letters, numbers, and hyphens. Pools and servers use the connection by that name.
-5. Optional: enter a **Default region**. Geass uses it when a pool or a server names no region.
-6. Enter the credentials. The form never shows a secret again after you save it.
-7. For AWS, leave **Buckets** and **Databases** under **Also use for** off. Make a separate connection for buckets.
-8. Click **Connect**. Geass asks the cloud whether it accepts the credentials. The card shows **Available**, or the
+2. Under **Server clouds**, click **Configure** on the card of your cloud. If the cloud has a connection, click **Manage**, and then **Connect another**.
+3. Enter a **Name**. Use lowercase letters, numbers, and hyphens. Pools and servers use the connection by that name.
+4. Optional: enter a **Default region**. Geass uses it when a pool or a server names no region.
+5. Enter the credentials. The form never shows a secret again after you save it.
+6. For AWS, leave **Buckets** and **Databases** under **Also use for** off. Make a separate connection for buckets.
+7. Click **Connect**. Geass asks the cloud whether it accepts the credentials. The card shows **Available**, or the
    message of the cloud.
 
-Each connection card has these buttons:
+Click **Manage** on the card of a cloud to see its connections. Each connection has these buttons:
 
 - **Verify now** asks the cloud again.
 - **Edit** changes the default region or replaces credentials. Enter only the credentials that change.

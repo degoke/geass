@@ -21,8 +21,8 @@ export const ACCOUNT_USAGE = {
   id: "usage",
   icon: "cluster",
   label: "Usage",
-  to: "/cluster",
-  active: (path) => path === "/cluster" || path.startsWith("/cluster/") || path === "/ha-readiness",
+  to: "/usage",
+  active: (path) => path === "/usage",
 };
 
 export const ACCOUNT_POOLS = {

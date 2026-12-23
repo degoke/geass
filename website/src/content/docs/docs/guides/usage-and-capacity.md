@@ -1,40 +1,56 @@
 ---
 title: "Usage and capacity"
-description: "Read the Usage page: server health, the CPU, memory, and storage that each project reserves, and what to do when a server has a problem or is full."
+description: "Read the Usage page and the usage settings: what each project reserves and uses, the health of your servers, and what to do when a server has a problem or is full."
 ---
 
-The **Usage** page answers two questions:
+Two pages show your servers:
 
-- How much of your servers is already reserved?
-- Which servers need attention?
+- The **Usage** page, in the left rail, shows how much of your servers is reserved and used, with charts.
+- **Settings** → **Usage** lists your servers. There you add, edit, cordon, and remove them.
 
-The page lists every server with its health. It adds up the CPU and memory that services reserve, by project and by region. Open the page before you create a large service or database. Also open it when a deploy fails because there is not enough room.
+Open the **Usage** page before you create a large service or database. Also open it when a deploy fails because there is not enough room.
 
-![The Usage page.](../../../../assets/docs/usage.webp)
+![The Usage page, with the capacity and the charts of the cluster.](../../../../assets/docs/usage.webp)
 *Screenshot with example data.*
 
 ## Before you start
 
-- Every signed-in user can read the page. Only admins see these controls:
+- Only the administrators of the platform see all of the **Usage** page.
+- Only admins see these controls in **Settings** → **Usage**:
   - **Edit** on a server. See [Scaling and placement](/docs/guides/scaling-and-placement/).
   - **Add server** above the **Nodes** table.
   - **Remove** on a server that was added with **Add server**.
-- The page shows what services reserve, not what they use now. To see what they use, the monitoring add-on must be on. It is off on a new cluster. See [Change the add-ons](/docs/guides/observability/#change-the-add-ons).
+- To see what services use now, the monitoring add-on must be on. It is off on a new cluster. See [Change the add-ons](/docs/guides/observability/#change-the-add-ons).
 
-## Open the page
+## The Usage page
 
-In the left rail, select **Usage**. You can also select **Settings**, and then **Usage**. The page has these sections, from top to bottom:
+In the left rail, select **Usage**. To change the period of the charts, use the menu at the top of the page. The page has these sections, from top to bottom:
 
 | Section | What it shows |
 | --- | --- |
-| **Summary** | The CPU and memory that are free, and the number of healthy servers. |
-| **Capacity and node pressure** | One line for each server problem and each shortage. It appears only when there is a problem. |
-| **Network isolation** | Whether the cluster enforces the isolation of projects. See [Network isolation](/docs/guides/network-isolation/#check-that-the-cluster-enforces-policies). |
-| **Version** | The Geass release, and the K3s version that the servers run. |
-| **Nodes** | One row for each server. **Add server** is above it. |
-| **Usage by project** | What each project reserves, what it uses, and its share of the room. |
-| **Cluster metrics** | Charts of what services use, and how busy the servers are. |
+| Warnings | One line for each server problem and each shortage. They appear only when there is a problem. See [Capacity warnings](#capacity-warnings). |
+| **Capacity** | How much CPU, memory, and storage is reserved and in use, and the number of healthy servers. |
+| **Over time** | Charts of what services use, how busy the servers are, and the network traffic. |
+| **By project** | What each project reserves, what it uses, and its share of the room. |
 | **Geass health** | Charts of Geass itself. See [Metrics and alerts for the operator](/docs/guides/observability/#metrics-and-alerts-for-the-operator). |
+
+To read a value on a chart, point to the chart. With the keyboard, select the chart, and press the left and right arrow keys.
+
+## The usage settings
+
+Open **Settings**, and then **Usage**.
+
+![Settings, Usage: the servers, network isolation, and database recovery.](../../../../assets/docs/settings-usage.webp)
+*Screenshot with example data.*
+
+The page has these sections:
+
+| Section | What it shows |
+| --- | --- |
+| **Nodes** | One row for each server. **Add server** is above it. |
+| **Network isolation** | Whether the cluster enforces the isolation of projects. See [Network isolation](/docs/guides/network-isolation/#check-that-the-cluster-enforces-policies). |
+| **Version** | The Geass release, and the K3s version that the servers run. Hosted Geass does not show it. |
+| **Recover databases from a bucket** | Finds backups in a bucket, and restores them. See [Disaster recovery](/docs/operations/disaster-recovery/). |
 | **Regions** | The default region for new projects. It appears after a server has a region. |
 | **HA readiness** | Whether the cluster can run highly available databases. See [High availability](/docs/operations/high-availability/). |
 
@@ -46,7 +62,7 @@ Three numbers describe a service:
 | --- | --- | --- |
 | **Reserved** | The CPU and memory that a service asks for. A copy starts only on a server that has this much free. | Every capacity number, and the [capacity check](/docs/guides/scaling-and-placement/#the-capacity-check) on deploy. |
 | **Can use up to** | The most that a service can use. Above its CPU, the service is slowed. Above its memory, the service is stopped and restarted. | By default, it is the same as **Reserved**. You can set it higher on a service. See [Scale a service](/docs/guides/scaling-and-placement/#scale-a-service). |
-| **Using** | What the service uses now. | The "using" numbers in **Usage by project**, and the charts. It needs the monitoring add-on. |
+| **Using** | What the service uses now. | The "using" numbers in **By project**, and the charts. It needs the monitoring add-on. |
 
 A server can look full on this page while its CPU is idle, because services reserved the room. Use the page to decide if something new fits. Use the charts to see if the servers work hard.
 
@@ -68,17 +84,17 @@ These are the default sizes:
 - The volume of the object storage server: 10 GiB. You can select the size when you set up the server, and make it larger later.
 :::
 
-## Summary
+## Capacity
 
-The **Summary** table has three rows:
+The **Capacity** section has four tiles:
 
-| Row | **Available** | **Requested / allocatable** |
-| --- | --- | --- |
-| **CPU available** | The CPU of the servers minus what is reserved. | For example "450m requested of 2". |
-| **Memory available** | The memory of the servers minus what is reserved. | For example "1Gi requested of 3880Mi". |
-| **Healthy nodes** | The number of servers that are ready. | How many of them can take new work. |
+| Tile | What it shows |
+| --- | --- |
+| **CPU**, **Memory** | The part of your servers that is reserved. The bar shows what is in use and what is reserved. |
+| **Storage** | The size of the volumes of all projects, and how much of it is in use. |
+| **Healthy servers** | The number of servers that are ready, and how many of them can take new work. |
 
-The **Load** bar turns amber at 70 percent and red at 90 percent.
+A tile says **Filling up** at 70 percent and **Almost full** at 90 percent.
 
 The totals count only servers that can take any work. They leave out these servers:
 
@@ -88,7 +104,7 @@ The totals count only servers that can take any work. They leave out these serve
 
 The totals include Geass and its add-ons, because they also reserve room. A service that waits for a server also counts.
 
-If no server reports its size yet, the page shows **Capacity unavailable** with "Schedulable nodes must report before totals appear."
+If no server reports its size yet, the page says "Capacity is not known yet."
 
 ## Version
 
@@ -103,6 +119,8 @@ You cannot update Geass from this page. Geass updates itself and the control pla
 ## Nodes
 
 Each row of the **Nodes** table is one server:
+
+The table hides **Pool**, **Region**, **Tags**, and **Pressure** when no server has a value for them.
 
 | Column | Meaning |
 | --- | --- |
@@ -168,7 +186,7 @@ These rules apply:
 
 - Geass refuses to cordon the last server that can start new work. Add a server first.
 - A cordoned server does not count for [high availability](/docs/operations/high-availability/#check-readiness). The
-  **Healthy nodes** count drops by one.
+  **Healthy servers** count drops by one.
 - A pool never removes a server that you cordoned.
 - Geass refuses **Uncordon** for a server that Geass cordoned, because Geass uncordons it when it finishes.
 
@@ -179,16 +197,16 @@ The bottom of the left rail shows the health of your servers. It is hidden when 
 - The label shows the count, for example "3 NODES".
 - One bar shows each server: green for healthy, red for down or under pressure, and amber for **Unschedulable**.
 - A line under the bars names the worst problem, for example `node-3 memory high`, or "all healthy".
-- To open the **Usage** page, select the bars.
+- To open **Settings** → **Usage**, select the bars.
 
 ## What each problem means and what to do
 
-The same problems show in the **Pressure** and **Status** columns, and in **Capacity and node pressure**.
+The same problems show in the **Pressure** and **Status** columns, and in the warnings at the top of the **Usage** page.
 
 | In the rail | On the page | What it means | What to do |
 | --- | --- | --- | --- |
 | `not ready` | **Not ready** | The server stopped answering. The machine might be off, or K3s might have stopped. | Check that the machine is on. After five minutes, Geass sets up a worker again over SSH. See [Troubleshooting](/docs/operations/troubleshooting/). |
-| `memory high` | `MemoryPressure` | The server has almost no free memory. The server starts to stop services. | In **Usage by project**, find the largest reservations. Lower copies or memory, or add a server. |
+| `memory high` | `MemoryPressure` | The server has almost no free memory. The server starts to stop services. | In **By project**, find the largest reservations. Lower copies or memory, or add a server. |
 | `disk full` | `DiskPressure` | The disk of the server is almost full. New services cannot start. | Delete the services, databases, and volumes that you do not need, or add a server. To free space on the server itself, run `sudo k3s crictl rmi --prune` there, and delete old logs and large files. |
 | `too many processes` | `PIDPressure` | A service starts too many processes. | Find the service, and restart or remove it. |
 | `network down` | `NetworkUnavailable` | The network of the server is not set up. | On the server, run `sudo systemctl restart k3s-agent`. |
@@ -197,9 +215,9 @@ The same problems show in the **Pressure** and **Status** columns, and in **Capa
 
 When several servers have problems, the rail names a down server first. Then it names a server under pressure, and then an **Unschedulable** server.
 
-## Capacity and node pressure
+## Capacity warnings
 
-This section lists problems to fix before you add more work:
+The top of the **Usage** page lists problems to fix before you add more work:
 
 - One line for each server problem, for example "Node node-3 reports DiskPressure".
 - "Available CPU is too low for a new service. Scale up the cluster before creating in-cluster resources" when less than 0.1 CPU is free.
@@ -208,14 +226,14 @@ This section lists problems to fix before you add more work:
 
 To fix a shortage, make room free or add a server. See [Connect a server](/docs/getting-started/add-servers/), or let a [node pool](/docs/guides/node-pools/) add servers. Geass refuses a new service that does not fit. See [The capacity check](/docs/guides/scaling-and-placement/#the-capacity-check).
 
-## Usage by project
+## By project
 
-**Usage by project** starts with a sentence, for example "The cluster has 4.00 vCPU and 7.5 GB of memory across 3 nodes." A table follows, with the largest project first:
+**By project** starts with bars for the CPU, the memory, and the storage of each project. A table follows, with the largest project first:
 
 | Column | Meaning |
 | --- | --- |
 | **Project** | The name of the project. |
-| **Region** | The region of the project, or the default region. A dash means any server. |
+| **Region** | The region of the project, or the default region. A dash means any server. The column appears after a project has a region. |
 | **Services running** | The copies of services and databases that run, in every environment of the project. |
 | **CPU**, **Memory**, **Storage** | What the project reserves. With monitoring, a cell shows "using of reserved", for example "0.05 vCPU of 0.25 vCPU". Storage is the size of the volumes of the project. |
 | **Share of its capacity** | The larger of the CPU share and the memory share, as a bar. The capacity is that of the region of the project, or of all servers. |
@@ -226,9 +244,9 @@ When servers have regions, **By region** follows. It shows the servers of each r
 
 The **Usage** section in the **Settings** of a project shows the same table for that project, with its charts.
 
-## Cluster metrics
+## Over time
 
-**Cluster metrics** charts the CPU and memory that services use, how busy the servers are, and the network traffic. Select the period in the **Time range** menu. See [Logs, metrics and terminal](/docs/guides/observability/).
+**Over time** charts the CPU and memory that services use, how busy the servers are, and the network traffic. Select the period in the menu at the top of the page. See [Logs, metrics and terminal](/docs/guides/observability/).
 
 ## From the command line
 
@@ -240,14 +258,14 @@ A script can read the same data at `GET /api/v1/usage` with an API token. See [P
 
 ## Troubleshooting
 
-**The page says "Capacity unavailable".**
+**The page says "Capacity is not known yet".**
 No server is ready to take work yet. If your only server is not ready, **Unschedulable**, or reserved, the cluster has no room for general work.
 
-**"Healthy nodes" shows 3, but fewer can take work.**
+**"Healthy servers" shows 3, but fewer can take work.**
 A server that is **Unschedulable** or reserved for a tag cannot take general work. To remove a reservation, click **Edit** on the server.
 
 **The "using" numbers are missing.**
-The numbers need the monitoring add-on. Without it, the table says "Live use appears once monitoring is installed."
+The numbers need the monitoring add-on. Without it, the table says "Reserved only. Live use needs monitoring."
 
 **The cluster looks full, but nothing runs.**
 Services that wait for a server still reserve room. Look for services that stay in **Setting up**.

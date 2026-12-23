@@ -8,6 +8,7 @@ import { dashboardSession, isPlatformSession, sessionScopes } from "@/lib/dashbo
 import { alertUser, alertError } from "@/lib/notify";
 import { publicOrigin } from "@/lib/transport";
 import { formatRelativeTime } from "@/lib/services";
+import { SettingsSection } from "@/layout/SettingsShell";
 import { Button, Field, Input, Muted, Select } from "@/components/geass-ui";
 
 const EXPIRY_OPTIONS = [
@@ -102,7 +103,7 @@ function expiryLabel(token) {
  * scope "project" manages tokens limited to one environment of the project; scope "workspace" manages
  * tokens that act like a dashboard user and lists every token in the workspace.
  */
-export function ApiTokens({ scope, project, projects = [], mutable, data }) {
+export function ApiTokens({ title, scope, project, projects = [], mutable, data }) {
   const projectName = project ? resourceName(project) : "";
   const environments = project?.spec?.environments || [];
   const queryKey = ["api-tokens", projectName || "all"];
@@ -167,8 +168,17 @@ export function ApiTokens({ scope, project, projects = [], mutable, data }) {
     ? `export GEASS_TOKEN=${created.token}\ncurl -X POST -H "Authorization: Bearer $GEASS_TOKEN" ${origin}/api/token/deploy`
     : `export GEASS_TOKEN=${created?.token}\ncurl -H "Authorization: Bearer $GEASS_TOKEN" ${origin}/api/bootstrap`;
 
+  const newToken = mutable ? (
+    <Button
+      leftSection={<Plus size={14} />}
+      onClick={() => setEditing({ name: "", environment: environments[0] || "", role: "viewer", expires: "90", place: "" })}
+    >
+      New token
+    </Button>
+  ) : null;
+
   return (
-    <div className="rw-tokens">
+    <SettingsSection title={title} flat actions={newToken}>
       {!mutable ? (
         <Muted size="sm" className="rw-settings-empty-inline">Only admins can manage API tokens.</Muted>
       ) : tokens.isLoading ? (
@@ -207,17 +217,6 @@ export function ApiTokens({ scope, project, projects = [], mutable, data }) {
       ) : (
         <Muted size="sm" className="rw-settings-empty-inline">No tokens yet.</Muted>
       )}
-
-      {mutable ? (
-        <div className="rw-webhook-actions">
-          <Button
-            leftSection={<Plus size={14} />}
-            onClick={() => setEditing({ name: "", environment: environments[0] || "", role: "viewer", expires: "90", place: "" })}
-          >
-            New token
-          </Button>
-        </div>
-      ) : null}
 
       <Modal opened={Boolean(editing)} onClose={() => { if (!busy) setEditing(null); }} title="New API token" centered>
         {editing ? (
@@ -309,6 +308,6 @@ export function ApiTokens({ scope, project, projects = [], mutable, data }) {
           <Button variant="danger" loading={busy} onClick={revoke}>Revoke token</Button>
         </Group>
       </Modal>
-    </div>
+    </SettingsSection>
   );
 }
