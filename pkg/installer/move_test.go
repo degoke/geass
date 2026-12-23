@@ -3,6 +3,7 @@ package installer
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -107,6 +108,7 @@ func TestAMoveNeedsAServerThereAndNoneHere(t *testing.T) {
 func TestTheExportCheckRefusesWhatCannotMove(t *testing.T) {
 	run := func(t *testing.T, answers map[string]string) (*moveManifest, error) {
 		useMoveRoot(t)
+		require.NoError(t, os.MkdirAll(movePath("var/lib/rancher/k3s/server"), 0o700))
 		host := managementServer(answers)
 		useHost(t, host)
 		m := &moveManifest{}
@@ -139,6 +141,113 @@ func TestTheExportCheckRefusesWhatCannotMove(t *testing.T) {
 			require.ErrorContains(t, err, tc.message)
 		})
 	}
+}
+
+// addCustomerFolder makes a volume on the customers' disk, and returns the line that xfs_quota reports for it.
+func addCustomerFolder(t *testing.T, name string, limitKiB int) string {
+	t.Helper()
+	path := filepath.Join(customerDiskPath(), name)
+	require.NoError(t, os.MkdirAll(path, 0o700))
+	id, err := inode(path)
+	require.NoError(t, err)
+	return fmt.Sprintf("#%d 1024 0 %d 00 [--------]\n", id, limitKiB)
+}
+
+func TestTheExportTakesTheCustomersDiskAndItsLimits(t *testing.T) {
+	useMoveRoot(t)
+	report := addCustomerFolder(t, "pvc-1_geass-customers_data-c-1-0", 2097152) + addCustomerFolder(t, "pvc-2_geass-customers_data-c-2-0", 4194304)
+	volumes := func(folder string) string {
+		return `{"items":[{"metadata":{"name":"pvc-1"},"spec":{"local":{"path":"/var/lib/geass/customers/` + folder + `"},"claimRef":{"namespace":"geass-customers","name":"data-c-1-0"}}}]}`
+	}
+	host := managementServer(map[string]string{"get persistentvolumes": volumes("pvc-1_geass-customers_data-c-1-0"), "report -p": report})
+	useHost(t, host)
+	m := &moveManifest{}
+	archive := filepath.Join(t.TempDir(), "a.tar.gz")
+	require.NoError(t, (&MoveExportCheck{Archive: archive, Manifest: m}).Run())
+	require.NoError(t, (&MoveExportState{Archive: archive, Manifest: m}).Run())
+	want := map[string]int64{"pvc-1_geass-customers_data-c-1-0": 2097152, "pvc-2_geass-customers_data-c-2-0": 4194304}
+	require.Equal(t, want, m.CustomerLimits, "with the limit that was raised by hand")
+	written, ok := readMoveManifest()
+	require.True(t, ok)
+	require.Equal(t, want, written.CustomerLimits)
+	require.True(t, host.ran("tar --create", "var/lib/geass/customers"))
+
+	useHost(t, managementServer(map[string]string{"get persistentvolumes": volumes("gone")}))
+	require.ErrorContains(t, (&MoveExportCheck{Archive: archive + ".2", Manifest: m}).Run(), "disk is mounted")
+}
+
+func TestADatastoreWithoutALimitIsNotMoved(t *testing.T) {
+	useMoveRoot(t)
+	report := addCustomerFolder(t, "pvc-1", 0)
+	host := &fakeHost{answer: func(c fakeCall) ([]byte, error) {
+		if strings.Contains(c.String(), "report -p") {
+			return []byte(report), nil
+		}
+		return nil, nil
+	}}
+	useHost(t, host)
+	err := (&MoveExportState{Archive: filepath.Join(t.TempDir(), "a.tar.gz"), Manifest: &moveManifest{}}).Run()
+	require.ErrorContains(t, err, "pvc-1 has no limit")
+	require.True(t, host.ran("systemctl enable --now k3s"), "a customer that came between the check and the stop does not keep the server off")
+	require.False(t, host.ran("tar"))
+}
+
+func TestTheImportSetsTheLimitsOfTheNewFolders(t *testing.T) {
+	const folder = "pvc-1_geass-customers_data-c-1-0"
+	run := func(t *testing.T, reported int, free string) (*fakeHost, error) {
+		useMoveRoot(t)
+		var report string
+		host := &fakeHost{answer: func(c fakeCall) ([]byte, error) {
+			switch {
+			case strings.Contains(c.String(), "tar --extract"):
+				report = addCustomerFolder(t, folder, reported)
+			case strings.Contains(c.String(), "report -p"):
+				return []byte(report), nil
+			case c.Name == "df":
+				return []byte("Avail\n " + free + "\n"), nil
+			}
+			return nil, nil
+		}}
+		useHost(t, host)
+		require.NoError(t, os.WriteFile(movePath("etc/rancher/k3s/config.yaml"), nil, 0o600))
+		return host, (&MoveUnpack{Archive: "a.tar.gz", Manifest: &moveManifest{Node: "old-node", StateKiB: 500, CustomersKiB: 1000,
+			CustomerLimits: map[string]int64{folder: 4194304}}}).Run()
+	}
+
+	host, err := run(t, 4194304, "9999")
+	require.NoError(t, err)
+	id, err := inode(filepath.Join(customerDiskPath(), folder))
+	require.NoError(t, err)
+	require.True(t, host.ran(fmt.Sprintf("project -s -p %s %d", filepath.Join(customerDiskPath(), folder), id), fmt.Sprintf("limit -p bhard=4194304k %d", id)))
+
+	_, err = run(t, 0, "9999")
+	require.ErrorContains(t, err, "is 0 KiB and not 4194304 KiB", "xfs_quota does not fail when it sets nothing")
+
+	host, err = run(t, 4194304, "600")
+	require.ErrorContains(t, err, "larger disk")
+	require.False(t, host.ran("tar"))
+}
+
+func TestAnImportDoesNotMixTheDatastoresOfTwoClusters(t *testing.T) {
+	useMoveRoot(t)
+	addCustomerFolder(t, "pvc-of-another-cluster", 1)
+	host := &fakeHost{}
+	useHost(t, host)
+	require.ErrorContains(t, (&MoveUnpack{Archive: "a.tar.gz", Manifest: &moveManifest{}}).Run(), "another cluster")
+	require.False(t, host.ran("tar"))
+}
+
+func TestTheCustomersDiskIsThereBeforeTheStateIsUnpacked(t *testing.T) {
+	disk, unpack := -1, -1
+	for i, step := range MoveImportSteps(Options{}) {
+		switch step.(type) {
+		case *CustomerDisk:
+			disk = i
+		case *MoveUnpack:
+			unpack = i
+		}
+	}
+	require.True(t, disk >= 0 && disk < unpack)
 }
 
 func TestTheExportStopsTheServerBeforeItReadsIt(t *testing.T) {

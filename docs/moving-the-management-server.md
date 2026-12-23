@@ -15,7 +15,8 @@ Do not start a move if one of these conditions is not true. `geass move export` 
 - The console has a domain of its own, from `geass install --management --domain <domain>`. A console at an `sslip.io`
   name cannot move, because the name contains the IP address.
 - Each GeassControlPlane has `spec.apiHost`. Without it, the customer's servers joined at the IP address.
-- All volumes are in `/var/lib/rancher/k3s/storage`.
+- All volumes are in `/var/lib/rancher/k3s/storage` or on the customers' disk, `/var/lib/geass/customers`. The disk is
+  mounted, and each datastore on it has a limit.
 - The K3s configuration does not name an address of the machine, and the server is not on a mesh.
 - The new machine has the same CPU architecture as the old one. PostgreSQL data files do not move between architectures.
 - The new machine uses the same release of Geass. Update Geass before the move or after it, not during it.
@@ -30,13 +31,14 @@ steps are the same.
 
 1. Set the time to live (TTL) of the DNS records for `console.<domain>` and `*.<domain>` to 60 seconds. Then wait for
    the old TTL to pass.
-2. Create the new machine with Ubuntu 24.04. Give it at least the memory and the disk of the old one.
+2. Create the new machine with Ubuntu 24.04. Give it at least the memory and the disk of the old one. The import
+   reserves half of the free space for the customers' disk, and needs 8 GiB of free space for it.
 3. Open ports 80 and 443 to everyone, and port 22 to the operators only.
 4. Copy the installer of the same release to the new machine.
 5. Make sure that both machines have free disk space for the state. To see its size, run this command on the old server:
 
    ```bash
-   du -sh /var/lib/rancher/k3s/server /var/lib/rancher/k3s/storage
+   du -shc /var/lib/rancher/k3s/server /var/lib/rancher/k3s/storage /var/lib/geass/customers
    ```
 
 6. On the old server, make sure that each control plane is ready and that the snapshots are current:
@@ -119,7 +121,16 @@ newer versions of their objects than the old state has.
 Move the server again, in the other direction:
 
 1. On the new server, run `geass move export`.
-2. On the old machine, remove the old state: `k3s-uninstall.sh && rm -rf /var/lib/rancher /etc/rancher`.
+2. On the old machine, remove the old state. These commands delete all data of the old server:
+
+   ```bash
+   k3s-uninstall.sh
+   ```
+
+   ```bash
+   rm -rf /var/lib/rancher /etc/rancher /var/lib/geass/customers/*
+   ```
+
 3. Copy the archive, change DNS, and run `geass move import` on the old machine, as before.
 
 ### If a command fails
@@ -131,7 +142,8 @@ Move the server again, in the other direction:
   continues with the state there and does not unpack the archive again. Do not delete that state: customers' servers can
   already use it.
 - **`move import` says that the machine has files of another cluster.** K3s has not started on this archive. Run
-  `k3s-uninstall.sh` and `rm -rf /var/lib/rancher /etc/rancher`, and then run the import again.
+  the two commands of "After customers' servers have connected to the new server", step 2, on the new machine. If
+  `k3s-uninstall.sh` is not there, run only the second command. Then run the import again.
 
 ## Design
 
@@ -151,7 +163,8 @@ EC2. The move copies the state on the disk and does not restore from backups. Th
 | `/etc/rancher/k3s` | The K3s configuration, with the settings of the snapshots |
 | `/etc/rancher/node` | The password that the cluster checks when the node registers |
 | `/var/lib/rancher/k3s/server` | etcd, the certificates, and the token |
-| `/var/lib/rancher/k3s/storage` | The volumes: customers' datastores, the sign-up database, and the metrics |
+| `/var/lib/rancher/k3s/storage` | The sign-up database, the metrics, and the datastores of control planes that are older than the customers' disk |
+| `/var/lib/geass/customers` | The files on the customers' disk, with one folder for each datastore |
 
 The archive does not contain container images. The installer has the images of Geass, and K3s pulls the others.
 
@@ -164,6 +177,16 @@ The archive does not contain container images. The installer has the images of G
   on the new machine, does not find it, and stops a few seconds after each start.
 - **etcd.** etcd records its member by IP address. `k3s server --cluster-reset` makes the new machine the only member
   and keeps the data.
+
+### The customers' disk
+
+New control planes keep their datastores on a disk of their own. See "Limits on each control plane" in
+[hosted-architecture.md](hosted-architecture.md). The archive has the files of this disk and not its image file, so the
+disk can have a different size on the new machine.
+
+The limit of a datastore is an XFS project quota for the inode number of its folder. A copied folder has a new inode
+number, so a copy loses the limit. The export writes the limit of each folder in the archive. The import makes the disk,
+unpacks the folders, and sets each limit again. A limit that an operator raised by hand stays raised.
 
 ### The new address
 
@@ -189,6 +212,9 @@ The export also stops the processes in a fixed order. First it stops each custom
 Litestream, which sends the last changes when it stops. So the bucket has the last write of each datastore, for any copy
 interval. The move does not need these copies. They are for the loss of the archive during the move.
 
+One case has no copy. Litestream opens the datastore of a new control plane after one minute. If the export stops the
+server in that minute, only the archive has the datastore.
+
 The second rule for the bucket finds a mistake, but it is not a lock. It does not find a server behind a firewall that
 is closed to the new machine.
 
@@ -211,21 +237,29 @@ already points at the new machine, the servers reconnect immediately and this do
 See the header of [`hack/management-move-test.sh`](../hack/management-move-test.sh). The names are in a private Route 53
 zone with a TTL of 60 seconds. A client sends 5 requests each second to the customer's app during the full test.
 
-The run on 2026-12-23 used two t3.large management servers, one t3.small customer server, and one t3.micro client. All
-53 checks passed in 25 minutes. All AWS resources were deleted after the test.
+The run on 2026-12-23 used two t3.large management servers, one t3.small customer server, and one t3.micro client. One
+control plane was on the customers' disk, with a limit raised by hand. A second one was in K3s's own storage. The copy
+interval of the datastores was 1 minute.
+
+The full run passed 68 of 69 checks in 27 minutes. The failed check was an error in the test. It looked in the bucket
+for the copy of a control plane that was less than one minute old. After the correction, a second run of the test up to
+the canceled export passed all 27 checks. All AWS resources were deleted after each run.
 
 | Check | Result |
 |---|---|
-| Customer's app during two moves and one canceled export | All 3,356 requests answered with 200. The pod did not restart |
-| Pause from old to new, with the copy | 221 s, for an archive of 70 MB |
-| Pause from new back to old, with the copy | 228 s, for an archive of 86 MB |
-| Customer's server connected again after the import | 4 s and 10 s, with nothing done on the server |
+| Customer's app during two moves and one canceled export | All 4,047 requests answered with 200. The pod did not restart |
+| Pause from old to new, with the copy | 256 s, for an archive of 74 MB |
+| Pause from new back to old, with the copy | 244 s, for an archive of 95 MB |
+| Customer's server connected again after the import | 11 s and 10 s, with nothing done on the server |
 | Last write of the customer's datastore | In the bucket after each of three exports, before a new server started |
+| Limit raised by hand | The same after both moves. A file larger than the limit was refused |
+| Control plane in K3s's own storage | Ready after both moves, with its data |
+| Customers' disk after a reboot | Mounted, with quotas |
 | Customer's data and encrypted Secrets | Present after both moves |
 | Console sign-in from before the move | Still valid |
 | Metrics from before the move | Present |
-| Sign-up database | Its log arrived in the bucket 9 s after each move |
-| New app after the move | Answered after 2 s |
+| Sign-up database | Its log arrived in the bucket 9 s and 4 s after the moves |
+| New app after the move | Answered after 3 s |
 | Copy of the datastore made by the new server | Restored, with the last write |
 | Canceled export, with a reboot of the old server | K3s stayed off. The server came back with one command |
 | Import while the old server runs | Refused. Nothing was unpacked |
@@ -247,10 +281,9 @@ The run on 2026-12-23 used two t3.large management servers, one t3.small custome
   reconnects late, which has the effect in "Why DNS changes first".
 - Let's Encrypt. The test names are private, so the server had self-signed certificates. Certificates move with the
   state, but no certificate was renewed after a move.
-- A copy interval of 1 minute for the datastores. The test used 1 second. The export does not depend on the interval, because
-  Litestream sends the last changes when it stops.
-- More than one customer, a customer with more than one server, and a large state. The state in the test was about 400
-  MB.
+- More than one customer with servers, a customer with more than one server, and a large state. The second control plane
+  in the test had no server, and the state was about 400 MB.
+- A new control plane that is made after the move.
 - An arm64 machine, and a machine with `ufw` or `firewalld`.
 - A restore of the sign-up database from its backup. The test checks only that new backups arrive.
 - The loss of the old machine. There is no command that builds a management server from the bucket alone.

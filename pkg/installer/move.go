@@ -50,6 +50,7 @@ var movePaths = []string{
 	"etc/rancher/node",
 	"var/lib/rancher/k3s/server",
 	"var/lib/rancher/k3s/storage",
+	"var/lib/geass/customers",
 }
 
 // MoveOptions are what `move export` and `move import` were given.
@@ -111,6 +112,11 @@ type moveManifest struct {
 	Address    string    `json:"address"`
 	Host       string    `json:"host"`
 	CreatedAt  time.Time `json:"createdAt"`
+	// StateKiB is the size of the state without the customers' disk, and CustomersKiB the size of what is on that disk.
+	StateKiB     int `json:"stateKiB,omitempty"`
+	CustomersKiB int `json:"customersKiB,omitempty"`
+	// CustomerLimits is the limit in KiB of each folder on the customers' disk.
+	CustomerLimits map[string]int64 `json:"customerLimits,omitempty"`
 	// Started is set on the new machine when K3s is about to start there. From then on customers' servers can connect, so an
 	// import that is run again goes on with the state it finds and does not unpack the archive a second time.
 	Started bool `json:"started,omitempty"`
@@ -149,6 +155,7 @@ func MoveImportSteps(opts Options) []Step {
 		&FirewallSetup{},
 		&NodePrerequisites{},
 		&ManagementSysctl{},
+		&CustomerDisk{},
 		&MoveUnpack{Archive: opts.Move.Archive, Manifest: manifest},
 		&MoveStartK3s{Manifest: manifest},
 		&MoveAddress{Address: opts.Move.Address},
@@ -202,12 +209,16 @@ func (s *MoveExportCheck) Run() error {
 	if err := checkMovableNetwork(); err != nil {
 		return err
 	}
-	if err := checkMoveSpace(s.Name(), filepath.Dir(s.Archive)); err != nil {
+	stateKiB, customersKiB, err := checkMoveSpace(s.Name(), filepath.Dir(s.Archive))
+	if err != nil {
+		return err
+	}
+	if _, err := readCustomerLimits(s.Name()); err != nil {
 		return err
 	}
 	*s.Manifest = moveManifest{
 		Release: state.RecordedRelease(), K3sVersion: state.K3sVersion, Node: nodes[0].Name, Arch: runtime.GOARCH,
-		Address: address, Host: host, CreatedAt: time.Now().UTC(),
+		Address: address, Host: host, CreatedAt: time.Now().UTC(), StateKiB: stateKiB, CustomersKiB: customersKiB,
 	}
 	if s.Manifest.Release == "" || s.Manifest.K3sVersion == "" {
 		return errors.New("the cluster does not say which release of Geass and of K3s it runs, and the new machine needs both")
@@ -293,13 +304,14 @@ func checkMovableNetwork() error {
 	return nil
 }
 
-// checkMovableVolumes refuses volumes that are not in K3s's own storage directory, which is all that the archive has.
+// checkMovableVolumes refuses volumes that are neither in K3s's own storage directory nor on the customers' disk, which are all
+// that the archive has, and a customers' disk that is not mounted.
 func checkMovableVolumes(step string) error {
 	items, _, err := kubeGetList(step, "persistentvolumes")
 	if err != nil {
 		return err
 	}
-	var elsewhere []string
+	var elsewhere, missing []string
 	for _, raw := range items {
 		var pv struct {
 			Metadata kubeMeta `json:"metadata"`
@@ -317,12 +329,23 @@ func checkMovableVolumes(step string) error {
 		if source == nil {
 			source = pv.Spec.HostPath
 		}
-		if source == nil || !strings.HasPrefix(source.Path, k3sStorageDir+"/") {
-			elsewhere = append(elsewhere, pv.Spec.ClaimRef.Namespace+"/"+pv.Spec.ClaimRef.Name)
+		claim := pv.Spec.ClaimRef.Namespace + "/" + pv.Spec.ClaimRef.Name
+		switch {
+		case source != nil && strings.HasPrefix(source.Path, k3sStorageDir+"/"):
+		case source != nil && strings.HasPrefix(source.Path, customerDiskDir+"/"):
+			if _, err := os.Stat(movePath(strings.TrimPrefix(source.Path, "/"))); err != nil {
+				missing = append(missing, claim)
+			}
+		default:
+			elsewhere = append(elsewhere, claim)
 		}
 	}
 	if len(elsewhere) > 0 {
-		return fmt.Errorf("these volumes are not in %s, so the archive would not have them: %s", k3sStorageDir, strings.Join(elsewhere, ", "))
+		return fmt.Errorf("these volumes are not in %s or %s, so the archive would not have them: %s", k3sStorageDir, customerDiskDir, strings.Join(elsewhere, ", "))
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("these volumes have no folder in %s. Make sure that the disk is mounted (systemctl status var-lib-geass-customers.mount): %s",
+			customerDiskDir, strings.Join(missing, ", "))
 	}
 	return nil
 }
@@ -338,32 +361,79 @@ func existingMovePaths() []string {
 	return out
 }
 
-// checkMoveSpace makes sure that the archive fits before anything is stopped.
-func checkMoveSpace(step, dir string) error {
-	paths := existingMovePaths()
-	args := make([]string, 0, len(paths)+1)
-	args = append(args, "-skc")
-	for _, rel := range paths {
-		args = append(args, movePath(rel))
+// checkMoveSpace makes sure that the archive fits before anything is stopped. It returns the size of the state without the
+// customers' disk, and of what is on that disk, in KiB.
+func checkMoveSpace(step, dir string) (state, customers int, err error) {
+	var statePaths, customerPaths []string
+	for _, rel := range existingMovePaths() {
+		if path := movePath(rel); path == customerDiskPath() {
+			customerPaths = append(customerPaths, path)
+		} else {
+			statePaths = append(statePaths, path)
+		}
+	}
+	if state, err = sizeKiB(step, statePaths); err != nil {
+		return 0, 0, err
+	}
+	if customers, err = sizeKiB(step, customerPaths); err != nil {
+		return 0, 0, err
+	}
+	free, err := freeKiB(step, dir)
+	if err != nil {
+		return 0, 0, err
+	}
+	if free < state+customers {
+		return 0, 0, fmt.Errorf("the server's state is %d MB, and %s has %d MB free", (state+customers)/1024, dir, free/1024)
+	}
+	fmt.Printf("  the server's state is %d MB before compression\n", (state+customers)/1024)
+	return state, customers, nil
+}
+
+func sizeKiB(step string, paths []string) (int, error) {
+	if len(paths) == 0 {
+		return 0, nil
 	}
 	// etcd removes files while du reads them, which makes du fail after it has printed the total.
-	out, err := sh.run(step, commandOptions{}, "du", args...)
-	need, ok := lastNumber(out, 0)
+	out, err := sh.run(step, commandOptions{}, "du", append([]string{"-skc"}, paths...)...)
+	size, ok := lastNumber(out, 0)
 	if !ok {
-		return fmt.Errorf("measure the server's state: %w", err)
+		return 0, fmt.Errorf("measure the server's state: %w", err)
 	}
-	out, err = sh.run(step, commandOptions{}, "df", "--output=avail", "-k", dir)
+	return size, nil
+}
+
+func freeKiB(step, dir string) (int, error) {
+	out, err := sh.run(step, commandOptions{}, "df", "--output=avail", "-k", dir)
 	if err != nil {
-		return fmt.Errorf("measure the free space of %s: %w", dir, err)
+		return 0, fmt.Errorf("measure the free space of %s: %w", dir, err)
 	}
 	free, ok := lastNumber(out, 0)
 	if !ok {
-		return fmt.Errorf("could not read the free space of %s", dir)
+		return 0, fmt.Errorf("could not read the free space of %s", dir)
 	}
-	if free < need {
-		return fmt.Errorf("the server's state is %d MB, and %s has %d MB free", need/1024, dir, free/1024)
+	return free, nil
+}
+
+// checkFits makes sure that the state fits on this machine before the first file is unpacked.
+func (m *moveManifest) checkFits(step string) error {
+	for _, part := range []struct {
+		what, dir string
+		need      int
+	}{
+		{"the server's state", movePath("var/lib"), m.StateKiB},
+		{"what customers have in their datastores", customerDiskPath(), m.CustomersKiB},
+	} {
+		if part.need == 0 {
+			continue
+		}
+		free, err := freeKiB(step, part.dir)
+		if err != nil {
+			return err
+		}
+		if free < part.need {
+			return fmt.Errorf("%s is %d MB, and %s has %d MB free: use a machine with a larger disk", part.what, part.need/1024, part.dir, free/1024)
+		}
 	}
-	fmt.Printf("  the server's state is %d MB before compression\n", need/1024)
 	return nil
 }
 
@@ -402,9 +472,6 @@ type MoveExportState struct {
 func (s *MoveExportState) Name() string { return "stop this server and pack its state" }
 
 func (s *MoveExportState) Run() (err error) {
-	if err := writeMoveManifest(s.Manifest); err != nil {
-		return err
-	}
 	// The archive has every key of the cluster and of its customers. tar keeps the mode of a file that exists.
 	partial := s.Archive + ".partial"
 	if err := os.WriteFile(partial, nil, 0o600); err != nil {
@@ -431,6 +498,13 @@ func (s *MoveExportState) Run() (err error) {
 	}
 	stopCustomerDatastores(s.Name())
 	if _, err := sh.run(s.Name(), commandOptions{}, "sh", k3sKillAllScript); err != nil {
+		return err
+	}
+	// Read again now that nothing can make a control plane any more.
+	if s.Manifest.CustomerLimits, err = readCustomerLimits(s.Name()); err != nil {
+		return err
+	}
+	if err := writeMoveManifest(s.Manifest); err != nil {
 		return err
 	}
 	args := append([]string{"--create", "--gzip", "--sparse", "--numeric-owner", "--file", partial, "--directory", moveRoot}, existingMovePaths()...)
@@ -495,7 +569,7 @@ func (s *MoveImportCheck) Run() error {
 	}
 	m.Started = startedHere(m)
 	if _, err := os.Stat(movePath("var/lib/rancher/k3s/server")); err == nil && !m.Started {
-		return fmt.Errorf("%s has files of another cluster: use a new machine, or delete /var/lib/rancher and /etc/rancher first",
+		return fmt.Errorf("%s has files of another cluster: use a new machine, or delete them first as docs/moving-the-management-server.md says",
 			movePath("var/lib/rancher/k3s/server"))
 	}
 	dial := s.Dial
@@ -543,9 +617,19 @@ func (s *MoveUnpack) Run() error {
 		fmt.Println("  an earlier import started K3s on this state: going on with it")
 		return nil
 	}
+	// The disk is mounted by now. One that an earlier cluster left still has its datastores.
+	if err := checkCustomerDiskEmpty(); err != nil {
+		return err
+	}
+	if err := s.Manifest.checkFits(s.Name()); err != nil {
+		return err
+	}
 	if _, err := sh.run(s.Name(), commandOptions{}, "tar", "--extract", "--gzip", "--preserve-permissions", "--numeric-owner",
 		"--file", s.Archive, "--directory", moveRoot); err != nil {
-		return fmt.Errorf("unpack %s: %w. Delete /var/lib/rancher and /etc/rancher before you try again", s.Archive, err)
+		return fmt.Errorf("unpack %s: %w. Delete the unpacked files before you try again, as docs/moving-the-management-server.md says", s.Archive, err)
+	}
+	if err := setCustomerLimits(s.Name(), s.Manifest.CustomerLimits); err != nil {
+		return err
 	}
 	path := movePath("etc/rancher/k3s/config.yaml")
 	raw, err := os.ReadFile(path)

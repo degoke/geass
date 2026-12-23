@@ -4,6 +4,8 @@
 #
 #   - the customer signs up at the console and joins a server with the console's script;
 #   - the bucket has the last write of the customer's datastore before the new server starts;
+#   - both kinds of volume move: on the customers' disk, with a limit that was raised by hand, and in K3s's own storage, where
+#     control planes from before that disk are;
 #   - the control plane comes back with its data, the customer's server reconnects by the DNS name alone, and a new app deploys;
 #   - the customer's app answers all the time, and its pod is never restarted;
 #   - the sign-up database, its backups, and the metrics from before the move go on;
@@ -193,7 +195,7 @@ visit() { # visit METHOD PATH [json] [curl args...]
     ${body:+-d "$body"} "$@" "https://${CONSOLE}${path}"
 }
 session_works() { visit GET /auth/api/get-session | grep -q '"ada@example.com"'; }
-cp_ready() { [ "$(K "$1" -n geass-customers get geasscontrolplanes "$CP" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')" = True ]; }
+cp_ready() { plane_ready "$1" "$CP"; }
 # The customer's cluster, asked with its admin kubeconfig on the machine that runs its control plane.
 kubeconfig() { on "$1" sh -c "k3s kubectl -n geass-customers get secret ${CP}-kubeconfig -o jsonpath='{.data.value}' | base64 -d > /root/customer.kubeconfig"; }
 C() { local m="$1"; shift; on "$m" k3s kubectl --kubeconfig /root/customer.kubeconfig "$@"; }
@@ -289,7 +291,37 @@ rm -f /root/prober.missed; systemctl stop prober 2>/dev/null; systemd-run -q --u
   SAMPLES="$(metrics old "$BEFORE")"
   check "the fleet's metrics are being kept (${SAMPLES:-no} samples)" test "${SAMPLES:-0}" -gt 0
   save POD BEFORE SAMPLES
+
+  log "a limit that is raised by hand, and a control plane from before the customers' disk"
+  check "the customer's datastore is on the customers' disk, with a limit" test "$(limit_of old "$CP")" = 2097152
+  on old sh -c "folder=\$(ls -d ${DISK}/*_geass-customers_data-${CP}-0) && xfs_quota -x -c \"limit -p bhard=3g \$(stat -c %i \"\$folder\")\" $DISK"
+  check "the limit is raised" test "$(limit_of old "$CP")" = "$RAISED"
+  K old -n geass-customers get geasscontrolplanes "$CP" -o json |
+    jq --arg name "$BEFORE_DISK" --arg host "$BEFORE_DISK-api.$DOMAIN" \
+      '{apiVersion, kind, metadata: {name: $name, namespace: .metadata.namespace}, spec: (.spec | del(.port, .dashboard, .hostnames) | .apiHost = $host | .storage.storageClassName = "local-path")}' |
+    into old k3s kubectl apply -f - >/dev/null
+  need 600 "a second control plane is ready" plane_ready old "$BEFORE_DISK"
+  BEFORE_DISK_UID="$(K old -n geass-customers get geasscontrolplanes "$BEFORE_DISK" -o jsonpath='{.metadata.uid}')"
+  save BEFORE_DISK_UID
+  check "its datastore is in K3s's own storage" on old sh -c "ls -d /var/lib/rancher/k3s/storage/*_geass-customers_data-${BEFORE_DISK}-0"
+  # Litestream opens a new datastore after its first interval of one minute, and uploads nothing when it is stopped before.
+  check_within 150 "its first copy is in the bucket" has_copy "$BEFORE_DISK-$BEFORE_DISK_UID"
+  B old -n default create configmap marker --from-literal=when=before-the-move >/dev/null
 }
+
+DISK=/var/lib/geass/customers
+RAISED=3145728
+BEFORE_DISK=before-the-disk
+plane_ready() { [ "$(K "$1" -n geass-customers get geasscontrolplanes "$2" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')" = True ]; }
+# The second control plane has no server, and is asked inside its own pod.
+B() { local m="$1"; shift; K "$m" -n geass-customers exec "${BEFORE_DISK}-0" -c k3s -- kubectl "$@"; }
+limit_of() { # limit_of MACHINE CONTROL-PLANE: in KiB
+  on "$1" sh -c "id=\$(stat -c %i ${DISK}/*_geass-customers_data-$2-0) && xfs_quota -x -c 'report -p -N -b' $DISK | awk -v id=\"#\$id\" '\$1 == id {print \$4}'"
+}
+limited() { # the customer cannot take more than the limit, and can take less
+  on "$1" sh -c "cd ${DISK}/*_geass-customers_data-${CP}-0 && fallocate -l 100M probe && rm probe && ! fallocate -l 3200M probe; s=\$?; rm -f probe; exit \$s"
+}
+disk_mounted() { on "$1" grep -Eq "$DISK xfs .*prjquota" /proc/mounts; }
 missed() { on client sh -c 'cat /root/prober.missed 2>/dev/null | wc -l'; }
 
 # What holds after every move. The markers were written on the first server.
@@ -300,6 +332,10 @@ check_moved() { # check_moved MACHINE STARTED
   check_within 180 "the customer's server reconnected with nothing done on it" node_fresh "$m" "$started"
   check "the customer's data is there" test "$(C "$m" -n default get configmap marker -o jsonpath='{.data.when}')" = before-the-move
   check "and its encrypted Secrets" test "$(C "$m" -n default get secret marker -o jsonpath='{.data.value}' | base64 -d)" = a-secret-from-before
+  check "the limit that was raised by hand is still there" test "$(limit_of "$m" "$CP")" = "$RAISED"
+  check "and it stops the datastore from growing past it" limited "$m"
+  check_within 180 "the control plane from before the customers' disk is ready" plane_ready "$m" "$BEFORE_DISK"
+  check "with its data" test "$(B "$m" -n default get configmap marker -o jsonpath='{.data.when}')" = before-the-move
   check_within 60 "logs go through the agent's tunnel" C "$m" -n default logs deploy/shop --tail 1
   check "the app's pod is the same one, never restarted" test "$(pod_identity "$m")" = "$POD"
   check_within 180 "the person is still signed in at the console" session_works
@@ -313,28 +349,33 @@ check_moved() { # check_moved MACHINE STARTED
 }
 objects() { aws s3api list-objects-v2 --bucket "$BUCKET" --query 'Contents[].[Key,LastModified]' --output text; }
 new_objects() { objects | awk -v p="$1" 'index($1, p) {print $2}' | sort | tail -1 | grep -q . && [ "$(epoch "$(objects | awk -v p="$1" 'index($1, p) {print $2}' | sort | tail -1)")" -gt "$2" ]; }
+has_copy() { objects | grep -q "^geass-control-planes/geass-customers/$1/"; }
 snapshots() { objects | grep -c '^geass/geass-after-move' || true; }
 
 # The highest row of a customer's datastore, on the disk of a server that is turned off, and in the bucket.
 MAX_ROW='import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("select max(id) from kine").fetchone()[0])'
-row_on_disk() { on "$1" sh -c "rm -rf /root/db && mkdir /root/db && cp /var/lib/rancher/k3s/storage/*_geass-customers_*${CP}*/server/db/state.db* /root/db/ && python3 -c '$MAX_ROW' /root/db/state.db"; }
-restore() {
+row_on_disk() { # row_on_disk MACHINE CONTROL-PLANE
+  on "$1" sh -c "rm -rf /root/db && mkdir /root/db && cp \$(ls -d ${DISK}/*_geass-customers_data-$2-0 /var/lib/rancher/k3s/storage/*_geass-customers_data-$2-0 2>/dev/null)/server/db/state.db* /root/db/ && python3 -c '$MAX_ROW' /root/db/state.db"; }
+restore() { # restore CONTROL-PLANE UID
   on client sh -c "umask 077; rm -rf /root/ls; mkdir -p /root/ls; cat > /root/ls/config.yml <<'EOF'
 dbs:
 - path: /data/state.db
-  replica: {type: s3, bucket: ${BUCKET}, path: geass-control-planes/geass-customers/${CP}-${CP_UID}, region: ${AWS_REGION}}
+  replica: {type: s3, bucket: ${BUCKET}, path: geass-control-planes/geass-customers/$1-$2, region: ${AWS_REGION}}
 EOF
 docker run --rm -u 0 -v /root/ls:/data -e LITESTREAM_ACCESS_KEY_ID=${KEY_ID} -e LITESTREAM_SECRET_ACCESS_KEY=${KEY_SECRET} litestream/litestream:0.5.21-scratch restore -config /data/config.yml -o /data/restored.db /data/state.db"
 }
-row_in_bucket() { restore >/dev/null 2>&1 && on client python3 -c "$MAX_ROW" /root/ls/restored.db; }
-restored() { restore && on client grep -aq "$1" /root/ls/restored.db; }
+row_in_bucket() { restore "$1" "$2" >/dev/null 2>&1 && on client python3 -c "$MAX_ROW" /root/ls/restored.db; }
+restored() { restore "$CP" "$CP_UID" && on client grep -aq "$1" /root/ls/restored.db; }
 
 export_server() { # export_server MACHINE FILE: with a customer that writes until the end
   on "$1" systemd-run -q --unit "writer-$(date +%s)" sh -c 'i=0; while k3s kubectl --kubeconfig /root/customer.kubeconfig --request-timeout 3s -n default create configmap writer-$(date +%s%N) >/dev/null; do i=$((i+1)); done'
   sleep 5
   geass_on "$1" -- move export "$2"
-  local disk bucket; disk="$(row_on_disk "$1")"; bucket="$(row_in_bucket || true)"
+  local disk bucket
+  disk="$(row_on_disk "$1" "$CP")"; bucket="$(row_in_bucket "$CP" "$CP_UID" || true)"
   check "the bucket has the customer's last write (row $disk on the disk, ${bucket:-none} in the bucket)" test "$disk" = "$bucket"
+  disk="$(row_on_disk "$1" "$BEFORE_DISK")"; bucket="$(row_in_bucket "$BEFORE_DISK" "$BEFORE_DISK_UID" || true)"
+  check "and that of the second control plane (row $disk on the disk, ${bucket:-none} in the bucket)" test "$disk" = "$bucket"
 }
 
 # ---- an export that is taken back ---------------------------------------------------------------------------------------
@@ -348,6 +389,7 @@ phase_undo() {
   sleep 20
   need 180 "the old server is up again after a reboot" on old true
   check "K3s stays off after a reboot" not on old systemctl is-active k3s
+  check "the customers' disk is mounted after a reboot" disk_mounted old
   check "nothing answers on the old server's port 443" not on client curl -ks --max-time 3 "https://${OLD_IP}/"
   check "the customer's app answers without its control plane" answers shop
   local started; started="$(now)"
@@ -393,7 +435,7 @@ phase_move() {
 
 phase_back() {
   log "go back after customers have used the new server: the same move in the other direction"
-  on old sh -c 'k3s-uninstall.sh >/dev/null 2>&1; rm -rf /var/lib/rancher /etc/rancher'
+  on old sh -c 'k3s-uninstall.sh >/dev/null 2>&1; rm -rf /var/lib/rancher /etc/rancher /var/lib/geass/customers/*'
   transfer new old /root/back.tar.gz
   check_moved old "$MOVE_ENDED"
   check "what was written on the new server came back" test "$(C old -n default get configmap after -o jsonpath='{.data.when}')" = written-on-the-new-server
