@@ -55,6 +55,9 @@ new version.
   subnet there, and uses `gp2` disks, because Local Zones do not sell `gp3`. If the Africa (Cape Town) Region is off in
   the AWS account, **Create on AWS** turns it on and shows the progress. A key of an IAM user needs the extra policy in
   the AWS connector documentation.
+- **Cloudflare publishes services on hosted Geass.** In **Settings** → **Connectors**, select a zone, and then DNS records
+  or a Cloudflare Tunnel. Each service without a domain gets a hostname in the zone. Geass creates the records, and does
+  not change a record that it did not make. The address of the dashboard does not change.
 - **Copy the join command.** The command on **Add your first server** has a **Copy** button.
 - **Sign in without a password.** Geass has no passwords. To create an account, enter a name and an email, and then
   the 6-digit code from the email. To sign in, enter your email and the code. You can also continue with Google or
@@ -147,6 +150,10 @@ new version.
 - **No false alarm about Geass.** When a customer of hosted Geass turns on **Metrics**, the dashboard no longer reports
   that Geass is down.
 - **`geass logout` removes the whole sign-in.** It left the part that renews the sign-in on the disk.
+- **Remove a server that joined with the command.** **Remove** in **Settings** → **Usage** and `geass servers remove`
+  answered "not found". Now Geass moves the services off, removes the server, and shows the command to run on the
+  machine. This also works for a server that is **Not ready**.
+- **A deleted Cloudflare tunnel is not used again.** Geass found a deleted tunnel by its name, and did not make a new one.
 - **Alerts say what they need.** On a cluster that is not hosted, when the Metrics add-on is off, **Settings** → **Alerts** says so and links to
   **Add-ons**. Before, the page showed a network error.
 - **Settings pages line up.** The pages use the full width, sections have even spacing, and fields in dialogs have

@@ -76,6 +76,9 @@ type GeassAppReconciler struct {
 	// ImageStart reads an image's start command, for a service whose sealed secrets are set as variables. Nil reads the
 	// image's registry.
 	ImageStart ImageStartReader
+	// DashboardElsewhere is true when the dashboard does not run in this cluster, as on GeassPlatformConfigReconciler:
+	// Cloudflare then publishes services only.
+	DashboardElsewhere bool
 
 	retries reportRetries
 	reports reportDispatcher
@@ -1444,7 +1447,8 @@ func (r *GeassAppReconciler) ensureCloudflarePublicHost(ctx context.Context, app
 		return nil
 	}
 	live.Spec.Ingress.Host = host
-	live.Spec.Ingress.TLSEnabled = false
+	// Cloudflare serves HTTPS for a tunnel. With DNS records, visitors reach the server, which needs its own certificate.
+	live.Spec.Ingress.TLSEnabled = r.DashboardElsewhere && !platform.CloudflareTunnelMode(*config)
 	return r.Update(ctx, live)
 }
 
@@ -1472,8 +1476,8 @@ func (r *GeassAppReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// How an organization's services run follows spec.tenancy.sandbox, and what they may build into and run follows
 		// spec.tenancy.registry: a change to either reaches every service (the sandbox rolls them). A RuntimeClass that
 		// appears starts those that waited for it, and a change to a node's reservations can move them in or out of the
-		// sandbox when reserved nodes may run without it.
-		Watches(&geassv1alpha1.GeassPlatformConfig{}, handler.EnqueueRequestsFromMapFunc(r.allApps), builder.WithPredicates(predicate.Or(tenancyChanged(), registryPolicyChanged()))).
+		// sandbox when reserved nodes may run without it. Connecting Cloudflare gives a service without a hostname one.
+		Watches(&geassv1alpha1.GeassPlatformConfig{}, handler.EnqueueRequestsFromMapFunc(r.allApps), builder.WithPredicates(predicate.Or(tenancyChanged(), registryPolicyChanged(), defaultHostsChanged()))).
 		Watches(&nodev1.RuntimeClass{}, handler.EnqueueRequestsFromMapFunc(r.appsForRuntimeClass), builder.WithPredicates(runtimeClassCreatedOrDeleted())).
 		Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.appsForReservation), builder.WithPredicates(nodeReservationChanged())).
 		// A service tolerates the taint of nodes that must not hold data only while such nodes exist, so that a cluster

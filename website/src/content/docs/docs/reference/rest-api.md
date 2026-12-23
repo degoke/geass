@@ -345,7 +345,7 @@ An error is a `400` with the reason.
 | `GET /servers` | Any (not a project token) | none | `{"items": [{"name", "role", "phase", "message", "address", "source", "pool", "node", "joined", "cordoned", "cordonedBy", "canRetry", "canUpdateHostKeys", "canRemove"}]}`. `phase` is `Pending`, `Creating`, `Joining`, `Ready`, `Failed`, or `Deleting`. `message` is the error of a server that failed, and only an admin or an observer gets it |
 | `POST /servers/{name}/retry` | Admin | none | `{"ok": true}`. `400` for a server whose `phase` is not `Failed` |
 | `POST /servers/{name}/host-keys` | Admin | `knownHosts`* | `{"ok": true, "failed": false}`. `failed` says that the server is still `Failed`, so a retry is next. `400` for a machine that Geass created, and for lines that list no key for the address of the server |
-| `DELETE /servers/{name}` | Admin | `confirmName`* | `{"ok": true}`. Refused for a server whose `role` is `control-plane`, and for a server that belongs to a pool |
+| `DELETE /servers/{name}` | Admin | `confirmName`* | `{"ok": true}`. For a server that joined with the command from the console, also `name` and `uninstall`, the command to run on the machine. Refused for a server whose `role` is `control-plane`, and for a server that belongs to a pool |
 
 A pool in a response has these fields:
 

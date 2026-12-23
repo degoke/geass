@@ -7,7 +7,8 @@ Geass hosts your dashboard at its own address. This page is about the services t
 a service a domain and turn on HTTPS. DNS points straight at your servers, so app
 traffic does not pass through Geass machines.
 
-You create one DNS record at your DNS provider. Geass gets the certificate and renews it.
+You create one DNS record at your DNS provider. Geass gets the certificate and renews it. If your domain is on Cloudflare,
+[connect Cloudflare](/docs/guides/connectors/cloudflare/), and Geass creates the record too.
 
 Geass does not open ports 80 or 443 on your servers or in the firewall of your provider. Let's Encrypt checks a
 hostname over port 80, and visitors use 443. See
@@ -25,7 +26,8 @@ Geass gets a certificate from Let's Encrypt for each service with **HTTPS** on. 
 address. You must do these things yourself:
 
 - **DNS.** Let's Encrypt checks a hostname over HTTP, so the name must already point to your server. Create the record
-  before you turn on **HTTPS**. Let's Encrypt limits repeated failed checks.
+  before you turn on **HTTPS**. Let's Encrypt limits repeated failed checks. If you connected Cloudflare, Geass creates the
+  record for a domain in the zone.
 - **Ports.** Open 80 and 443 to the server, in the firewall of your provider and on the server.
 
 Behavior to know:
@@ -35,6 +37,7 @@ Behavior to know:
 - Until the certificate exists, the browser shows a warning.
 - With a proxied Cloudflare record, Cloudflare presents its certificate to visitors. Your server presents its own
   certificate to Cloudflare. Geass does not change the SSL/TLS mode of your zone.
+- With a Cloudflare Tunnel, visitors get HTTPS from Cloudflare. Leave **HTTPS** off for the service.
 
 Your own certificate issuer, for example a wildcard issuer, is not available yet.
 
@@ -59,6 +62,13 @@ not available yet.
 
 **Sleeping services.** A service that [sleeps when idle](/docs/guides/scale-to-zero/) needs a domain, because a
 request to the domain wakes it.
+
+## Default hostnames
+
+If you [connect Cloudflare](/docs/guides/connectors/cloudflare/), Geass gives a hostname to each service that has no
+domain. The hostname is `<service>-<project>.<your domain>` in the `production` environment, and
+`<service>-<project>-<environment>.<your domain>` in the others. Geass creates the DNS record too. To use another
+hostname, change **Custom domain**.
 
 ## Troubleshooting
 

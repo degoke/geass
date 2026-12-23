@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -227,7 +228,7 @@ func (c *Client) ListZones(ctx context.Context) ([]Zone, error) {
 
 // FindOrCreateTunnel returns a remotely-managed tunnel by name, creating it when missing.
 func (c *Client) FindOrCreateTunnel(ctx context.Context, name string) (Tunnel, error) {
-	result, err := c.request(ctx, http.MethodGet, "/accounts/"+c.AccountID+"/cfd_tunnel?name="+name, nil)
+	result, err := c.request(ctx, http.MethodGet, "/accounts/"+c.AccountID+"/cfd_tunnel?is_deleted=false&name="+name, nil)
 	if err != nil {
 		return Tunnel{}, err
 	}
@@ -297,26 +298,60 @@ const recordComment = "Managed by Geass"
 // dashboard's, at a tunnel that serves whoever asked for the hostname.
 var ErrRecordNotOurs = errors.New("a DNS record with that name already exists and was not created by Geass")
 
+// dnsRecord is what Geass reads of a DNS record.
+type dnsRecord struct {
+	ID      string `json:"id"`
+	Type    string `json:"type"`
+	Content string `json:"content"`
+	Comment string `json:"comment"`
+	Proxied bool   `json:"proxied"`
+}
+
+func (d dnsRecord) says(content string) bool {
+	return strings.EqualFold(strings.TrimSuffix(d.Content, "."), content)
+}
+
 // ensureDNSRecord creates or updates a record. With guard, a record that already exists is only changed when it is
 // Geass's (it carries the comment), when it already says what is wanted, or when it points at a Cloudflare tunnel,
-// which is what Geass's records from before the comment existed look like.
+// which is what Geass's records from before the comment existed look like. A record of Geass's of the other kind (an
+// address where a tunnel is wanted now, or the reverse) is removed first, because Cloudflare does not keep both.
 func ensureDNSRecord(ctx context.Context, c *Client, zoneID, recordType, recordName, content string, proxied, guard bool) error {
 	recordName = strings.TrimSuffix(strings.TrimSpace(recordName), ".")
 	content = strings.TrimSpace(content)
 	if zoneID == "" || recordName == "" || content == "" {
 		return fmt.Errorf("zone ID, record name, and content are required")
 	}
-	listPath := fmt.Sprintf("/zones/%s/dns_records?type=%s&name=%s", zoneID, recordType, recordName)
+	listPath := fmt.Sprintf("/zones/%s/dns_records?name=%s", zoneID, recordName)
+	if !guard {
+		listPath += "&type=" + recordType
+	}
 	result, err := c.request(ctx, http.MethodGet, listPath, nil)
 	if err != nil {
 		return err
 	}
-	var records []struct {
-		ID      string `json:"id"`
-		Content string `json:"content"`
-		Comment string `json:"comment"`
+	var found, records, others []dnsRecord
+	if err := json.Unmarshal(result, &found); err != nil {
+		return fmt.Errorf("read the DNS records of %s: %w", recordName, err)
 	}
-	_ = json.Unmarshal(result, &records)
+	for _, record := range found {
+		switch record.Type {
+		case recordType, "":
+			records = append(records, record)
+		case "A", "AAAA", "CNAME":
+			others = append(others, record)
+		}
+	}
+	if guard && recordType == "A" && slices.ContainsFunc(records, func(r dnsRecord) bool { return r.says(content) && r.Comment != recordComment }) {
+		// Somebody made the same record by hand, perhaps proxied. It does what is wanted, so it stays theirs.
+		return nil
+	}
+	if guard {
+		for _, other := range others {
+			if other.Comment != recordComment {
+				return fmt.Errorf("%w: %s", ErrRecordNotOurs, recordName)
+			}
+		}
+	}
 	payload := map[string]any{
 		"type":    recordType,
 		"name":    recordName,
@@ -326,12 +361,22 @@ func ensureDNSRecord(ctx context.Context, c *Client, zoneID, recordType, recordN
 	}
 	if len(records) > 0 {
 		existing := records[0]
-		if guard && existing.Comment != recordComment && !strings.EqualFold(strings.TrimSuffix(existing.Content, "."), content) &&
-			!strings.HasSuffix(strings.ToLower(strings.TrimSuffix(existing.Content, ".")), ".cfargotunnel.com") {
+		if guard && existing.Comment != recordComment && !existing.says(content) &&
+			(recordType != "CNAME" || !strings.HasSuffix(strings.ToLower(strings.TrimSuffix(existing.Content, ".")), ".cfargotunnel.com")) {
 			return fmt.Errorf("%w: %s", ErrRecordNotOurs, recordName)
+		}
+		if existing.Comment == recordComment && existing.says(content) && existing.Proxied == proxied {
+			return nil
 		}
 		_, err = c.request(ctx, http.MethodPut, "/zones/"+zoneID+"/dns_records/"+existing.ID, payload)
 		return err
+	}
+	if guard {
+		for _, other := range others {
+			if _, err := c.request(ctx, http.MethodDelete, "/zones/"+zoneID+"/dns_records/"+other.ID, nil); err != nil {
+				return err
+			}
+		}
 	}
 	_, err = c.request(ctx, http.MethodPost, "/zones/"+zoneID+"/dns_records", payload)
 	return err
@@ -347,6 +392,12 @@ func (c *Client) EnsureCNAMERecord(ctx context.Context, zoneID, recordName, tunn
 // EnsureARecord creates or updates an A record (optionally proxied through Cloudflare).
 func (c *Client) EnsureARecord(ctx context.Context, zoneID, recordName, ipv4 string, proxied bool) error {
 	return ensureDNSRecord(ctx, c, zoneID, "A", recordName, ipv4, proxied, false)
+}
+
+// EnsureServiceRecord points a service's hostname at a server with an A record that Cloudflare does not proxy, so that
+// the server gets the certificate itself. It does not repoint a record that is someone else's (see ErrRecordNotOurs).
+func (c *Client) EnsureServiceRecord(ctx context.Context, zoneID, recordName, ipv4 string) error {
+	return ensureDNSRecord(ctx, c, zoneID, "A", recordName, ipv4, false, true)
 }
 
 func TunnelCNAMETarget(tunnelID string) string {

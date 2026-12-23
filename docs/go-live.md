@@ -198,10 +198,6 @@ restored a backup of the new one.
   comes back from the bucket. Nobody has rebuilt a whole Geass server with customers on it, and there is no runbook for it.
   [Moving the server](moving-the-management-server.md) needs the old server to work. Customers' apps keep running without
   the Geass server, but nobody can sign in or deploy.
-- **Fix or hide the Cloudflare connector.** It saves a token and does nothing more, because it needs the **Domain** page,
-  which customers do not have.
-- **Fix the removal of a server.** The dashboard cannot remove a server that joined with the command. The customer must
-  run a command on the server, and the server stays in the list.
 - **Change the Support link** in `dashboard-ui/src/lib/platform-nav.js` to the support address, if the repository is
   private.
 - **Use plain words in the dashboard.** About 60 labels still say "cluster", "node", or "pod".

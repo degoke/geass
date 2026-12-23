@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Cloud, CloudCog, Database, GitBranch } from "lucide-react";
 import { list } from "@/lib/api";
-import { canMutate } from "@/lib/dashboard";
+import { canMutate, isHosted } from "@/lib/dashboard";
 import { isDataConnection } from "@/lib/compute";
 import { ConnectorCard } from "@/components/ConnectorCard";
 import { CloudConnections } from "@/components/compute/CloudConnections";
@@ -46,7 +46,11 @@ export function ConnectorsPage({ data, reload, githubInfo, cloudflareInfo }) {
             icon={CloudCog}
             name="Cloudflare"
             status={cloudflareStatus}
-            description={cloudflareConnected && !cloudflareReady ? "Setting up the tunnel." : "Tunnel routes and DNS."}
+            description={
+              isHosted(data)
+                ? "Domains for your services."
+                : cloudflareConnected && !cloudflareReady ? "Setting up the tunnel." : "Tunnel routes and DNS."
+            }
             actionLabel={cloudflareConnected ? "Manage" : "Configure"}
             onConfigure={() => setActive("cloudflare")}
           />

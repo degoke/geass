@@ -435,6 +435,8 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		// Reports to GitHub must not hold the controller's worker while GitHub is slow.
 		AsyncReports: true,
 		Recorder:     mgr.GetEventRecorder("geass-app"),
+		// Cloudflare publishes services only, when the dashboard is not in this cluster.
+		DashboardElsewhere: o.dashboardElsewhere,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "geassapp")
 		os.Exit(1)
@@ -559,6 +561,10 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 			setupLog.Error(err, "Failed to add the alert sender")
 			os.Exit(1)
 		}
+	}
+	if err := (&controller.NodeRemovalReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "noderemoval")
+		os.Exit(1)
 	}
 	if err := (&controller.GeassNodePoolReconciler{
 		Client:   mgr.GetClient(),

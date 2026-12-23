@@ -192,7 +192,7 @@ Geass can use accounts that you already have. **Settings → Connectors** has th
 | Connector | Used for | Scope |
 | --- | --- | --- |
 | GitHub | Deploying repositories, push-to-deploy, pull request environments, and builds and deploys reported back to GitHub. A GitHub App that Geass registers | The whole platform, then linked to each project |
-| Cloudflare | Nothing yet. Geass only saves the token | The whole platform |
+| Cloudflare | Publishing services on a domain that you have at Cloudflare, with DNS records or a Cloudflare Tunnel | The whole platform |
 | AWS | S3 buckets, database backups | One project: each connection is saved for a single project |
 | PlanetScale | PlanetScale databases | One project |
 

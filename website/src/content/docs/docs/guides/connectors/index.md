@@ -11,7 +11,7 @@ A connection holds the credentials that Geass uses to call another service for y
 **Settings** → **Connectors** has three parts:
 
 - **Code and domains**: [**GitHub**](/docs/guides/connectors/github/) for repository deploys, and
-  [**Cloudflare**](/docs/guides/connectors/cloudflare/), which is not ready yet. These
+  [**Cloudflare**](/docs/guides/connectors/cloudflare/) to publish services on your domain. These
   connections belong to your organization. The button on a card shows **Configure** until you set up the
   connection. After that, the button shows **Manage**.
 - **Server clouds**: [connections for machines](/docs/guides/connectors/clouds/). With these connections, Geass can
@@ -39,7 +39,7 @@ is the real test.
 | [Clouds for machines](/docs/guides/connectors/clouds/) | Creating and deleting servers for [pools](/docs/guides/node-pools/) and single servers | Your organization, never a project | The credentials of each cloud: an API token, a pair of keys, or a service account |
 | [AWS](/docs/guides/connectors/aws/) | S3 buckets and project database backups | One project | Access key ID, secret access key, and region |
 | [PlanetScale](/docs/guides/connectors/planetscale/) | Creating a database and a login on it | One project | Service token and organization |
-| [Cloudflare](/docs/guides/connectors/cloudflare/) | Nothing yet. You create your DNS records yourself | Your organization | API token, account, and zone |
+| [Cloudflare](/docs/guides/connectors/cloudflare/) | Publishing services on your domain, with DNS records or a Cloudflare Tunnel | Your organization | API token, account, and zone |
 | [GitHub](/docs/guides/connectors/github/) | Repository deploys, pull request environments, and reports back to GitHub | Your organization, linked to each project | GitHub App credentials |
 
 Geass never shows a stored credential again, and the dashboard never sends one to the browser. To replace a
