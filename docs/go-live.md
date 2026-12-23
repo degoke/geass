@@ -153,11 +153,17 @@ account number. Then add this statement, so that Geass can write and read its ow
    . /root/geass/env && ./geass install --management --domain rungeass.com --etcd-snapshots
    ```
 
-5. Copy the file `/var/lib/rancher/k3s/server/token` from the server to your password manager. Without it, nobody can
-   restore the copies in the bucket.
-6. Make sure that the copies reach the bucket:
+5. Save these items in your password manager. Without them, you cannot rebuild a lost server:
+
+   - The contents of the file `/var/lib/rancher/k3s/server/token`.
+   - The name, the region, and the key of the bucket.
+   - The release of Geass that the server runs. Change it after each update.
+
+6. Take a copy of the server, and make sure that it reaches the bucket. You cannot rebuild a server from the copy that
+   the installer takes, because the sign-up database does not exist at that time.
 
    ```bash
+   k3s etcd-snapshot save
    ./geass etcd-snapshots status
    ```
 
@@ -194,10 +200,10 @@ restored a backup of the new one.
 
 ## Before you invite people
 
-- **Write and test the recovery of the Geass server.** `hack/k3s-restore-test.sh` tests that the state of a small server
-  comes back from the bucket. Nobody has rebuilt a whole Geass server with customers on it, and there is no runbook for it.
-  [Moving the server](moving-the-management-server.md) needs the old server to work. Customers' apps keep running without
-  the Geass server, but nobody can sign in or deploy.
+- **Practice the recovery of the Geass server.** `geass rebuild` makes a lost server again from the bucket. See
+  [Rebuild a lost management server](rebuilding-the-management-server.md). The test on AWS used one customer with one
+  server, and private DNS names. A customer who joined after the last snapshot does not come back, and snapshots are 12
+  hours apart.
 - **Change the Support link** in `dashboard-ui/src/lib/platform-nav.js` to the support address, if the repository is
   private.
 - **Use plain words in the dashboard.** About 60 labels still say "cluster", "node", or "pod".
