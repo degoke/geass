@@ -1,6 +1,7 @@
 package installer
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -39,6 +41,9 @@ const (
 	backupArchiveCRD        = "geassbackuparchives.geass.geass.dev"
 	wrongServerTokenMessage = "encrypted with different token"
 )
+
+// serverToken is the form of the token file of a K3s server: the hash of its CA, and a password.
+var serverToken = regexp.MustCompile(`^K10[0-9a-f]{64}::server:\S+$`)
 
 // RebuildOptions are what `rebuild` was given.
 type RebuildOptions struct {
@@ -75,8 +80,9 @@ func (o *Options) checkRebuild(getenv func(string) string) error {
 	if err != nil {
 		return fmt.Errorf("read %s: %w", serverTokenFileEnv, err)
 	}
-	if o.Rebuild.Token = strings.TrimSpace(string(raw)); o.Rebuild.Token == "" {
-		return fmt.Errorf("%s is empty", file)
+	if o.Rebuild.Token = strings.TrimSpace(string(raw)); !serverToken.MatchString(o.Rebuild.Token) {
+		return fmt.Errorf("%s has no server token. A server token starts with K10 and has ::server: in it. "+
+			"It is all of /var/lib/rancher/k3s/server/token on the lost server", file)
 	}
 	return nil
 }
@@ -310,7 +316,18 @@ func (s *RebuildRestore) reset() error {
 	case strings.Contains(err.Error(), wrongServerTokenMessage):
 		return fmt.Errorf("the token in %s is not the token of the lost server, so its copy cannot be read", serverTokenFileEnv)
 	}
-	return fmt.Errorf("restore %s: %w", s.Manifest.Snapshot, err)
+	return fmt.Errorf("restore %s: %s", s.Manifest.Snapshot, k3sErrors(err))
+}
+
+// k3sErrors keeps K3s's own errors of a failed command. etcd writes hundreds of lines around them, which are in the log.
+func k3sErrors(err error) string {
+	var found []string
+	for line := range strings.Lines(err.Error()) {
+		if strings.Contains(line, "level=error") || strings.Contains(line, "level=fatal") {
+			found = append(found, strings.TrimSpace(line))
+		}
+	}
+	return cmp.Or(strings.Join(found, "\n"), err.Error())
 }
 
 func writeK3sDropIn(name string, settings map[string]any) error {

@@ -18,6 +18,8 @@ import (
 	"github.com/degoke/geass/pkg/platform"
 )
 
+var testToken = "K10" + strings.Repeat("0a", 32) + "::server:word"
+
 type fakeBucket []cloud.S3Object
 
 func (f fakeBucket) ListObjects(_, prefix string) ([]cloud.S3Object, error) {
@@ -42,7 +44,7 @@ func testBucket(objects ...cloud.S3Object) *rebuildBucket {
 
 func TestTheRebuildCommand(t *testing.T) {
 	token := filepath.Join(t.TempDir(), "token")
-	require.NoError(t, os.WriteFile(token, []byte("K10abc::server:word\n"), 0o600))
+	require.NoError(t, os.WriteFile(token, []byte(testToken+"\n"), 0o600))
 	full := map[string]string{"GEASS_ETCD_SNAPSHOTS_BUCKET": "geass-backups", "GEASS_ETCD_SNAPSHOTS_REGION": "eu-north-1",
 		"GEASS_ETCD_SNAPSHOTS_ACCESS_KEY": "k", "GEASS_ETCD_SNAPSHOTS_SECRET_KEY": "s", serverTokenFileEnv: token}
 	env := func(without string) func(string) string {
@@ -57,7 +59,7 @@ func TestTheRebuildCommand(t *testing.T) {
 	opts, err := ParseOptions([]string{"rebuild", "--address", "203.0.113.11", "--snapshot", "s-1"}, env(""))
 	require.NoError(t, err)
 	require.Equal(t, ModeRebuild, opts.Mode)
-	require.Equal(t, RebuildOptions{Asked: true, Token: "K10abc::server:word", Snapshot: "s-1"}, opts.Rebuild)
+	require.Equal(t, RebuildOptions{Asked: true, Token: testToken, Snapshot: "s-1"}, opts.Rebuild)
 
 	for _, args := range [][]string{
 		{"rebuild"}, {"rebuild", "--address", "console.example.com"}, {"rebuild", "--address", "203.0.113.11", "--reinstall"},
@@ -67,6 +69,9 @@ func TestTheRebuildCommand(t *testing.T) {
 		_, err := ParseOptions(args, env(""))
 		require.Error(t, err, strings.Join(args, " "))
 	}
+	require.NoError(t, os.WriteFile(token, []byte("word"), 0o600))
+	_, err = ParseOptions([]string{"rebuild", "--address", "203.0.113.11"}, env(""))
+	require.ErrorContains(t, err, "has no server token")
 	for _, without := range []string{"GEASS_ETCD_SNAPSHOTS_", serverTokenFileEnv} {
 		_, err := ParseOptions([]string{"rebuild", "--address", "203.0.113.11"}, env(without))
 		require.Error(t, err, without)
@@ -119,9 +124,9 @@ func TestTheKeysAreGivenToK3sInAFileThatDoesNotStay(t *testing.T) {
 		return nil, nil
 	}}
 	useHost(t, host)
-	step := &RebuildRestore{Token: "K10abc::server:word", Bucket: testBucket(), Manifest: &moveManifest{Rebuild: true, K3sVersion: "v1.36.5+k3s1", Snapshot: "s-1"}}
+	step := &RebuildRestore{Token: testToken, Bucket: testBucket(), Manifest: &moveManifest{Rebuild: true, K3sVersion: "v1.36.5+k3s1", Snapshot: "s-1"}}
 	require.NoError(t, step.Run())
-	require.Contains(t, given, "token: K10abc::server:word")
+	require.Contains(t, given, "token: "+testToken)
 	require.Contains(t, given, "etcd-s3-secret-key: hidden")
 	require.NoFileExists(t, restore)
 	require.False(t, host.ran("hidden") || host.ran("server:word"), "the process list and the log show arguments")
@@ -136,6 +141,9 @@ func TestTheKeysAreGivenToK3sInAFileThatDoesNotStay(t *testing.T) {
 	failure = errors.New("bootstrap data already found and encrypted with different token")
 	require.ErrorContains(t, step.Run(), "not the token of the lost server")
 	require.NoFileExists(t, restore)
+
+	failure = errors.New("k3s failed: exit status 1: {\"level\":\"info\",\"msg\":\"etcd\"}\ntime=\"x\" level=fatal msg=\"no such bucket\"\n")
+	require.EqualError(t, step.Run(), `restore s-1: time="x" level=fatal msg="no such bucket"`)
 }
 
 const (

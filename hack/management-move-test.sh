@@ -194,7 +194,7 @@ visit() { # visit METHOD PATH [json] [curl args...]
   on client curl -ksS --max-time 20 -b /root/cookies -c /root/cookies -X "$method" -H "Origin: https://${CONSOLE}" -H 'Content-Type: application/json' \
     ${body:+-d "$body"} "$@" "https://${CONSOLE}${path}"
 }
-session_works() { visit GET /auth/api/get-session | grep -q '"ada@example.com"'; }
+session_works() { visit GET /auth/api/get-session | grep '"ada@example.com"' >/dev/null; }
 cp_ready() { plane_ready "$1" "$CP"; }
 # The customer's cluster, asked with its admin kubeconfig on the machine that runs its control plane.
 kubeconfig() { on "$1" sh -c "k3s kubectl -n geass-customers get secret ${CP}-kubeconfig -o jsonpath='{.data.value}' | base64 -d > /root/customer.kubeconfig"; }
@@ -348,8 +348,8 @@ check_moved() { # check_moved MACHINE STARTED
   check "and so does the server its snapshots" test "$(snapshots)" -gt "$count"
 }
 objects() { aws s3api list-objects-v2 --bucket "$BUCKET" --query 'Contents[].[Key,LastModified]' --output text; }
-new_objects() { objects | awk -v p="$1" 'index($1, p) {print $2}' | sort | tail -1 | grep -q . && [ "$(epoch "$(objects | awk -v p="$1" 'index($1, p) {print $2}' | sort | tail -1)")" -gt "$2" ]; }
-has_copy() { objects | grep -q "^geass-control-planes/geass-customers/$1/"; }
+new_objects() { objects | awk -v p="$1" 'index($1, p) {print $2}' | sort | tail -1 | grep . >/dev/null && [ "$(epoch "$(objects | awk -v p="$1" 'index($1, p) {print $2}' | sort | tail -1)")" -gt "$2" ]; }
+has_copy() { objects | grep "^geass-control-planes/geass-customers/$1/" >/dev/null; }
 snapshots() { objects | grep -c '^geass/geass-after-move' || true; }
 
 # The highest row of a customer's datastore, on the disk of a server that is turned off, and in the bucket.

@@ -36,7 +36,7 @@ refused() { # refused "words of the refusal" TOKEN-FILE
   cat "$DIR/refusal" >&2
   check "and says why" grep -q "$1" "$DIR/refusal"
 }
-restore_point() { K old -n geass-production get geassbackuparchives -o jsonpath='{.items[*].status.restorePoints}' | grep -q .; }
+restore_point() { K old -n geass-system get geassbackuparchives -o jsonpath='{.items[*].status.restorePoints}' | grep . >/dev/null; }
 revision() { C "$1" get --raw '/api/v1/namespaces/default/configmaps?limit=1' | jq -r .metadata.resourceVersion; }
 signs_in() { # signs_in EMAIL COOKIES: with the code from a new email
   local code
@@ -45,7 +45,7 @@ signs_in() { # signs_in EMAIL COOKIES: with the code from a new email
   sleep 5
   code="$(on client sh -c 'curl -s http://127.0.0.1:8025/api/v1/message/latest | jq -r .Text' | grep -oE '\b[0-9]{6}\b' | head -1 || true)"
   on client curl -ksS --max-time 20 -b "$2" -c "$2" -H "Origin: https://$CONSOLE" -H 'Content-Type: application/json' \
-    -d "{\"email\":\"$1\",\"name\":\"Test\",\"otp\":\"$code\"}" "https://$CONSOLE/auth/api/sign-in/email-otp" | grep -q "\"$1\""
+    -d "{\"email\":\"$1\",\"name\":\"Test\",\"otp\":\"$code\"}" "https://$CONSOLE/auth/api/sign-in/email-otp" | grep "\"$1\"" >/dev/null
 }
 people() { # people MACHINE: the addresses in the sign-up database
   local name
@@ -53,12 +53,18 @@ people() { # people MACHINE: the addresses in the sign-up database
     K "$1" -n geass-production exec geass-auth-db-1 -c postgres -- psql -U postgres -d "$name" -tAc 'select email from "user"' 2>/dev/null || true
   done
 }
-knows() { people "$1" | grep -qx "$2"; }
+knows() { people "$1" | grep -x "$2" >/dev/null; }
 
 phase_before() {
   log "the snapshot that the rebuild gets, and what happens after it"
   need 600 "the sign-up database has a backup" restore_point
-  on old cat /var/lib/rancher/k3s/server/token | into new sh -c 'umask 077; cat > /root/server-token; echo K10wrong::server:wrong > /root/wrong-token'
+  into old sh -c 'cat > /root/beat.sh' <<'EOF'
+sql() { k3s kubectl -n geass-production exec geass-auth-db-1 -c postgres -- psql -U postgres -qtAc "$1"; }
+sql "create table if not exists beat (at bigint)"
+while :; do sql "insert into beat values ($(date +%s))"; sleep 1; done
+EOF
+  on old systemd-run -q --unit beat sh /root/beat.sh
+  on old cat /var/lib/rancher/k3s/server/token | into new sh -c 'umask 077; cat > /root/server-token; echo "K10$(openssl rand -hex 32)::server:$(openssl rand -hex 16)" > /root/wrong-token'
   on old k3s etcd-snapshot save --name last-snapshot >/dev/null 2>&1
   SNAPSHOT_AT="$(now)"
   check "a person signs up after the snapshot" signs_in bob@example.com /root/bob
@@ -82,16 +88,15 @@ phase_lose() {
   into old sh -c 'cat > /root/writer.sh' <<'EOF'
 while :; do k3s kubectl --kubeconfig /root/customer.kubeconfig --request-timeout 3s -n default create configmap "writer-$(date +%s%N)" >/dev/null; done
 EOF
-  into old sh -c 'cat > /root/beat.sh' <<'EOF'
-sql() { k3s kubectl -n geass-production exec geass-auth-db-1 -c postgres -- psql -U postgres -qtAc "$1"; }
-sql "create table if not exists beat (at bigint)"
-while :; do sql "insert into beat values ($(date +%s))"; sleep 1; done
-EOF
-  local i
+  local i age=0
   for i in 1 2 3; do on old systemd-run -q --unit "writer-$i" sh /root/writer.sh; done
-  on old systemd-run -q --unit beat sh /root/beat.sh
-  check_within 400 "the log of the sign-up database is in the bucket since the second person signed up" new_objects wals/ "$BOB_AT"
-  sleep 75
+  # PostgreSQL sends its log at least each 5 minutes, so this part of the log has the first beats and the second person.
+  need 700 "the bucket has a part of the sign-up database's log from the last minutes" new_objects wals/ "$((BOB_AT + 300))"
+  sleep 65
+  # The worst time: 50 s after a copy of the customer's datastore, with the next one due after 60 s.
+  while [ "$age" -lt 50 ] || [ "$age" -gt 56 ]; do
+    sleep 1; age=$(($(now) - $(epoch "$(objects | awk -v p="geass-control-planes/geass-customers/$CP-" 'index($1, p) {print $2}' | sort | tail -1)")))
+  done
   REVISION="$(revision old)"
   LOST_AT="$(now)"
   # No shutdown and no sync: what is not in the bucket now is lost.
@@ -115,11 +120,10 @@ phase_rebuild() {
   rebuild /root/server-token &
   local job=$!
   # As early as a customer can: the datastore is behind what the customer's server saw.
-  until cp_ready new >/dev/null 2>&1; do kill -0 "$job" 2>/dev/null || break; sleep 2; done
+  until kubeconfig new 2>/dev/null && C new --request-timeout 3s get --raw /readyz >/dev/null 2>&1; do kill -0 "$job" 2>/dev/null || break; sleep 1; done
   BACK_AT="$(now)"
-  kubeconfig new
   printf '  the cluster was at revision %s, and is at %s\n' "$REVISION" "$(revision new)" >&2
-  app early | apply new
+  app early | apply new || true
   check_within 240 "an app that is deployed as soon as the control plane is back answers" answers early
   printf '  the cluster is at revision %s now\n' "$(revision new)" >&2
   if wait "$job"; then ok "the rebuild ended"; else bad "the rebuild ended"; fi
@@ -153,7 +157,7 @@ phase_after() {
   last="$(C "$m" -n default get configmaps -o name | sed -n 's/.*writer-\([0-9]\{10\}\).*/\1/p' | sort -n | tail -1)"
   printf '  the customer lost the last %s s of changes\n' "$((LOST_AT - ${last:-0}))" >&2
   check "at most 75 s" test "$((LOST_AT - ${last:-0}))" -le 75
-  last="$(database "$m" 'select max(at) from beat')"
+  last="$(database "$m" 'select max(at) from beat' || true)"
   printf '  the sign-up database lost the last %s s\n' "$((LOST_AT - ${last:-0}))" >&2
   check "at most 330 s" test "$((LOST_AT - ${last:-0}))" -le 330
   printf '  the management cluster lost the %s s since the snapshot\n' "$((LOST_AT - SNAPSHOT_AT))" >&2
