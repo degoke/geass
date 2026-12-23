@@ -99,6 +99,8 @@ new version.
 
 ### Changed
 
+- **The documentation uses plain words.** It says what you can do with your servers, apps, and databases, and it describes
+  the steps of hosted Geass.
 - **The Usage page shows charts.** **Usage** in the left rail shows how much CPU, memory, and storage is reserved and in
   use, for the cluster and for each project, with charts. Point to a chart to read a value. **Settings** → **Usage** keeps
   the servers, network isolation, regions, database recovery, and HA readiness.
@@ -135,6 +137,9 @@ new version.
 
 ### Fixed
 
+- **No false alarm about Geass.** When a customer of hosted Geass turns on **Metrics**, the dashboard no longer reports
+  that Geass is down.
+- **`geass logout` removes the whole sign-in.** It left the part that renews the sign-in on the disk.
 - **Alerts say what they need.** When the Metrics add-on is off, **Settings** → **Alerts** says so and links to
   **Add-ons**. Before, the page showed a network error.
 - **Settings pages line up.** The pages use the full width, sections have even spacing, and fields in dialogs have

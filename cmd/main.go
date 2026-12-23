@@ -367,6 +367,7 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		APIReader:          mgr.GetAPIReader(),
 		LostNodeAfter:      o.lostNodeAfter,
 		DashboardElsewhere: o.dashboardElsewhere,
+		OperatorElsewhere:  o.outsideCluster,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "geasscluster")
 		os.Exit(1)

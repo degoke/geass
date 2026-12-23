@@ -14,8 +14,8 @@ This page tells you where to find each one, how long Geass keeps the data, and w
 
 ## Before you start
 
-- Metrics need the monitoring add-on. It is off on a new cluster. To turn it on, see [Change the add-ons](#change-the-add-ons).
-- Log history needs the logging add-on. A new cluster has it on. Live logs need no add-on.
+- Metrics need no add-on.
+- Log history needs the logging add-on. It is on for a new organization. Live logs need no add-on.
 - Every signed-in user can see metrics. Logs and the terminal need an admin. See [Who can see what](#who-can-see-what).
 
 ## Metrics
@@ -28,7 +28,7 @@ This page tells you where to find each one, how long Geass keeps the data, and w
 | A service | The **Metrics** tab of the service. | CPU, Memory, Network out, Network in, Requests |
 | A database | The **Monitor** tab of the database. | CPU, Memory, Disk used, Network out, Network in |
 | All servers | **Usage**, under **Over time**. | CPU used by services, Memory used by services, Machines busy (CPU), Machines memory in use, Network out, Network in |
-| Geass itself | **Usage**, under **Geass health**. | See [Metrics and alerts for the operator](#metrics-and-alerts-for-the-operator). |
+| Geass itself | **Usage**, under **Geass health**. | See [Metrics for Geass itself](#metrics-for-geass-itself). |
 
 Each page has a **Time range** menu: **Last 15 min**, **Last hour**, **Last 6 hours**, or **Last 24 hours**. The charts refresh every 15 seconds. A chart with no data shows "No data for this time range".
 
@@ -45,7 +45,7 @@ A database that runs outside your servers has no charts. The dashboard says: "Th
 | **Disk used** | The space that the database uses on its volume. |
 | **Machines busy (CPU)**, **Machines memory in use** | How busy your servers are. |
 
-Charts show up to 24 hours. Geass keeps 15 days of metrics, up to 4 GB. When either limit is reached, Geass drops the oldest data.
+Charts show up to 24 hours. Geass keeps the metrics on Geass machines for 30 days, apart from the metrics of other customers.
 
 ### Your own metrics
 
@@ -66,7 +66,7 @@ geass metrics web --window 6h
 geass metrics orders --kind databases
 ```
 
-From a script, call `GET /api/v1/apps/<service>/metrics?window=1h`. The `window` is `15m`, `1h`, `6h`, or `24h`. Projects, databases, and the cluster have the same endpoints. See the [REST API](/docs/reference/rest-api/) and [CLI commands](/docs/reference/cli/).
+From a script, call `GET /api/v1/apps/<service>/metrics?window=1h`. The `window` is `15m`, `1h`, `6h`, or `24h`. Projects, databases, and all your servers together have the same endpoints. See the [REST API](/docs/reference/rest-api/) and [CLI commands](/docs/reference/cli/).
 
 ## Logs
 
@@ -96,20 +96,20 @@ A line with no level counts as information.
 
 ### Live logs and history
 
-| | What the nodes hold now | History |
+| | **What the nodes hold now** | **History** |
 | --- | --- | --- |
 | Needs | Nothing. | The logging add-on. |
 | After a service is replaced, for example by a deploy | The old output is gone. | The old output is kept. |
-| How far back | What the servers still hold: up to 250 MiB for each copy of a service. | 7 days by default. An admin can set 1 to 90 days. |
+| How far back | What the servers still hold: up to 250 MiB for each replica of a service. | 7 days by default. An admin can set 1 to 90 days. |
 
-A project that requires compliance tags has no history. Geass never sends its logs to the shared log store. See [Compliance node tags](/docs/guides/compliance-tags/#logs).
+A project that requires compliance tags has no history. Geass never sends its logs to the shared log store. See [Compliance tags](/docs/guides/compliance-tags/#logs).
 
 ### Limits
 
 Live logs show at most these lines:
 
-- The newest 200 lines of each copy of a service.
-- 3,000 lines in total, from at most 40 copies.
+- The newest 200 lines of each replica of a service.
+- 3,000 lines in total, from at most 40 replicas.
 
 Geass cuts a line that is longer than 16 KiB. When a limit hides lines, the page says "Showing the newest lines. Narrow the search or time range to see more."
 
@@ -129,10 +129,10 @@ The **Deployments** tab of a service keeps each deploy. Open a deploy to see **D
 
 ## Terminal
 
-The **Console** tab of a service opens a shell in a running copy of the service.
+The **Console** tab of a service opens a shell in a running replica of the service.
 
 1. Open the service, and select **Console**.
-2. In the **Pod** menu, select a copy. If the menu says "No running pods", the service is not running.
+2. In the **Pod** menu, select a replica. If the menu says "No running pods", the service is not running.
 3. Click **Connect**. A terminal opens, with `bash` if the image has it, or `sh`.
 4. To end the session, click **Disconnect**.
 
@@ -162,34 +162,22 @@ An observer token can read everything that a viewer can read, and also logs. It 
 
 A project cannot read the metrics or logs of another project. Geass builds every query from the project that you open, never from the request. The services of a project also cannot reach the metrics store or the log store. See [Network isolation](/docs/guides/network-isolation/).
 
-## Metrics and alerts for the operator
+## Metrics for Geass itself
 
-The **Geass health** section of the **Usage** page charts Geass itself. The charts need the monitoring add-on. Look at it when the platform is slow, for example when a deploy is slow to start.
+The **Geass health** section of the **Usage** page charts Geass itself. Look at it when Geass is slow, for example when a deploy is slow to start.
 
 | Chart | Shows |
 | --- | --- |
 | **Failed reconciles** | The times per second that Geass failed to apply a change. |
 | **Reconcile time (slowest 1%)** | How long the slowest changes take. |
-| **API server answer time (slowest 1%)** | How long the cluster takes to answer Geass. |
-| **Requests to the API server** | The requests that Geass sends to the cluster, per second. |
+| **API server answer time (slowest 1%)** | How long the API inside Geass takes to answer. |
+| **Requests to the API server** | The requests to the API inside Geass, per second. |
 | **Work waiting** | The changes that wait for Geass. |
-| **Status writes**, **Status writes avoided** | The status updates that Geass wrote, and the updates that it skipped because nothing changed. A steady cluster shows many skipped updates. |
-
-When the monitoring add-on is on, Geass also watches itself. It sends these alerts as **Cluster problem** alerts to the channels that you set up in [Alerts](/docs/guides/alerts/):
-
-| Alert | Fires when | Waits |
-| --- | --- | --- |
-| `GeassOperatorDown` | Geass reports nothing. This alert is critical. | 5 minutes |
-| `GeassReconcileErrors` | Geass fails more than 0.05 changes per second. | 15 minutes |
-| `GeassSlowReconciles` | The slowest 1% of changes take more than 30 seconds. | 15 minutes |
-| `GeassWorkqueueBacklog` | More than 25 changes wait. | 15 minutes |
-| `GeassOperatorMemoryHigh` | Geass uses more than 700 MiB of its 1 GiB. | 15 minutes |
-| `GeassAPIServerSlow` | The slowest 1% of answers from the cluster take more than one second. | 10 minutes |
-| `GeassAPIServerErrors` | More than 1 in 20 requests to the cluster fail. | 10 minutes |
+| **Status writes**, **Status writes avoided** | The status updates that Geass wrote, and the updates that it skipped because nothing changed. When nothing changes, the chart shows many skipped updates. |
 
 ## Change the add-ons
 
-On a new cluster, **Logs** is on and **Metrics** is off. To change them, you must be an admin.
+For a new organization, **Logs** is on and **Metrics** is off. To change them, you must be an admin.
 
 1. Open **Settings** → **Add-ons**.
 2. Find **Metrics** or **Logs**.
@@ -210,10 +198,10 @@ When an add-on is on, the page shows its options:
 
 | Add-on | Option | Values |
 | --- | --- | --- |
-| **Metrics** | **Footprint** | `lite` (the default) or `full`. `full` adds the default components and rules of the monitoring chart. |
+| **Metrics** | **Footprint** | `lite` (the default) or `full`. `full` adds more components and alert rules. |
 | **Logs** | **Keep logs for (days)** | 1 to 90. The default is 7. |
 
-Change one option at a time, and wait until the badge says **Ready** before the next change. Fast changes can stop the install job. Then the badge says **Failed**. Click **Retry install**.
+Change one option at a time, and wait until the badge says **Ready** before the next change. Fast changes can stop the installation. Then the badge says **Failed**. Click **Retry install**.
 
 You can do the same from the command line:
 
@@ -231,7 +219,7 @@ geass addons retry monitoring
 The monitoring add-on is off or not running. Turn it on. See [Change the add-ons](#change-the-add-ons).
 
 **Charts are empty for services on one server.**
-Geass cannot reach that server for metrics. In a cluster at more than one provider, open TCP port 10250 between the servers. Otherwise, make sure that the server shows **Ready** on the **Usage** page.
+Geass cannot reach that server for metrics. If your servers are at more than one provider, open TCP port 10250 between the servers. Otherwise, make sure that the server shows **Ready** in **Settings** → **Usage**.
 
 **The Requests chart is empty.**
 Geass counts requests that arrive through a domain. A service that only other services call has no requests.
@@ -252,9 +240,9 @@ Logs need an admin. Ask an admin for the admin role.
 The five-minute session ended, or the service stopped. Connect again. If you run your own proxy in front of the dashboard, the proxy must pass WebSocket connections.
 
 **The terminal says "pod is not running" or "a running pod and container are required".**
-The copy stopped before you connected. Select a running copy in the **Pod** menu.
+The replica stopped before you connected. Select a running replica in the **Pod** menu.
 
-**Every project says that the cluster is not ready after you changed an add-on.**
+**Every project is not ready after you changed an add-on.**
 The installation of the monitoring add-on stopped. Open **Settings** → **Add-ons**. If **Metrics** says **Failed**, click **Retry install**.
 
 ## Related
@@ -262,6 +250,6 @@ The installation of the monitoring add-on stopped. Open **Settings** → **Add-o
 - [Usage and capacity](/docs/guides/usage-and-capacity/)
 - [Alerts](/docs/guides/alerts/)
 - [Network isolation](/docs/guides/network-isolation/)
-- [Compliance node tags](/docs/guides/compliance-tags/)
+- [Compliance tags](/docs/guides/compliance-tags/)
 - [People and API tokens](/docs/guides/users-and-tokens/)
 - [Troubleshooting](/docs/operations/troubleshooting/)

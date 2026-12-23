@@ -5,7 +5,12 @@ description: "Get a Slack message or an email when a build or deploy fails, a se
 
 Geass can tell you when something goes wrong, so that you do not have to watch the dashboard. You set up one or more **channels**. A channel is a Slack channel or a list of email addresses. You select which alerts each channel gets. Geass then sends a message when a problem starts, and another message when the problem ends.
 
-Alerts are under **Settings** → **Alerts**. Only a signed-in admin can see or change them. Alerts need the monitoring add-on, which is off on a new cluster. To turn it on, see [Change the add-ons](/docs/guides/observability/#change-the-add-ons).
+:::caution
+Alerts are not ready yet. You can add a channel and send a test message, but Geass does not send the alerts on this page.
+Until then, watch the dashboard.
+:::
+
+Alerts are under **Settings** → **Alerts**. Only a signed-in admin can see or change them. Alerts need the monitoring add-on, which is off for a new organization. To turn it on, see [Change the add-ons](/docs/guides/observability/#change-the-add-ons).
 
 ## What you are told about
 
@@ -13,13 +18,13 @@ Alerts are under **Settings** → **Alerts**. Only a signed-in admin can see or 
 | --- | --- | --- |
 | **Build failed** | A build of the current settings of a service fails. A new failed build is a new alert. | None |
 | **Deploy failed** | Geass gave up on a deploy of a service, function, database, or bucket. That is, it failed five times in a row, failed for three minutes, or failed for a reason that a retry cannot fix. The alert ends when the deploy succeeds. | None |
-| **Service down** | A deployed service has no copy that is ready. A sleeping service does not count. A service that already has a **Deploy failed** alert does not count. | 5 minutes |
+| **Service down** | A deployed service has no replica that is ready. A sleeping service does not count. A service that already has a **Deploy failed** alert does not count. | 5 minutes |
 | **Backups failing** | The backups of a database fail, so you might not be able to recover its recent changes. See [Backups and restore](/docs/guides/backups-and-restore/). | None |
 | **Node not ready** | A server does not answer, or Geass could not set it up. A server that Geass is upgrading does not count. | 5 minutes |
 | **Crash loop** | A service keeps crashing and restarting. | 15 minutes |
 | **Storage filling** | A volume of a project is more than 85% full (warning, after 10 minutes) or 95% full (critical, after 5 minutes). Or a volume of Geass is more than 90% full (10 minutes). Or the disk of a server is more than 90% full (15 minutes). | As listed |
 | **Storage failing** | The disk of a server became read-only (critical, after 2 minutes). Or a replicated volume lost a copy of its data (warning, after 30 minutes), or every copy (critical, after 5 minutes). See [Disk failures](/docs/operations/disaster-recovery/#disk-failures). | As listed |
-| **Cluster problem** | A cluster upgrade stopped. Or certificates cannot be issued. Or the cluster is not ready. Or the network does not enforce [network isolation](/docs/guides/network-isolation/). Or copies of the cluster state stopped reaching their bucket. Or Geass itself is down or slow. See [Metrics and alerts for the operator](/docs/guides/observability/#metrics-and-alerts-for-the-operator). | 10 minutes, or what each alert on Geass says |
+| **Cluster problem** | An upgrade of your servers stopped. Or certificates cannot be issued. Or Geass is not ready, for example because an add-on is unhealthy. Or the network does not enforce [network isolation](/docs/guides/network-isolation/). | 10 minutes, or what each alert on Geass says |
 
 Geass checks every minute. So an alert arrives about one minute after its wait ends. Alerts that start within 30 seconds of each other come in one message. When a server goes down, you get one message for the server, and one message for the services of each project.
 
@@ -30,7 +35,7 @@ A message is **critical** for these problems:
 - A server that is not ready.
 - A project volume that is almost full.
 - A disk that became read-only, or a volume that lost every copy.
-- A cluster upgrade that stopped, or a cluster that is not ready.
+- An upgrade of your servers that stopped, or Geass that is not ready.
 
 All other messages are **warning**. The severity sets the color of the message. It does not decide which channel gets the message.
 
@@ -94,7 +99,7 @@ Each channel has these filters:
 | **Also tell me when a problem is resolved** | On by default. Turn it off for a channel that pages a person. |
 | **Paused** | Keeps the channel, but sends nothing. |
 
-Some alerts belong to the cluster, not to a project. Examples are alerts about servers, certificates, upgrades, and Geass itself. Only channels that are **not limited to projects** get these alerts. The environment filter does not stop them. So a channel for production still learns that a server went down.
+Some alerts belong to your organization, not to a project. Examples are alerts about servers, certificates, upgrades, and Geass itself. Only channels that are **not limited to projects** get these alerts. The environment filter does not stop them. So a channel for production still learns that a server went down.
 
 A typical setup has two channels:
 
@@ -129,12 +134,12 @@ You cannot silence an alert for a time yet.
 
 ## Limits and safety
 
-- The platform can have up to 20 channels.
+- Your organization can have up to 20 channels.
 - An email channel can have up to 20 addresses.
 - A filter can name up to 100 projects or environments.
 - Only a signed-in admin can change alerts. An API token cannot, not even an admin token. A token that can change where alerts go can also silence them.
 - A Slack address must use `https`.
-- Geass refuses a host that is a loopback, link-local, or private address. An admin can allow private addresses with `GEASS_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true` on Geass.
+- Geass refuses a host that is a loopback, link-local, or private address.
 - Geass refuses an address that contains braces.
 
 ## Troubleshooting
@@ -161,5 +166,5 @@ You cannot silence an alert for a time yet.
 
 ## Related
 
-- [Logs, metrics and terminal](/docs/guides/observability/#metrics-and-alerts-for-the-operator): the monitoring add-on, and the alerts on Geass itself.
+- [Logs, metrics and terminal](/docs/guides/observability/#metrics-for-geass-itself): the monitoring add-on, and the alerts on Geass itself.
 - [GitHub and builds](/docs/guides/github-and-builds/): what Geass reports to GitHub, and outgoing webhooks.

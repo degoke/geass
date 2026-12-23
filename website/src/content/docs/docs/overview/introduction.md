@@ -13,9 +13,8 @@ servers. You sign up for Geass, and you connect your servers. Then you work in a
 Geass runs what you deployed on your servers. It connects your services to their databases, gives them domains and
 HTTPS, backs up their data, and shows you their logs and metrics.
 
-Geass also operates the platform for you. The control plane of your cluster runs on Geass machines. From there, Geass
-watches what runs, repairs what fails, takes the backups, and upgrades the platform. You keep the servers, the data,
-and the bill for the servers.
+Geass also operates the platform for you. Geass watches what runs, repairs what fails, takes the backups, and upgrades
+the platform. You keep the servers, the data, and the bill for the servers.
 
 You can do the same work from a terminal with the `geass` command line, or an AI agent can do it through the MCP
 server.
@@ -25,7 +24,7 @@ server.
 - Developers and small teams that rent a VPS or bare-metal servers because a managed cloud costs too much. They want
   deploys, databases, backups, metrics, and logs without the work of putting separate tools together.
 - Teams that must keep their data on hardware that they control, in a location that they select.
-- People who can set up a Linux server: SSH, a firewall, and DNS. You do not need to know Kubernetes.
+- People who can set up a Linux server: a terminal, a firewall, and DNS.
 
 ## What you can do
 
@@ -43,7 +42,7 @@ server.
 - **Back up your data** to a bucket in your own AWS account, and restore a backup to a new database. See
   [Backups and restore](/docs/guides/backups-and-restore/).
 - **Store files** in buckets on your servers or in AWS S3. See [Object storage](/docs/guides/object-storage/).
-- **Publish on your domain** with HTTPS. Or connect Cloudflare, and Geass gives each service a hostname. See
+- **Publish on your domain** with HTTPS. See
   [Domains and TLS](/docs/guides/domains-and-tls/).
 - **Deploy on every push**, with a preview environment for each pull request. See
   [Pull request environments](/docs/guides/pull-request-environments/).
@@ -64,13 +63,13 @@ server.
 
 | You | Geass |
 | --- | --- |
-| Rent or own the servers, and keep their operating system up to date | Runs the control plane, the operator, and the dashboard of your cluster, and keeps them up to date |
+| Rent or own the servers, and keep their operating system up to date | Runs the dashboard and the software that manages your work, and keeps them up to date |
 | Say what to run, and click **Deploy changes** | Keeps what you deployed running. Geass compares what runs with what you deployed, all the time, and repairs the difference |
 | Nothing | Watches your services, databases, backups, and servers. It shows each problem in the dashboard, and sends an [alert](/docs/guides/alerts/) when you set one up |
 | Select a bucket for backups | Takes the backups on schedule, and restores a backup to a new database when you ask |
-| Nothing | Installs and upgrades the platform on your servers: K3s and the add-ons that your services need |
-| Open ports 80 and 443, and set up DNS | Gets HTTPS certificates and routes traffic to your services |
-| Decide when to add a server, or set a limit for a [node pool](/docs/guides/node-pools/) | Places your services on the servers that have room, and adds or removes pool servers within your limit |
+| Nothing | Installs and upgrades the Geass software on your servers, with the parts that your services need |
+| Open ports 80 and 443, and set up DNS | Gets HTTPS certificates and sends web traffic to your services |
+| Decide when to add a server, or set a limit for a [server pool](/docs/guides/node-pools/) | Places your services on the servers that have room, and adds or removes pool servers within your limit |
 | Give Geass access to your accounts at AWS, Cloudflare, GitHub, and other clouds | Uses those accounts only for the features that you set up |
 | Invite people to your organization in your Geass account | Signs them in to your dashboard with the role that your organization gives them |
 
@@ -78,11 +77,10 @@ server.
 
 - Your services, databases, buckets, and their data run only on your servers.
 - App traffic goes straight to your servers. It does not pass through Geass machines.
-- The control plane of your cluster and your dashboard run on Geass machines. Each customer has a control plane of
-  their own.
-- The usage metrics of your cluster are stored on Geass machines, apart from the metrics of other customers. These
-  metrics are the CPU, memory, network, and disk use of your services and servers. They do not include the data of
-  your apps.
+- The dashboard and the software that manages your work run on Geass machines. Customers share no network and no
+  credentials.
+- Your usage metrics are stored on Geass machines, apart from the metrics of other customers. These metrics are the CPU,
+  memory, network, and disk use of your services and servers. They do not include the data of your apps.
 
 ## When Geass fits, and when it does not
 
