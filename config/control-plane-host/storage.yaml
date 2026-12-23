@@ -180,6 +180,62 @@ spec:
         configMap:
           name: geass-customer-storage
 ---
+# Sends how full each volume is to the metrics store, for the fleet alerts.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: geass-customer-disk
+  namespace: geass-customer-storage
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: customer-disk
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: customer-disk
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: geass
+        app.kubernetes.io/component: customer-disk
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: reporter
+        image: controller
+        command: [/manager, customer-disk]
+        args:
+        - --dir=/customers
+        - --metrics-store=http://geass-metrics.geass-control-planes.svc:8428
+        env:
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 128Mi}
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+        volumeMounts:
+        - name: customers
+          mountPath: /customers
+          readOnly: true
+          mountPropagation: HostToContainer
+      volumes:
+      - name: customers
+        hostPath:
+          path: /var/lib/geass/customers
+          type: Directory
+---
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:

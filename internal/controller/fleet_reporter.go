@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -89,12 +90,16 @@ func (f *FleetReporter) Report(ctx context.Context) error {
 			}
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.Store+"/api/v1/import/prometheus", &body)
+	return importMetrics(ctx, f.HTTP, f.Store, &body)
+}
+
+// importMetrics sends samples to the metrics store. A nil client connects directly.
+func importMetrics(ctx context.Context, httpClient *http.Client, store string, body io.Reader) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, store+"/api/v1/import/prometheus", body)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "text/plain")
-	httpClient := f.HTTP
 	if httpClient == nil {
 		httpClient = DirectHTTPClient(20 * time.Second)
 	}

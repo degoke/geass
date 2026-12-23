@@ -365,7 +365,7 @@ This differs from the first plan. No metrics agent runs on customer servers, so 
 
 Each SQLite datastore streams to the bucket of the management server's etcd snapshots with Litestream 0.5.21, under `<folder>-control-planes/<namespace>/<name>-<UID>`. An init container restores an empty volume from the bucket before K3s starts. The UID in the path keeps a new control plane with an old name from starting with old state. When the control plane is deleted, its copies are deleted.
 
-Litestream copies the changes every minute (`monitor-interval` and `sync-interval`). A lost disk loses about the last minute of changes. A normal stop uploads the last changes first. `sync-interval` alone does not lower the uploads, because Litestream makes and uploads one file for each monitor interval. A local test on 2026-12-23 wrote one row each second for four minutes:
+Litestream copies the changes every minute (`monitor-interval` and `sync-interval`). A lost disk loses about the last minute of changes. A normal stop uploads the last changes first. The exception is the first minute of a new control plane: Litestream did not open the datastore yet, so a stop uploads nothing. `sync-interval` alone does not lower the uploads, because Litestream makes and uploads one file for each monitor interval. A local test on 2026-12-23 wrote one row each second for four minutes:
 
 | `monitor-interval` | `sync-interval` | Uploads in a minute |
 |---|---|---|
@@ -396,6 +396,8 @@ Limits:
 
 The management server runs `geass-fleet-alerts`: vmalert, which reads `geass-metrics`, and Alertmanager. The host operator sends the state of each control plane to `geass-metrics` every 30 seconds: `geass_control_plane_ready`, `geass_control_plane_backups_on`, `geass_control_plane_secrets_encrypted`, and `geass_control_plane_backup_age_seconds`. It finds the age by listing the datastore copies in the bucket every 5 minutes.
 
+The DaemonSet `geass-customer-disk` sends how full each customer's disk is: `geass_control_plane_disk_used_bytes` and `geass_control_plane_disk_limit_bytes`. It also sends `geass_customer_disk_used_bytes` and `geass_customer_disk_size_bytes` for the disk that all customers share. It runs without root, because `statfs` of a folder with an XFS project quota gives the quota as the size. To raise a customer's limit, see "Limits on each control plane".
+
 | Alert | When |
 | --- | --- |
 | `GeassFleetHostSilent` | The host operator sent nothing for 10 minutes |
@@ -404,6 +406,10 @@ The management server runs `geass-fleet-alerts`: vmalert, which reads `geass-met
 | `GeassFleetOperatorStuck` | A customer's operator runs, but does not check its cluster for 15 minutes |
 | `GeassFleetDatastoreBackupStale` | The newest datastore copy is older than 30 minutes |
 | `GeassFleetDatastoreBackupsOff` | A datastore has no backups for 30 minutes |
+| `GeassFleetCustomerDiskFilling` | A customer's disk is more than 80% full for 10 minutes |
+| `GeassFleetCustomerDiskAlmostFull` | A customer's disk is more than 90% full for 2 minutes |
+| `GeassFleetAllCustomersDiskFilling` | The disk that all customers share is more than 80% full for 10 minutes |
+| `GeassFleetDiskReporterSilent` | No server reported the use of customers' disks for 10 minutes |
 | `GeassFleetSecretsNotEncrypted` | A customer's Secrets are not rewritten with the key after 1 hour |
 | `GeassFleetCustomerProblem` | A customer's deploy, backup, server, or cluster problem lasts 15 minutes |
 | `GeassFleetOperatorBacklog` | A customer's operator has more than 100 items waiting for 15 minutes |
@@ -845,10 +851,13 @@ The disk test used K3s in Docker, the installer's script, and two control planes
 - When customer A's volume was full, A's writes failed with `database or disk is full`, and A's reads worked. Customer B and the management cluster could still write.
 - After the limit was raised, A's writes worked with no restart. Deleting B removed its folder.
 
+A later test on EC2 restarted a management server. The disk was mounted again with its quotas. See [moving-the-management-server.md](moving-the-management-server.md).
+
+The alert test used K3s in Docker and two volumes with a limit of 300 MiB. The reporter sent 280 MiB and 30 MiB, which was the data in them, and used 22 MiB of memory. The condition of `GeassFleetCustomerDiskAlmostFull` was true only for the first volume. The rules also passed in `vmalert-tool` with simulated time. The test did not send a message to Slack.
+
 What is left:
 
-- No alert warns before a customer's volume or the disk of all customers is full.
-- The disk test ran in Docker, with a stand-in for systemd. The mount at the start of a real server was not tested.
+- A control plane from before the disk limit has no alert, because its volume has no limit.
 - The customer's operator has no network policy for outgoing connections.
 - The test did not cover a real management server, Traefik, a bucket, or a shared PostgreSQL.
 

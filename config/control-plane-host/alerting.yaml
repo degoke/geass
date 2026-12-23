@@ -54,6 +54,35 @@ data:
         labels: {severity: warning}
         annotations:
           summary: "The datastore of {{ $labels.geass_tenant }} is not backed up: the management cluster has no snapshot bucket."
+      - alert: GeassFleetCustomerDiskFilling
+        expr: |
+          max by (geass_tenant) (geass_control_plane_disk_used_bytes)
+            / max by (geass_tenant) (geass_control_plane_disk_limit_bytes) > 0.8
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "The disk of {{ $labels.geass_tenant }} is {{ $value | humanizePercentage }} full."
+      - alert: GeassFleetCustomerDiskAlmostFull
+        expr: |
+          max by (geass_tenant) (geass_control_plane_disk_used_bytes)
+            / max by (geass_tenant) (geass_control_plane_disk_limit_bytes) > 0.9
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "The disk of {{ $labels.geass_tenant }} is {{ $value | humanizePercentage }} full. When it is full, the customer cannot save changes. Raise its limit."
+      - alert: GeassFleetAllCustomersDiskFilling
+        expr: |
+          max by (node) (geass_customer_disk_used_bytes) / max by (node) (geass_customer_disk_size_bytes) > 0.8
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "The disk of all customers on {{ $labels.node }} is {{ $value | humanizePercentage }} full."
+      - alert: GeassFleetDiskReporterSilent
+        expr: absent_over_time(geass_customer_disk_reporter_up[10m])
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: The use of customers' disks was not reported for 10 minutes.
       - alert: GeassFleetSecretsNotEncrypted
         expr: max by (geass_tenant) (geass_control_plane_secrets_encrypted) == 0
         for: 1h
