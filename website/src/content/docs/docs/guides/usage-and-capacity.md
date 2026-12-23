@@ -1,6 +1,6 @@
 ---
 title: "Usage and capacity"
-description: "Read the Usage page and the usage settings: what each project reserves and uses, the health of your servers, and what to do when a server has a problem or is full."
+description: "Read the Usage page and the usage settings: what each project reserves and uses, server health, and what to do when a server is full or has a problem."
 ---
 
 Two pages show your servers:
