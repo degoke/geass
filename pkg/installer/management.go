@@ -37,6 +37,13 @@ var sysctlDropIn = "/etc/sysctl.d/90-geass-control-planes.conf"
 
 const managementSysctl = "fs.inotify.max_user_instances = 8192\nfs.inotify.max_user_watches = 1048576\n"
 
+// isManagementServer says whether this machine is one. The file is there before K3s starts, on a new server, a moved one and
+// a rebuilt one.
+func isManagementServer() bool {
+	_, err := os.Stat(sysctlDropIn)
+	return err == nil
+}
+
 func (o ManagementOptions) validate(mode Mode) error {
 	if !o.Enable {
 		if o.Domain != "" {

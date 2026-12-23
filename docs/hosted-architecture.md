@@ -501,6 +501,8 @@ The rehearsal made our own cloud from empty machines, as production does. It use
      geass install --management --etcd-snapshots
    ```
 
+   K3s sends a snapshot each hour, and keeps 72 on the disk and in the bucket. Other clusters send one each 12 hours.
+
 4. For sign-up email, add `GEASS_SMTP_PASSWORD_FILE` and `GEASS_MAIL_FROM` to the install in step 3. See "Sign-up and the console" below.
 5. Point the customers' host names at the server.
 6. To update Geass, copy the new installer to the server and run `geass --upgrade`.
