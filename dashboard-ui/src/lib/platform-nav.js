@@ -82,5 +82,5 @@ export function settingsLinksFor(platform, hosted = false) {
 
 export const FOOTER_LINKS = [
   { id: "docs", label: "Docs", href: DOCS_URL },
-  { id: "support", label: "Support", href: "https://github.com/degoke/geass/issues" },
+  { id: "support", label: "Support", href: "mailto:support@rungeass.com" },
 ];

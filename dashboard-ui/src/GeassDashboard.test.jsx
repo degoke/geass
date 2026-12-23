@@ -138,6 +138,14 @@ describe("GeassDashboard", () => {
     ])));
   });
 
+  it("opens a message to support in the same tab, and the docs in a new one", async () => {
+    mount({ fetchStub: geassApi().fetchStub, path: "/acme/clusters/c1/settings/alerts" });
+    const support = await screen.findByRole("link", { name: "Support" });
+    expect(support.getAttribute("href")).toBe("mailto:support@rungeass.com");
+    expect(support.getAttribute("target")).toBeNull();
+    expect(screen.getByRole("link", { name: "Docs" }).getAttribute("target")).toBe("_blank");
+  });
+
   it("says that alerts need the Metrics add-on, and shows the server's error only when the add-on is on", async () => {
     const detail = "could not reach Alertmanager: services \"alertmanager\" not found";
     const alerts = () => json({ kinds: [], channels: [], firing: [], deliveries: {}, smtp: null, listening: false, alertmanager: { ready: false, error: detail } });

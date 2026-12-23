@@ -109,6 +109,8 @@ new version.
 
 ### Changed
 
+- **Support is by email.** The **Support** link in the dashboard opens a message to `support@rungeass.com`. It opened the GitHub
+  issues of the Geass repository, which is now private.
 - **The documentation uses plain words.** It says what you can do with your servers, apps, and databases, and it describes
   the steps of hosted Geass.
 - **The Usage page shows charts.** **Usage** in the left rail shows how much CPU, memory, and storage is reserved and in

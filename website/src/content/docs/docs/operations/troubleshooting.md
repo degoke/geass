@@ -113,7 +113,7 @@ machines at a cloud, see [Pools and machines at a cloud](#pools-and-machines-at-
 | --- | --- |
 | "ssh key secret ref is required for worker nodes" | The server has no SSH key. Remove the server, and add it again with its private key. |
 | "ssh key: …" or "no private key found in secret …" | Geass cannot read the private key of the server. Remove the server, and add it again with its private key. |
-| "join token: …" or "cluster not found: …" | Geass cannot find the join details of your organization. Tell Geass about it. |
+| "join token: …" or "cluster not found: …" | Geass cannot find the join details of your organization. [Write to Geass](#get-help). |
 | "could not determine the cluster's k3s version: …" | Geass could not read which version to install on the server. Wait, and click **Retry**. |
 | "ssh dial <address>: …" | Geass cannot reach the SSH port on the server (default 22). Or the user or key is wrong. |
 | "ssh dial <address>: … the SSH host key of … is not the key recorded in known_hosts" (or "… is not listed in known_hosts") | The host keys that you pinned do not match the machine at the address. Another machine answers, the machine was rebuilt, or the keys are for a different address or port. Check the fingerprint on the machine. Then run `geass servers update NAME --known-hosts-file FILE`. See [Update the host keys of a server](/docs/getting-started/add-servers/#update-the-host-keys-of-a-server). Without pinned host keys, Geass does not check host keys. |
@@ -212,7 +212,7 @@ reasons:
 
 **A server does not go away when I delete it.** When you delete a server whose machine Geass created, Geass waits until
 the cloud has deleted the machine. Make sure that the connection to the cloud works. If the connection is gone
-permanently, you cannot remove the server yet. Tell Geass about it.
+permanently, you cannot remove the server yet. [Write to Geass](#get-help).
 
 **The services restarted when I made my first pool.** This restart is expected, one time. See
 [What runs on the servers of a pool](/docs/guides/node-pools/#what-runs-on-a-pools-servers).
@@ -326,7 +326,7 @@ limit for the storage of that region or those tags. See [Volumes do not attach](
 
 When you delete a database that has backups, Geass first takes one last backup, so that you can restore the data for
 seven days. Geass waits for that backup for at most 10 minutes. Then Geass removes the database, even if the backup has
-not finished. If the database is still there after that time, tell Geass about it. You cannot see what holds the
+not finished. If the database is still there after that time, [write to Geass](#get-help). You cannot see what holds the
 database yet.
 
 ## Changes that will not deploy
@@ -461,6 +461,17 @@ Check **Replicated storage** under **Settings** → **Add-ons**, or the `longhor
 | A database of a project that requires tags waits for storage | Replicated storage must be ready on every server that has the tags. See [Compliance tags](/docs/guides/compliance-tags/). |
 
 For more information, see [Storage](/docs/guides/storage/).
+
+## Get help
+
+If this page does not fix the problem, write to [support@rungeass.com](mailto:support@rungeass.com). Include these items:
+
+- The name of your organization, and of the project and the service.
+- The exact text of the message, and the time when it appeared.
+
+Do not send passwords, tokens, or the values of secrets.
+
+To report a security problem, use the same address, with "Security" in the subject.
 
 ## Related
 

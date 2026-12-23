@@ -439,7 +439,7 @@ function AccountNav({ pathname, collapsed, onToggleCollapsed, data }) {
                   key={item.id}
                   href={item.href}
                   className="rw-footer-link"
-                  target="_blank"
+                  target={item.href.startsWith("mailto:") ? undefined : "_blank"}
                   rel="noreferrer"
                   title={item.label}
                   aria-label={item.label}

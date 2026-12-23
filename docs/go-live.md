@@ -20,16 +20,12 @@ these things:
 - Do not set `CONSOLE_URL` on the website, so that no public page links to the console.
 - Set a low limit on organizations, as step 6 shows. A stranger can then make an account, but cannot connect a server.
 
-## Step 1: decide if the repository is private
+## Step 1: make the repository private
 
-The repository `degoke/geass` is public today, but [LICENSE](../LICENSE) says that the code is confidential. Decide this
-first, because the first release publishes from it.
+This step is done. The repository `degoke/geass` is private since 2026-12-23. This has these effects:
 
-To make it private: on GitHub, **Settings** > **General** > **Danger Zone** > **Change visibility**. Then these things
-change:
-
-- The **Support** link in the dashboard and the form in [SECURITY.md](../SECURITY.md) point at the GitHub issues of this
-  repository. Customers cannot open them. Use a support email address instead.
+- Customers cannot open the GitHub issues. The **Support** link in the dashboard, the documentation, and
+  [SECURITY.md](../SECURITY.md) use `support@rungeass.com`. Make this address in step 4.
 - The release has no signed build records, because GitHub has them only for public repositories, or with GitHub
   Enterprise Cloud. The release workflow skips that step. `SHA256SUMS` stays.
 - GitHub Actions minutes count against the limit of your plan.
@@ -70,7 +66,7 @@ A copy that somebody made while the repository was public stays with them.
 | AWS | Make a bucket and an IAM user for backups | A bucket name, a region, and an access key |
 | Google and GitHub sign-in (optional) | Make an OAuth app at each one | A client ID and a client secret for each |
 | Slack | Make an incoming webhook for your alerts channel | A webhook URL |
-| Support email | Make an address such as `support@rungeass.com` that you read | An address for the website and the dashboard |
+| Support email | Make the address `support@rungeass.com`, and send a test message to it | The address that the dashboard and the documentation show |
 
 The callback addresses are `https://console.rungeass.com/auth/api/callback/google` and
 `https://console.rungeass.com/auth/api/callback/github`.
@@ -204,8 +200,6 @@ restored a backup of the new one.
   [Rebuild a lost management server](rebuilding-the-management-server.md). The test on AWS used one customer with one
   server, and private DNS names. A customer who joined after the last snapshot does not come back. The server sends
   a snapshot each hour.
-- **Change the Support link** in `dashboard-ui/src/lib/platform-nav.js` to the support address, if the repository is
-  private.
 - **Use plain words in the dashboard.** About 60 labels still say "cluster", "node", or "pod".
 
 ## Before you open to everyone

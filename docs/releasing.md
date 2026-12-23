@@ -148,8 +148,6 @@ You need push access to `main` and tags. Nothing in these scripts pushes for you
 These are settings on GitHub rather than files, so a pull request cannot make them. Do them once, as an admin of
 `degoke/geass`:
 
-- **Private vulnerability reporting**, which [SECURITY.md](../SECURITY.md) tells reporters to use:
-  `gh api --method PUT repos/degoke/geass/private-vulnerability-reporting`
 - **Dependabot alerts and security updates**:
   `gh api --method PUT repos/degoke/geass/vulnerability-alerts` and
   `gh api --method PUT repos/degoke/geass/automated-security-fixes`
