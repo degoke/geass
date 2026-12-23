@@ -24,7 +24,7 @@ account. See [Add and remove people](/docs/getting-started/sign-in/#add-and-remo
 | `observer` | Workspace tokens with **Read only, with logs** | Read everything that a viewer can read, and also logs, deploy logs, runtime details, and variable names. Change nothing. Use it for a monitoring script or an AI agent that only watches. |
 | `viewer` | Members of your organization, and workspace tokens with **Read only** | Read the state of the platform. Change nothing, and read nothing sensitive. |
 
-A viewer sees service names and status, deployment history, usage, metrics, and cluster events. A viewer does not see
+A viewer sees service names and status, deployment history, usage, and metrics. A viewer does not see
 these items:
 
 - Variable values, secret names, domains, repositories, and the source code of functions.
@@ -74,7 +74,7 @@ You must sign in to the dashboard as an admin. A token cannot create, list, or r
 6. Click **Create token**.
 7. Copy the token from **Your new token**, and store it in your secret manager. Geass shows it only one time.
 
-A cluster can have at most 600 tokens, deploy hooks and approved command-line sign-ins included.
+An organization can have at most 600 tokens, deploy hooks and approved command-line sign-ins included.
 
 ### Use a token
 
@@ -127,7 +127,7 @@ curl -fsS -X POST -H "Authorization: Bearer $GEASS_TOKEN" https://geass.example.
 { "ok": true, "deployed": 2 }
 ```
 
-Geass deploys services first, then databases, then buckets. If the cluster does not have room for one item, the call
+Geass deploys services first, then databases, then buckets. If your servers do not have room for one item, the call
 stops there with `400` and the capacity shortfall. The items deployed before that point stay deployed.
 
 ### Deploy hooks
@@ -152,7 +152,7 @@ What the hook does depends on the service:
 - **A service built from a repository**: Geass builds the head of its branch again, and deploys the result. The hook
   answers `409` for a service that has no build yet, was never deployed, or pins a commit.
 - **An image or a function**: Geass deploys the pending changes of the service, as **Deploy changes** does in the
-  dashboard. If the cluster has no room, the hook answers `400` and deploys nothing.
+  dashboard. If your servers have no room, the hook answers `400` and deploys nothing.
 
 A service has one hook. To get a new URL, click **Delete hook**, and make a new hook. The old URL stops working
 immediately. The hook also shows in **Settings** → **Tokens** as `Deploy hook · <service> · <environment>`. There you
@@ -206,15 +206,15 @@ For a machine where nobody can approve a code, create a token under **Settings**
 `geass login --token-stdin`, or set `GEASS_URL` and `GEASS_TOKEN`. See [Command line](/docs/guides/command-line/).
 
 :::caution
-Approve only a code that you started yourself. Whoever started the request gets the token. An attacker can start a
+Approve only a code that you started yourself. Whoever started the request gets access as you. An attacker can start a
 sign-in and ask you to approve the code. To prevent this, do these things:
 
 - Compare the code character by character.
-- Keep the access at the recommended read-only level, unless the program must change things.
-- Select a short expiry.
+- For a program that must only read, use a read-only token instead.
 :::
 
-`geass logout` removes the token only from your machine. To end the token, revoke it in **Settings** → **Tokens**.
+`geass logout` removes the sign-in or token only from your machine. To end an API token, revoke it in **Settings** →
+**Tokens**.
 
 ## CI examples
 

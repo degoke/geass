@@ -9,26 +9,26 @@ By default, the services of one project cannot call the services or databases of
 - Geass itself.
 - Visitors who arrive through your domains.
 
-You can let other projects in, or open a project to all projects. A project that you create in the dashboard also cannot reach the servers of the cluster.
+You can let other projects in, or open a project to all projects. A project that you create in the dashboard also cannot reach your servers themselves.
 
 ## Before you start
 
 - Only admins can change network settings. Project tokens, observer tokens, and viewer tokens cannot.
-- Isolation works only when the cluster enforces it. K3s enforces it by default. Geass checks this, and shows the result in **Settings** → **Usage**. See [Check that the cluster enforces policies](#check-that-the-cluster-enforces-policies).
+- Isolation works only when the network of your servers enforces it. The server software that Geass installs enforces it by default. Geass checks this, and shows the result in **Settings** → **Usage**. See [Check that your servers enforce isolation](#check-that-your-servers-enforce-isolation).
 
 ## What is isolated by default
 
 The services and databases of a project accept connections only from these sources:
 
 - The project itself, in every environment, pull request environments included.
-- Geass and its add-ons. These include the ingress controller that brings in visitors, the metrics collector, the database managers, and the [sleep when idle](/docs/guides/scale-to-zero/) proxy.
+- Geass and its add-ons. They bring in visitors, collect metrics, manage databases, and wake services that [sleep when idle](/docs/guides/scale-to-zero/).
 - The projects that you allow.
 
 Isolation limits who can **reach** a project. It does not limit what the services of a project can reach. They can always reach these destinations:
 
 - Other services in the same project.
 - Other projects that allow them.
-- The cluster DNS.
+- Private DNS.
 - The internet.
 
 ## Let one project call another
@@ -56,14 +56,14 @@ The allow list covers every environment of both projects. You can allow up to 20
 
 While the switch is off, Geass ignores the allow list, and the dashboard clears it. If you turn the switch on again, the allow list is empty until you select projects again.
 
-## Keep services away from the cluster's machines
+## Keep services away from your servers
 
-By default, a service can open a connection to the servers that Geass runs on. A service does not need these connections, and they are a security risk. This switch closes them.
+By default, a service can open a connection to your servers themselves. A service does not need these connections, and they are a security risk. This switch closes them.
 
 The default value of the switch depends on the project:
 
 - **On** for projects that you create in the dashboard or the API.
-- **Off** for projects that existed before the switch, and for projects that you create with a manifest.
+- **Off** for projects that existed before the switch, and for projects that were not created in the dashboard or the API.
 
 To change the switch, do these steps:
 
@@ -71,21 +71,21 @@ To change the switch, do these steps:
 2. Turn **Keep this project's services away from the cluster's servers** on or off.
 3. Click **Save**. The change applies immediately, without a deploy.
 
-With the switch on, a connection from a service to the address of a server times out. A service can still reach other services, the cluster DNS, the internet, and machines that are not part of the cluster. When a server joins or leaves, Geass updates the rule within a few seconds.
+With the switch on, a connection from a service to the address of a server times out. A service can still reach other services, private DNS, the internet, and machines that are not connected to Geass. When a server joins or leaves, Geass updates the rule within a few seconds.
 
 A service that reaches something through the address of a server stops working. These are the usual cases:
 
 - A service calls its own public domain, and the DNS points directly at a server.
-- A service calls software that runs on the server itself, for example a database on the host.
+- A service calls software that runs on the server itself, for example a database that you installed there.
 
 To fix these cases, do one of these steps:
 
 - Call the other service by its private address. See [Let one project call another](#let-one-project-call-another).
-- Move the host software to a machine that is not part of the cluster.
+- Move that software to a machine that is not connected to Geass.
 - Turn off the switch for the project.
 
 :::note
-The switch was tested with the network plugin of K3s. Another network plugin might not obey it.
+The switch was tested with the network software that Geass installs on your servers. Other network software might not obey it.
 :::
 
 ## From the command line
@@ -116,11 +116,11 @@ Projects from before isolation was added have no network setting. A project with
 2. After the update, open **Settings** → **Network** of each project that receives calls, and select the callers.
 3. To keep the old behavior for a project, turn off **Keep this project's services private**.
 
-Projects from before the server block keep the block off. To turn it on, use the switch in [Keep services away from the cluster's machines](#keep-services-away-from-the-clusters-machines).
+Projects from before the server block keep the block off. To turn it on, use the switch in [Keep services away from your servers](#keep-services-away-from-your-servers).
 
-## Check that the cluster enforces policies
+## Check that your servers enforce isolation
 
-Isolation is a set of rules that the network of the cluster must enforce. A network that does not enforce them accepts them without an error. So Geass tests the cluster. The test runs a few minutes after Geass starts, and then one time each day. It takes less than one minute.
+Isolation is a set of rules that the network of your servers must enforce. A network that does not enforce them accepts them without an error. So Geass tests your network. The test runs a few minutes after Geass starts, and then one time each day. It takes less than one minute.
 
 **Settings** → **Usage** shows the result under **Network isolation**:
 
@@ -152,19 +152,16 @@ The receiving project is private and does not allow the caller. Open **Settings*
 Projects with no setting became private. See [Projects from before these settings](#projects-from-before-these-settings).
 
 **Visitors reach a service through its domain, but another project cannot.**
-This is expected. Visitors arrive through the ingress controller, which is always allowed.
-
-**Visitors time out after you moved to another ingress controller.**
-Geass allows only the ingress controller of K3s. Use that ingress controller, or turn off isolation for the project.
+This is expected. Geass brings in visitors, and Geass is always allowed.
 
 **A service cannot reach the address of a server after you turned on the server block.**
 This is expected. Call the other service by its private address, or turn off the switch for the project.
 
 **The Usage page says "Not enforced".**
-K3s on your servers enforces the rules.
+The rules have no effect, so do not rely on isolation. The server software that Geass installs enforces the rules by default.
 
 **The Usage page says "Unknown".**
-The test could not run. Usually the network of the cluster does not work at all.
+The test could not run. Usually the network between your servers does not work at all.
 
 **The dashboard says "project does not exist" when you save.**
 You selected a project that does not exist. Reload the page, and select again.

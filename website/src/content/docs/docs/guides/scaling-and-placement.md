@@ -1,6 +1,6 @@
 ---
 title: "Scaling and placement"
-description: "Scale a service with replicas and autoscaling, add servers with node pools, and place work with regions and tags. Includes the capacity check."
+description: "Scale a service with replicas and autoscaling, add servers with server pools, and place work with regions and tags. Includes the capacity check."
 ---
 
 Scaling decides how many copies of a service run, and how much each copy reserves. Placement decides which of your servers the copies run on. You scale with these tools:
@@ -10,7 +10,7 @@ Scaling decides how many copies of a service run, and how much each copy reserve
 - Autoscaling.
 - [Sleep when idle](/docs/guides/scale-to-zero/).
 
-When your servers are full, a [node pool](/docs/guides/node-pools/) can add servers for you. To place work, you give servers a region, a site, and tags. For data that must stay on certain servers, use [compliance tags](/docs/guides/compliance-tags/). Before anything new starts, Geass makes sure that there is room for it.
+When your servers are full, a [server pool](/docs/guides/node-pools/) can add servers for you. To place work, you give servers a region, a site, and tags. For data that must stay on certain servers, use [compliance tags](/docs/guides/compliance-tags/). Before anything new starts, Geass makes sure that there is room for it.
 
 ## Before you start
 
@@ -29,7 +29,7 @@ When your servers are full, a [node pool](/docs/guides/node-pools/) can add serv
 | **Site** | The provider or data center in a region, for example `hetzner-fsn1`. |
 | **Tag** | A label on a server that says what the server is for, for example `storage` or `gpu`. |
 | **Reserved tag** | A tag that keeps off the server all work that does not ask for the tag. |
-| **Compliance tag** | A reserved tag for data that must stay on certain servers, for example `hipaa`. See [Compliance node tags](/docs/guides/compliance-tags/). |
+| **Compliance tag** | A reserved tag for data that must stay on certain servers, for example `hipaa`. See [Compliance server tags](/docs/guides/compliance-tags/). |
 | **Required tag** | A tag on a project. All the work of the project must run on servers with this tag. |
 
 The names of regions, sites, and tags have these rules:
@@ -93,9 +93,9 @@ The number is 0 to 1000, and it applies immediately. A project token can scale t
 
 From a script, call `POST /api/v1/apps/<service>/scale` with `replicas`. To turn off autoscaling, call `PATCH /api/v1/apps/<service>` with `"autoscaling": "off"` and `"maxReplicas": 1`. See the [REST API](/docs/reference/rest-api/).
 
-## Scale the cluster
+## Scale your servers
 
-Replicas and autoscaling do not add servers. When the servers are full, new copies wait. A [node pool](/docs/guides/node-pools/) can fix this. An autoscaling pool does these things:
+Replicas and autoscaling do not add servers. When the servers are full, new copies wait. A [server pool](/docs/guides/node-pools/) can fix this. An autoscaling pool does these things:
 
 - It sees copies that cannot start because no server has room.
 - It creates a machine at a cloud, or joins a server of yours.
@@ -158,7 +158,7 @@ A reserved tag keeps new work off the server, unless the work asks for the tag. 
 
 Work that asks for a tag can run on any server with the tag, reserved or not. Work that asks for no tag never runs on a reserved server. Reserved servers are not in the totals of the **Usage** page. So the page shows less room than the machines have.
 
-A compliance tag works the same way. Geass also keeps the data copies of other projects off a compliance server. See [Compliance node tags](/docs/guides/compliance-tags/).
+A compliance tag works the same way. Geass also keeps the data copies of other projects off a compliance server. See [Compliance server tags](/docs/guides/compliance-tags/).
 
 ## Choose a project's region
 
@@ -172,7 +172,7 @@ A project runs only on servers in its region. A project without a region uses th
 - **Existing project.** Open the **Settings** of the project, and then **General**. Under **Project Info**, select a **Region**, and click **Update**. The services restart in the new region.
 - **Default region.** In **Settings** → **Usage**, under **Regions**, select a **Default region**. "No default (any node)" removes the default.
 
-You cannot change the region of a project that has a database in the cluster. The data stays in the region where Geass created it. The **Region** field says "Fixed, because this project has databases and their data stays on the nodes of the region they were created in." To move, create a new project in the other region.
+You cannot change the region of a project that has a database on your servers. The data stays in the region where Geass created it. The **Region** field says "Fixed: this project has databases." To move, create a new project in the other region.
 
 The dashboard refuses a region that no server has: "No node is in the eu region yet. Tag a node with it first".
 
@@ -197,7 +197,7 @@ Work can start on a server only when all of these are true:
 
 | Work | Region | Tags |
 | --- | --- | --- |
-| Services | The project, or the default region | **Run on**, and the required tags of the project. Services can also run on the **Ephemeral** servers of a [pool](/docs/guides/node-pools/#what-runs-on-a-pools-nodes). |
+| Services | The project, or the default region | **Run on**, and the required tags of the project. Services can also run on the **Ephemeral** servers of a [pool](/docs/guides/node-pools/#what-runs-on-a-pools-servers). |
 | Databases | The project | **Run on**, and the required tags of the project. Decided one time. Never on **Ephemeral** servers. |
 | Backups, restores, and database setup | The region of the database | Only the required tags of the project |
 | Builds and function schedules | The project | Only the required tags of the project |
@@ -208,9 +208,9 @@ Geass never moves running work. A change to the tags of a server applies when wo
 
 ### Where database volumes go
 
-With replicated storage, the data copies of a database stay in its region. Geass turns on replicated storage when the cluster gets a second server. A database gets up to three copies, one for each usable server in the region. The copies of a project that requires tags stay on servers with those tags. Geass keeps the copies of other projects off compliance servers.
+With replicated storage, the data copies of a database stay in its region. Geass turns on replicated storage when you connect a second server. A database gets up to three copies, one for each usable server in the region. The copies of a project that requires tags stay on servers with those tags. Geass keeps the copies of other projects off compliance servers.
 
-A new database in a region shows "Storage is starting" until the storage add-on is ready on every server of the region. See [Storage](/docs/guides/storage/).
+A new database in a region shows "Storage is starting" until replicated storage is ready on every server of the region. See [Storage](/docs/guides/storage/).
 
 ## The capacity check
 
@@ -226,7 +226,7 @@ The dashboard checks when you do one of these actions:
 - Set up a shared database server or the object storage server.
 - Change the size of the object storage server.
 
-Geass checks again when it creates the service or database. It never stops work that already runs, so a healthy service on a full cluster stays up.
+Geass checks again when it creates the service or database. It never stops work that already runs, so a healthy service stays up when your servers are full.
 
 Geass does not check a change to **Replicas** or autoscaling. If you add copies past the free room, the new copies wait. Look at the **Usage** page before you add copies.
 
@@ -234,9 +234,9 @@ Geass does not check a change to **Replicas** or autoscaling. If you add copies 
 
 The check multiplies the size by the number of copies. The dashboard uses **Replicas**, or **Scale up to** when it is larger. A highly available database counts three instances. The check then compares the total with the free CPU and memory of the servers that the work can use. It also makes sure that one copy fits on the largest of those servers.
 
-With an [autoscaling node pool](/docs/guides/node-pools/#the-capacity-check), Geass also asks if the work fits when the pool grows to its most servers. If it does, Geass lets the work in, and it waits for the new servers. Geass refuses the work when the pool is at its most, or when no pool can host the work.
+With an [autoscaling pool](/docs/guides/node-pools/#the-capacity-check), Geass also asks if the work fits when the pool grows to its most servers. If it does, Geass lets the work in, and it waits for the new servers. Geass refuses the work when the pool is at its most, or when no pool can host the work.
 
-The check is a sum, not an exact plan. Work can pass the check and still wait, if the free room is spread over many servers. The dashboard also counts a redeploy as new work. So on a nearly full cluster, the dashboard can refuse a redeploy. Make room free or lower the size, and try again.
+The check is a sum, not an exact plan. Work can pass the check and still wait, if the free room is spread over many servers. The dashboard also counts a redeploy as new work. So when your servers are nearly full, the dashboard can refuse a redeploy. Make room free or lower the size, and try again.
 
 ### The messages
 
@@ -255,7 +255,7 @@ When Geass refuses work after the dashboard check, the work shows **Unavailable*
 
 ## Add capacity
 
-1. Add a server. See [Connect a server](/docs/getting-started/add-servers/), or let an autoscaling [node pool](/docs/guides/node-pools/) add it. For a regional shortage, give the server the region and tags that the work needs.
+1. Add a server. See [Connect a server](/docs/getting-started/add-servers/), or let an autoscaling [server pool](/docs/guides/node-pools/) add it. For a regional shortage, give the server the region and tags that the work needs.
 2. Or make room free. Lower a size or the copies, delete work that you do not use, or turn off a reservation.
 3. Open **Settings** → **Usage**. The new server is **Ready** in the **Nodes** table when it can take work.
 
@@ -263,7 +263,7 @@ New room serves work that starts after you add it. Geass does not move running w
 
 ### Take a server out of use
 
-To stop new work on a server, cordon it. Open **Settings** → **Usage**, open the menu of the server in **Nodes**, and select **Cordon**. From a terminal, run `geass nodes cordon NODE`. The services on the server continue to run. A cordoned server shows **Cordoned**, and it is not in the totals. A pool never removes a server that you cordoned. To allow new work again, select **Uncordon**, or run `geass nodes uncordon NODE`. See [Cordon a server](/docs/guides/usage-and-capacity/#cordon-a-server).
+To stop new work on a server, open **Settings** → **Usage**, open the menu of the server in **Nodes**, and select **Cordon**. From a terminal, run `geass nodes cordon NODE`. The services on the server continue to run. The server then shows **Cordoned**, and it is not in the totals. A pool never removes this server. To allow new work again, select **Uncordon**, or run `geass nodes uncordon NODE`. See [Usage and capacity](/docs/guides/usage-and-capacity/#stop-new-work-on-a-server).
 
 To remove a server, open its menu in **Settings** → **Usage**, and select **Remove**. See [Usage and capacity](/docs/guides/usage-and-capacity/#add-or-remove-a-server). Data that is only on that server is lost.
 
@@ -280,10 +280,10 @@ The service has no server to run on. To read the reason, run `geass status APP`.
 No server has that region. Edit a server in **Settings** → **Usage** first.
 
 **You cannot change the region of a project.**
-The project has a database in the cluster. See [Choose a project's region](#choose-a-projects-region).
+The project has a database on your servers. See [Choose a project's region](#choose-a-projects-region).
 
 **A database in a region stays at "Storage is starting".**
-The storage add-on is not ready on every server of the region. See [Storage](/docs/guides/storage/) and [Troubleshooting](/docs/operations/troubleshooting/).
+Replicated storage is not ready on every server of the region. See [Storage](/docs/guides/storage/) and [Troubleshooting](/docs/operations/troubleshooting/).
 
 **A reserved server still runs other work.**
 A reservation keeps new work off. Work that was already there stays until it restarts.
@@ -295,20 +295,20 @@ The check counts what is reserved, not what is used. A redeploy counts the whole
 It appears only when servers in the region of the project have tags. Tag a server first.
 
 **A service waits after its project required tags.**
-No ready server in the region has all the required tags, or none has room. See [Compliance node tags](/docs/guides/compliance-tags/#troubleshooting).
+No ready server in the region has all the required tags, or none has room. See [Compliance server tags](/docs/guides/compliance-tags/#troubleshooting).
 
 **Replicas go back to your value after autoscaling changed them.**
 See the caution in [Autoscaling](#autoscaling).
 
 **Services wait, and no server is added.**
-Only a pool adds servers. If you have a pool, its region and tags must match the project, and it must be below its most servers. See [Node pools](/docs/guides/node-pools/#troubleshooting).
+Only a pool adds servers. If you have a pool, its region and tags must match the project, and it must be below its most servers. See [Server pools](/docs/guides/node-pools/#troubleshooting).
 
 ## Related
 
 - [Sleep when idle](/docs/guides/scale-to-zero/)
-- [Compliance node tags](/docs/guides/compliance-tags/)
+- [Compliance server tags](/docs/guides/compliance-tags/)
 - [Usage and capacity](/docs/guides/usage-and-capacity/)
-- [Node pools and autoscaling](/docs/guides/node-pools/)
+- [Server pools and autoscaling](/docs/guides/node-pools/)
 - [Connect a server](/docs/getting-started/add-servers/)
 - [High availability](/docs/operations/high-availability/)
 - [Storage](/docs/guides/storage/)

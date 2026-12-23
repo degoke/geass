@@ -90,7 +90,7 @@ Geass adds these variables for the resource that you select:
 | A bucket | `S3_ENDPOINT` | The endpoint |
 | A bucket | `S3_ACCESS_KEY_ID` | The access key |
 | A bucket | `S3_SECRET_ACCESS_KEY` | The secret key |
-| A bucket | `S3_BUCKET` | The bucket name as stored, for an in-cluster bucket `<project ID>.<environment>.<name>` |
+| A bucket | `S3_BUCKET` | The bucket name as stored. For a bucket on your servers, `<project ID>.<environment>.<name>` |
 
 A second reference with the same variable name replaces the first. So two Postgres databases cannot both be
 `DATABASE_URL`.
@@ -236,7 +236,7 @@ See the [REST API](/docs/reference/rest-api/) for authentication and errors.
 - The dashboard never receives the value of a secret. The **Variables** tab shows `••••••••`.
 - Plain variables are not secret. An admin can read them in the dashboard and through the API. A project token of that
   environment can also read them.
-- Geass keeps secret values in the control plane of your cluster. See [Security](/docs/operations/security/#where-they-live).
+- Geass keeps secret values encrypted on its own machines. See [Security](/docs/operations/security/#where-they-live).
 - [Templates](/docs/guides/templates/) never copy secret values. A saved template generates a new random value for
   each secret.
 
@@ -277,7 +277,7 @@ first secret one, restart its services. Later changes to a value do not.
 To list the variables in a running copy of a service, do these steps:
 
 1. Open the service, and select **Console**.
-2. In the **Pod** menu, select a copy.
+2. In the menu next to **Connect**, select a copy.
 3. Click **Connect**.
 4. Run `printenv | sort`.
 

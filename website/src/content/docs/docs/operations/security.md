@@ -3,9 +3,9 @@ title: "Security"
 description: "How Geass signs in people, tokens, the CLI, and agents, keeps secrets, isolates projects, and what it exposes, with a hardening checklist."
 ---
 
-This page describes how Geass protects what it manages, based on what the code does today. It also lists what you must
-still do yourself. Geass runs the control plane of your cluster and your dashboard on its own machines. Your workloads
-run on servers that you own, so part of the attack surface is yours:
+This page describes how Geass protects what it manages, based on what the product does today. It also lists what you must
+still do yourself. Geass runs your dashboard, and keeps your settings, on its own machines. Your services and their data
+are on servers that you own, so part of the attack surface is yours:
 
 - The operating system of your servers.
 - The network in front of your servers.
@@ -19,24 +19,24 @@ certification or an audit.
 | Surface | Protected by |
 | --- | --- |
 | Console and REST API | Your Geass account session, the command line's access token, or an API token. People are `admin` or `viewer`. Tokens can also be `observer` |
-| One customer and another | A control plane for each customer, with its own certificate authority. Customers share no network, no join token, and no credentials |
+| One customer and another | A separate part of Geass for each customer, with its own certificate authority. Customers share no network, no join token, and no credentials |
 | A deploy hook URL | A 160-bit secret in the path. The URL deploys one service and does nothing else. Geass refuses it as an API credential |
 | Writes from a browser | Same-origin check on every mutation. The `Origin` or `Referer` of the request must match the console host |
 | Writes from scripts | API tokens sent in a header, stored only as hashes |
 | Command line and agents | A device code that the person approves in the console, then an access token that acts as that person. The MCP server acts as that token |
-| Project to project traffic | A network policy for each project environment (on by default) |
-| Where the data of a project runs | Compliance tags: everything that the project runs goes to the tagged nodes, and an admission policy is the backstop |
-| Cloud metadata service | A network policy that blocks `169.254.0.0/16` from every project environment |
-| The machines of the cluster | A network policy that blocks every node address, with the API of the control plane left open. On for projects created in the dashboard or the API. Optional for older projects |
-| One project that uses all the room | Optional for each project: a quota on the CPU, memory, disk, and pods of the project, of each environment, or both |
-| Metrics and log stores | Network policies that admit only the platform |
-| Object storage server | A network policy. It opens the S3 port to every project, opens the Garage admin port only to the platform, and closes every other port |
-| HTTPS certificates | cert-manager and Let's Encrypt, after you give Geass a contact email |
-| Secrets | Kept in the control plane of your cluster, on Geass machines |
+| Project to project traffic | Network rules for each project environment (on by default) |
+| Where the data of a project runs | Compliance tags: everything that the project runs goes to the tagged servers, and a second check refuses anything else |
+| Cloud metadata service | A network rule that blocks `169.254.0.0/16` from every project environment |
+| Your servers | A network rule that blocks the address of every server, with the Geass API left open. On for projects created in the dashboard or the API. Optional for older projects |
+| One project that uses all the room | Optional for each project: a quota on the CPU, memory, disk, and number of containers of the project, of each environment, or both |
+| Metrics and log stores | Network rules that admit only Geass |
+| Object storage server | Network rules. They open the S3 port to every project, open the Garage admin port only to Geass, and close every other port |
+| HTTPS certificates | Let's Encrypt |
+| Secrets | Kept on Geass machines, apart from the secrets of other customers |
 | Outbound webhooks | Signed with a secret for each webhook. Private and loopback addresses refused |
 | GitHub webhooks into Geass | HMAC-SHA256 signature check |
 | Geass reporting to GitHub | The short-lived installation token of the GitHub App, with write access only to commit statuses, deployments, and pull requests. One switch for each project turns it off |
-| Machines Geass creates at a cloud | A connection that belongs to the cluster and that only an admin can use. Credentials limited to a separate project or account. A cap on the nodes of each pool. An SSH key and a host key that Geass makes. Geass checks the host key before it sends the join token, and a node waits if Geass cannot check the key. A firewall that Geass makes at the cloud, which Geass never opens wider when the addresses of the control plane are unknown. The connection, region, and pool of a node cannot be edited after Geass makes the node |
+| Machines Geass creates at a cloud | A connection that belongs to your organization and that only an admin can use. Credentials limited to a separate project or account. A cap on the servers of each pool. An SSH key and a host key that Geass makes. Geass checks the host key before it sends the join token, and a server waits if Geass cannot check the key. A firewall that Geass makes at the cloud, which lets in SSH and the traffic between your servers. See [Ports on your servers](#ports-on-your-servers). The connection, region, and pool of a server cannot be edited after Geass makes the server |
 | Servers you bring | Your OS, your firewall, SSH keys that you supply |
 
 ## Authentication
@@ -46,10 +46,10 @@ certification or an audit.
 People sign in to the console only with their Geass account. The console has no passwords of its own. See
 [Sign up and sign in](/docs/getting-started/sign-in/). These measures protect the sign-in:
 
-- **One front door.** The browser talks only to the console. The console reads your session, finds the cluster of your
-  active organization, and sends the request on to that cluster's dashboard. You cannot reach a cluster that your
-  session does not name.
-- **A short-lived signed token for each request.** With each request, the console gives the cluster's dashboard a token
+- **One front door.** The browser talks only to the console. The console reads your session, finds your active
+  organization, and sends the request on to the dashboard of that organization. You cannot reach an organization that
+  your session does not name.
+- **A short-lived signed token for each request.** With each request, the console gives the dashboard a token
   that names the person, the organization, and the role. The token is valid for one minute. Each organization has its
   own key. A dashboard refuses a token for another organization, an old token, or a token with a wrong signature.
 - **A role is the role in your organization.** An owner or an admin of your organization is an admin. A member is a
@@ -57,8 +57,8 @@ People sign in to the console only with their Geass account. The console has no 
   removal applies within 15 seconds.
 - **The session cookie stays with the console.** The console does not send your session cookie to the dashboard.
 - **Leaving.** When a person leaves or is removed, Geass revokes the API tokens that the person made.
-- **Two-factor sign-in and passkeys.** Each person can turn on a code from an authenticator app after the password, and
-  add passkeys. See [Protect your account](/docs/getting-started/sign-in/#protect-your-account).
+- **Two-factor sign-in and passkeys.** Each person can turn on a code from an authenticator app, and add
+  passkeys. See [Protect your account](/docs/getting-started/sign-in/#protect-your-account).
 
 Geass checks open streams and terminals again about every 15 seconds. A person who signed out, or a token that was
 revoked, loses what they had open within about 20 seconds. A terminal says `Your session ended` before it closes.
@@ -75,10 +75,10 @@ Geass stores only a SHA-256 hash of the secret. It compares in constant time, an
 token only one time. Workspace tokens are `admin`, `observer`, or `viewer`. A project token can act on one environment of
 one project, through a fixed list of endpoints. A project token cannot create resources, open terminals, or change
 settings. Tokens can expire (up to ten years, or never). You can revoke a token immediately. Only a signed-in admin can
-create, list, or revoke tokens, or approve a device code.
+create, list, or revoke tokens.
 
-A token is not tied to the account of the admin who created it. Thus, when you remove a person from your organization,
-the tokens of that person are not revoked. Revoke them under **Settings** → **Tokens**.
+When a person leaves your organization or is removed, Geass deletes the tokens that the person made. Before you remove a
+person, replace the tokens that your scripts use.
 
 The secret of a deploy hook is in a URL, where proxies and logs can see it. For this reason, a deploy hook does little:
 
@@ -89,11 +89,11 @@ The secret of a deploy hook is in a URL, where proxies and logs can see it. For 
 
 Anyone who has the URL can deploy that service. Thus, treat the URL like a token, and delete the hook if it might have
 leaked. A hook answers one time every 30 seconds. Thus, a leaked URL in a loop cannot stop builds from finishing. The request
-log of the operator redacts the path, but a reverse proxy in front of the operator might not.
+log of Geass redacts the path, but a reverse proxy in front of Geass might not.
 
 ### Roles
 
-A viewer sees a redacted copy of the platform. A viewer does not see these items:
+A viewer sees a redacted copy of what you run. A viewer does not see these items:
 
 - Variable values.
 - The hostnames of services.
@@ -104,10 +104,10 @@ A viewer sees a redacted copy of the platform. A viewer does not see these items
 - Logs, terminals, or secrets.
 
 The one exception is the clouds that create machines. A viewer sees the name and cloud of each connection, and if the
-connection works. A viewer also sees the pools and their nodes. But a viewer does not see the cloud account or what the
+connection works. A viewer also sees the pools and their servers. But a viewer does not see the cloud account or what the
 cloud said (an admin reads that), and never sees a credential. A viewer cannot change anything.
 
-An observer is a role that only a token can have. An observer sees the same redacted copy. It also reads logs, pods, deploy
+An observer is a role that only a token can have. An observer sees the same redacted copy. It also reads logs, replicas, deploy
 logs, and variable names, and it changes nothing. Everything else needs an admin. For the details, see
 [People and API tokens](/docs/guides/users-and-tokens/#roles).
 
@@ -125,32 +125,21 @@ opened in the last five minutes.
 ## The command line and AI agents
 
 The [`geass` command line](/docs/guides/command-line/) and the [MCP server](/docs/guides/mcp-server/) are clients of the
-[`/api/v1` API](/docs/reference/rest-api/). They add no new way to act on the cluster. Each one does what its token can do,
+[`/api/v1` API](/docs/reference/rest-api/). They add no new way to act on your servers. Each one does what its token can do,
 through the same checks as any other API call.
 
 ### Signing in with a device code
 
-`geass login` starts a sign-in with `POST /api/v1/auth/device`, which needs no credentials. The command shows you a code.
-A signed-in admin approves the code on the dashboard page `/device`. The admin selects these items:
+`geass login` shows you a code and opens the page `/auth/device` of the console. You sign in to your Geass account, check
+the code, and click **Approve**. The command line then acts as you, with your role in the organization. It renews its
+access by itself. It stops working when you leave the organization or someone removes you.
 
-- The access. Read only with logs is the recommended option and the default.
-- A lifetime of 7, 30, or 90 days.
+The code is valid for 30 minutes. Only a signed-in person can approve it. A token cannot approve a code, so a leaked token
+cannot make a different token that outlives it.
 
-The command line polls the server. After the approval, the command line gets a workspace token one time. These measures
-protect the sign-in:
-
-- Only a signed-in admin session can approve. A token cannot approve, even the token of an admin. Thus, a leaked token
-  cannot make a different token that outlives it.
-- A request lives 10 minutes, in the memory of the operator. An admin can approve it one time.
-- At most 100 requests are pending. One address can start 10 requests a minute. The operator counts the address of the
-  connection and does not read `X-Forwarded-For`. Thus, behind a proxy, all clients share that count.
-- The user code is eight letters with no vowels. The device code that collects the token is 32 random bytes.
-- An approval writes the line `Approved a command-line sign-in` to the operator log, with the token ID, role, client name,
-  and approver.
-
-These measures do not protect against an admin who approves a code that they did not start. The holder of the device code
-gets the token. The program that started the sign-in selects the name that the approval page shows. Approve a code only
-when it matches the code on your own terminal. Keep the access at read only, unless the program must change things.
+These measures do not protect against a person who approves a code that they did not start. The holder of the code gets
+access as that person. Approve a code only when it matches the code on your own terminal. For a program that must only
+read, use a read-only token. See [API tokens](#api-tokens).
 
 ### Where the command line keeps its token
 
@@ -158,8 +147,8 @@ The command line stores logins in `config.json` in the `geass` folder of your us
 `~/.config/geass/config.json` on Linux), or at the path in `GEASS_CONFIG`. It creates the folder with mode `0700` and the
 file with mode `0600`. It writes the token in plain text, so protect the file as you protect an SSH key.
 
-- `geass logout` removes the saved token only from the file. The token stays valid until it expires or you revoke it in
-  **Settings** → **Tokens**.
+- `geass logout` removes the saved sign-in or token from the file. An API token stays valid until it expires or you revoke
+  it in **Settings** → **Tokens**.
 - `geass config get-contexts --json` shows saved logins without their tokens.
 - A `GEASS_TOKEN` environment variable or `--token` flag overrides the saved token. Then the command line does not use the
   file.
@@ -185,11 +174,11 @@ can read might contain sensitive text.
   agent that deploys a single environment. Give an `admin` token only when you accept that the agent can create services
   and change anything that the tools expose. Deletion needs `--allow-delete`.
 
-Nothing records which agent called which tool. The operator log shows the method, path, and status of each API request,
+Nothing records which agent called which tool. The Geass log shows the method, path, and status of each API request,
 not the caller. Geass updates the `Last used` time of the token in **Settings** → **Tokens** at most one time every 10
 minutes. Give each agent its own token, so that you can revoke one token without the others.
 
-An agent with an admin token can also run [node pools](/docs/guides/node-pools/). The agent can do these things:
+An agent with an admin token can also run [server pools](/docs/guides/node-pools/). The agent can do these things:
 
 - Read the pools and the connections of the clouds.
 - List the sizes of a cloud.
@@ -208,7 +197,7 @@ Also, a pool cannot be made without `max_nodes`, its cap. The tools also have th
 
 Nobody can give an agent a secret that it could leak, and the agent cannot select which of your accounts to spend. But the
 agent can still spend up to the cap of every pool that it makes, on a connection that already exists. Thus, give an agent
-an admin token only when you accept that cost. See [MCP tools](/docs/reference/mcp-tools/#node-pools-and-clouds).
+an admin token only when you accept that cost. See [MCP tools](/docs/reference/mcp-tools/#server-pools-and-clouds).
 
 ### Cross-site requests and headers
 
@@ -252,31 +241,31 @@ These paths work without a sign-in:
 
 All other paths under `/api/` need a session or a token.
 
-For every service with **HTTPS** on, cert-manager asks Let's Encrypt for a certificate. A contact email is optional.
-See [Check the certificate issuer](/docs/getting-started/connect-domain/#1-check-the-certificate-issuer). Let's Encrypt must reach your server on 80/tcp to validate a hostname.
+For every service with **HTTPS** on, Geass asks Let's Encrypt for a certificate.
 
 ### Ports on your servers
 
 | Port | Used for | Who should reach it |
 | --- | --- | --- |
-| 80/tcp, 443/tcp | Your services through Traefik. Let's Encrypt validates hostnames on 80 | The internet, if you publish services |
+| 80/tcp, 443/tcp | Your services. Let's Encrypt validates hostnames on 80 | The internet, if you publish services |
 | 22/tcp | SSH, used to connect servers and for your own access | You, and Geass |
-| 10250/tcp | kubelet | Your other servers |
-| 8472/udp | Overlay network (VXLAN) | Your other servers |
+| 10250/tcp | The Geass agent on the server | Your other servers |
+| 8472/udp | The network between your servers (VXLAN) | Your other servers |
 
-Your servers need no inbound port for the control plane. The agent on each server opens an outbound connection to the
-control plane. Logs, terminals, and metrics reach your servers through that connection.
+Geass manages your services without an inbound port on your servers. The Geass agent on each server opens an outbound
+connection to Geass. Logs, terminals, and metrics reach your servers through that connection.
 
-For a machine that Geass creates at a cloud, Geass also makes a firewall at the cloud. This firewall lets in SSH and the
-kubelet port (10250/tcp) only from the addresses that the cluster needs. When Geass knows no such address, the firewall
-lets in SSH from anywhere. This is safe only because the machine accepts nothing but the key of the cluster. See
+For a machine that Geass creates at a cloud, Geass also makes a firewall at the cloud. This firewall lets in SSH and
+port 10250/tcp only from the addresses that Geass and your servers need. When Geass knows no such address, the firewall
+lets in SSH from anywhere. The machine accepts only the SSH key of your organization. When your servers are at more than
+one site, the AWS firewall also lets in port 8472/udp from anywhere. To limit it, use a security group of your own. See
 [Cloud connections for machines](/docs/guides/connectors/clouds/#what-geass-makes-at-the-cloud).
 
 ## Secrets
 
 ### Where they live
 
-Geass keeps everything secret in the control plane of your cluster:
+Geass keeps these secrets on its own machines, apart from the secrets of other customers:
 
 - The session key of the dashboard.
 - API token hashes.
@@ -291,13 +280,13 @@ Geass keeps everything secret in the control plane of your cluster:
 - The key and host keys of those machines.
 
 - **Sealed app secrets.** The dashboard and the command line seal each app secret and shared secret with the public
-  key of your servers, before they send it. The control plane stores only the sealed value. Only your servers can open
-  it.
-- **At rest.** The control plane encrypts every secret in its datastore with a key for your cluster. The key is not in
-  the datastore and not in its backups, so a copy of the datastore does not show a secret.
-- **While Geass runs.** Geass manages your databases, connections, and domains. Thus, the control plane and the
-  operator read the secrets that this work needs, such as database passwords, on Geass machines. They cannot open a
-  sealed app secret.
+  key of your servers, before they send it. Geass stores only the sealed value. Only your servers can open it.
+- **At rest.** Geass encrypts every secret that it stores with a key for your organization. The key is not in
+  the store and not in its backups, so a copy of the store does not show a secret.
+- **While Geass runs.** Geass manages your databases, connections, and domains. Thus, Geass reads the secrets that
+  this work needs, such as database passwords, on Geass machines. It stores no key that opens a sealed app secret. But an
+  opened secret is in the container of your app, and Geass can run commands in your containers. Thus, sealed secrets
+  protect the stored copy. They do not protect against Geass itself.
 - **In the API.** Geass never returns secret values. The dashboard sends the names of secret keys, never their values,
   and viewers do not even get the names. Plain configuration is not a secret: admins, observers, and project tokens read
   its values.
@@ -307,112 +296,109 @@ Geass keeps everything secret in the control plane of your cluster:
 - **Function schedules.** A function that is a handler, or that has schedules, gets a random token in the environment
   variable `GEASS_TRIGGER_TOKEN`. Each scheduled run sends the token in the `x-geass-trigger-token` header. The function
   compares the token in constant time to tell a scheduled call from a visitor. Anyone who can read that token can forge a
-  scheduled call. The token travels inside the
-  cluster as plain HTTP, like all traffic between services.
+  scheduled call. The token travels between your servers as plain HTTP, like all traffic between services.
 - **In transit.** Geass serves your dashboard over HTTPS.
 
 :::caution
-Do not turn off isolation for a project that has databases. The password of an in-cluster database that Geass creates is random, and the MySQL root password is the same
-value. But a database made by an earlier release keeps the password that it started with. Geass derived that password from
-the name of the database. Anyone who knows the name of such a database and can reach its port
-has its password. [Network isolation](/docs/guides/network-isolation/), and ports that you do not publish, protect these
-databases.
+Do not turn off isolation for a project that has databases. The password of a database that Geass creates on your servers is
+random, and the MySQL root password is the same value. But a database made by an earlier release keeps the password that it
+started with. Geass derived that password from the name of the database. Anyone who knows the name of such a database and can
+reach its port has its password. [Network isolation](/docs/guides/network-isolation/), and ports that you do not publish,
+protect these databases.
 :::
 
 ### Who can read them
 
 An admin cannot read secret values through the dashboard. But an admin can open a terminal in a running service and read
-its environment. Root on one of your servers can read the secrets of the workloads on that server. The operator has
-access to the secrets in the whole cluster (see the next section).
+its environment. Root on one of your servers can read the secrets of the services on that server. Geass has
+access to all the secrets that it keeps for your organization (see the next section).
 
-## What the operator can do in your cluster
+## What Geass can do on your servers
 
-Your Geass operator and your dashboard run on Geass machines, beside your control plane. The operator has admin access
-to your cluster, and no access to the cluster of another customer. It can read and write every secret, and run commands
-in every container of your cluster.
+Geass manages your servers from Geass machines. The part of Geass that does this works for your organization only. It
+has admin access to everything that Geass runs on your servers, and no access to the servers of another customer. It can
+read and write every secret, and run commands in every container on your servers.
 
-Geass also installs the add-ons of Geass on your servers: cert-manager, monitoring, Longhorn, logging, the scale-to-zero
-add-on, and some database engines. Thus, review the add-ons that you turn on. Geass uses admission policies for
-compliance tags (see [Keeping a project's data on chosen nodes](#keeping-a-projects-data-on-chosen-nodes)). These
-policies apply only to the projects that Geass manages.
+Geass also installs its own software on your servers: HTTPS certificates, monitoring, replicated storage, logs, sleep
+when idle, and some database engines. Thus, review the add-ons that you turn on. Geass also refuses work that breaks the
+rules of a compliance tag (see [Keep a project's data on chosen servers](#keep-a-projects-data-on-chosen-servers)). These
+rules apply only to the projects that Geass manages.
 
-Services that you deploy get no special access to the cluster. Their containers hold the default credential of their
+Services that you deploy get no special access to Geass. Their containers hold the default credential of their
 environment, and Geass gives that credential no extra rights. Functions hold no credential. Geass does not change the user
 that a container runs as. Thus, a container runs as the user that its image specifies, including root.
 
 ## Network isolation
 
-Without network policies, every service in the cluster can reach every other service. Geass applies these policies
+Without network rules, every service on your servers can reach every other service. Geass applies these rules
 automatically:
 
-- **Project isolation.** Every project environment gets a policy. Only these can reach its services:
+- **Project isolation.** Every project environment gets a rule. Only these can reach its services:
   - The environments of the project itself.
   - The projects that you list.
-  - The platform, which includes the database operators, monitoring, and the scale-to-zero proxy.
+  - Geass itself, which includes the software for databases, monitoring, and sleep when idle.
 
-  This is the default. A project with **Keep this project's services private** off is open to every service in the
-  cluster. For the details, see [Network isolation](/docs/guides/network-isolation/).
-- **Cloud metadata.** Every project environment gets a policy that lets services reach everything except
-  `169.254.0.0/16`. Thus, a service cannot read the instance credentials of the machine that it runs on. The policy
+  This is the default. A project with **Keep this project's services private** off is open to every service on your
+  servers. For the details, see [Network isolation](/docs/guides/network-isolation/).
+- **Cloud metadata.** Every project environment gets a rule that lets services reach everything except
+  `169.254.0.0/16`. Thus, a service cannot read the instance credentials of the machine that it runs on. The rule
   applies whether the project is isolated or not.
-- **The machines of the cluster.** A project can turn on **Keep this project's services away from the cluster's
-  servers**. This setting adds the addresses of every node to the exceptions of the cloud metadata policy. Thus, a service
-  cannot open a connection to the kubelet of a node or to the metrics of the host. The API of the control plane stays
-  open, because Postgres databases use it. The setting
-  is on for new projects, and off for projects that existed before it. Geass keeps it in step with the nodes. See
-  [Network isolation](/docs/guides/network-isolation/#keep-services-away-from-the-clusters-machines).
+- **Your servers.** A project can turn on **Keep this project's services away from the cluster's
+  servers**. This setting also blocks the address of every server. Thus, a service cannot open a connection to the Geass
+  agent of a server or to the metrics of the host. The Geass API stays open, because Postgres databases use it. The setting
+  is on for new projects, and off for projects that existed before it. Geass updates the rule when your servers change. See
+  [Network isolation](/docs/guides/network-isolation/#keep-services-away-from-your-servers).
 - **Project limits.** A project can cap what it asks for as a whole, and what each of its environments asks for. The
   limits are off by default. See [Project limits](/docs/guides/project-limits/).
-- **A check that policies are enforced.** All of this depends on a network plugin that acts on policies. Geass tests the
-  plugin, and **Settings** → **Usage** says **Not enforced** when the plugin does not act on them. See
-  [Network isolation](/docs/guides/network-isolation/#check-that-the-cluster-enforces-policies).
-- **Telemetry.** The Prometheus and log stores have no login, and they hold the data of every project. Thus, Geass limits
-  them to the platform with network policies.
-- **Object storage.** The object storage server of the cluster gets a network policy:
+- **A check that the rules work.** All of this depends on a network that enforces the rules. Geass tests the network, and
+  **Settings** → **Usage** says **Not enforced** when the network does not enforce them. See
+  [Network isolation](/docs/guides/network-isolation/#check-that-your-servers-enforce-isolation).
+- **Metrics and logs.** The metrics store and the log store have no login, and they hold the data of all your projects.
+  Thus, Geass limits them to itself with network rules.
+- **Object storage.** The object storage server gets network rules:
   - Its S3 port (8333 for SeaweedFS, 3900 for Garage) is open to every project, because apps reach their buckets through
     it. The login of each project limits the project to its own bucket.
-  - The Garage admin port, 3903, is open only to the platform. The operator uses this port to make buckets and keys.
+  - The Garage admin port, 3903, is open only to Geass, which uses it to make buckets and keys.
   - Every other port is closed.
 
-  The server also closes those ports itself, so the policy is a second lock. SeaweedFS listens on localhost, and a
-  forwarder container publishes S3. The other Garage ports are closed. When you remove the server, Geass removes the policy.
+  The object storage server also closes those ports itself, so the rules are a second lock. When you remove the object
+  storage server, Geass removes the rules.
 
-Policies help only if the network plugin enforces them. The default K3s plugin enforces them.
+These rules help only if the network of your servers enforces them. The network that Geass installs by default enforces them.
 
-## Keeping a project's data on chosen nodes
+## Keep a project's data on chosen servers
 
-Network isolation limits who can talk to a project. Compliance tags limit which machines the project runs on. You mark a
-node tag, such as `hipaa`, as a **compliance tag** on the nodes that qualify. A compliance tag is always reserved, so the
-work of other projects does not go to those nodes. Then you set the tag as a required tag on the project. After that, these
+Network isolation limits who can talk to a project. Compliance tags limit which servers the project runs on. You mark a
+tag, such as `hipaa`, as a **compliance tag** on the servers that qualify. A compliance tag is always reserved, so the
+work of other projects does not go to those servers. Then you set the tag as a required tag on the project. After that, these
 rules apply:
 
-- The operator sends everything that the project runs to the tagged nodes: services, databases, buckets, builds, and the
+- Geass sends everything that the project runs to the tagged servers: services, databases, buckets, builds, and the
   jobs that back them up and restore them. The schedules of its functions also run there.
-- An admission policy refuses a new workload of the project that does not ask for the tagged nodes, or that names its
-  own node. This policy is the backstop for workloads that Geass did not create.
-- A second policy adds the tags to workloads that the database operators that Geass runs create themselves. Thus, these
-  workloads go to the tagged nodes, and the first policy does not refuse them. An example is the copies of the MariaDB
-  operator. This policy only narrows where a workload can go. It needs K3s 1.36 or later.
-- With Longhorn, Geass keeps the copies of the database volumes of a project on the tagged nodes. Geass keeps the volume copies of other projects off
-  compliance nodes. The same rule applies to the volume of the object storage server itself. That volume keeps its copies
-  on the nodes that have the tags that the server was set up with.
+- A second check refuses new work of the project that does not ask for the tagged servers, or that names its own server.
+  This check is the backstop for work that Geass did not create.
+- Geass adds the tags to work that the database software creates itself, for example the copies of a MariaDB database.
+  Thus, this work also goes to the tagged servers.
+- With replicated storage, Geass keeps the copies of the database volumes of a project on the tagged servers. Geass keeps
+  the volume copies of other projects off compliance servers. The same rule applies to the volume of the object storage server itself. That volume keeps its copies
+  on the servers that have the tags that the object storage server was set up with.
 - Geass does not ship the logs of the project to the shared log store. Thus, Geass does not keep their history, and the
-  logs stay on the nodes. Live logs still work.
+  logs stay on the servers. Live logs still work.
 - A project with databases cannot take a tag that its databases are not on. Geass refuses for the project a shared database
-  server, or the cluster object storage server, that does not run on tagged nodes.
+  server, or the object storage server, that does not run on tagged servers.
 
 Compliance tags do not do these things:
 
 - Move data that is already in a different location.
-- Protect against a compromised node.
-- Cover data outside the cluster: buckets in AWS S3, PlanetScale databases, and the backups that a project writes to S3.
-  The backup jobs run on the tagged nodes, but they write to your bucket.
+- Protect against a compromised server.
+- Cover data outside your servers: buckets in AWS S3, PlanetScale databases, and the backups that a project writes to S3.
+  The backup jobs run on the tagged servers, but they write to your bucket.
 
 See [Compliance tags](/docs/guides/compliance-tags/).
 
 :::caution
-Build only repositories that you trust. Repository builds run with Kaniko, and the isolation policies treat a build as
-part of the platform. A Dockerfile can run any command. A build runs as root.
+Build only repositories that you trust. The isolation rules treat a build as part of Geass. A Dockerfile can run any
+command. A build runs as root.
 :::
 
 ## Outbound webhooks
@@ -425,8 +411,7 @@ Deliveries always refuse loopback and link-local addresses. Deliveries also refu
 address space). Geass checks the address when
 it makes the connection, which stops DNS tricks. Deliveries use no proxy and follow no redirects.
 
-[Alert](/docs/guides/alerts/) channels are different. Alertmanager connects to Slack and to the mail
-server, so that guard does not apply to it. When you save a channel, Geass refuses a host that is, or resolves to, a
+[Alert](/docs/guides/alerts/) channels are different. A separate alert sender connects to Slack and to the mail
 loopback, link-local, or private address. Private addresses are refused unless they are allowed. Geass cannot see a name
 that resolves to a different address later. Geass keeps the secrets of the channels (the Slack URLs and the mail password)
 as secrets. Only a signed-in admin, never a token, can see or change the
@@ -464,7 +449,7 @@ and the owner must approve them in GitHub. Until the owner approves them, the re
 on the project, and viewers do not see it.
 
 AWS and PlanetScale connections belong to one project, and only that project can use them. The Cloudflare and GitHub
-credentials belong to the whole cluster. A connection for machines also belongs to the cluster, but a project can never
+credentials belong to your whole organization. A connection for machines also belongs to your organization, but a project can never
 use it. Geass refuses a pool or a server that names a connection scoped to a project. Only an admin can make, change, or
 use a connection for machines. An AWS connection that holds buckets never creates machines, because it does not have the
 purpose Compute. Make a separate connection with its own key. The AWS keys for each bucket that Geass gives to apps reach
@@ -474,21 +459,21 @@ only their own bucket.
 
 For a machine that it creates, Geass does not depend on a key that you made, or on trust in an address:
 
-- **One SSH key for the cluster.** Geass makes it the first time that it needs one, and keeps it in the control
-  plane. Only the **public** half goes onto a machine, in its cloud-init. Anyone who can read the secrets of the control
-  plane can read the private half and log in to every machine that a pool made.
+- **One SSH key for your organization.** Geass makes it the first time that it needs one, and keeps it on Geass
+  machines. Only the **public** half goes onto a machine, in its cloud-init. Anyone who can read the secrets that Geass
+  keeps for you can read the private half and log in to every machine that a pool made.
 - **A host key for each machine.** Geass makes it, puts it on the machine in the same cloud-init, and keeps it.
   Before Geass sends anything, it checks the host key of the machine against this key. Thus, the
   join token can reach only that machine. For a server that you bring, this pinning is optional. Here, Geass does it for
-  you. The host key identifies one machine, so its private half in the user data of the machine is not a cluster secret.
+  you. The host key identifies one machine, so its private half in the user data of the machine is not a secret of your organization.
 - **No join token in user data.** The user data of a machine can be read from inside the machine and from the API of the
   cloud. Geass puts only the public key, the host key, and the hostname there. Geass sends the join token over SSH when it
-  installs K3s. As for any worker, the token is in the install command. Local users on the new machine can see it while the
+  installs its software. As for any server, the token is in the install command. Local users on the new machine can see it while the
   command runs.
 - **A login of its own.** The cloud-init creates the user `geass` with passwordless `sudo`, and turns off password login.
 - **Deletion is limited to what Geass can name.** Geass deletes a machine only by the ID that the cloud gave it and that
-  Geass recorded for a node. Geass lists machines only by labels that carry the identity of this cluster. Thus, Geass never
-  touches a second Geass cluster in the same account. The deletion of a machine that no node owns is **opt-in**. A pool
+  Geass recorded for a server. Geass lists machines only by labels that carry the identity of your organization. Thus, Geass never
+  touches the machines of another organization in the same account. The deletion of a machine that belongs to no server is **opt-in**. A pool
   does it only when you select **Delete** in **Machines no node owns**, and then only for a machine that nothing has owned for 20 minutes. The
   default is to report the machine.
 - **The pool and you cap the money.** A pool cannot be made without **Most nodes**. When three machines in sequence fail to
@@ -497,8 +482,11 @@ For a machine that it creates, Geass does not depend on a key that you made, or 
 
 ## SSH and joining servers
 
-Geass joins a server over SSH, as root or a sudoer, with a private key that you give it. Geass does not
-verify the SSH host key of the server unless you pin it. Thus, by default, Geass cannot tell if the address now points at a
+When you run the command from the console on a server, Geass does not connect to the server over SSH. The command works
+one time, for one hour.
+
+When you add a server from the command line, Geass joins it over SSH, as root or a sudoer, with a private key that you
+give it. Geass does not verify the SSH host key of the server unless you pin it. Thus, by default, Geass cannot tell if the address now points at a
 different machine.
 
 To pin the key, give Geass the host key of the machine (see
@@ -506,19 +494,20 @@ To pin the key, give Geass the host key of the machine (see
 machine before it sends a command or the join token. Without a pinned key, join only servers whose network path you trust.
 Use a key made for this purpose, and prefer a private network.
 
-The join token of your cluster lets a machine join the cluster. Geass keeps it, and gives it only to the servers that it
-connects. A machine that Geass creates is different. See [Machines Geass creates](#machines-geass-creates).
+The join token of your organization lets a machine join your servers. Geass keeps it, and gives it only to the servers that it
+connects. The command from the console also gives the token to your server. A machine that Geass creates is different. See [Machines Geass creates](#machines-geass-creates).
 
 ## Auditing
 
+Geass keeps its log on Geass machines. You cannot read it in the dashboard yet. It holds these records:
+
 - **Terminals.** When someone opens a terminal in a service, Geass creates a console session record. It records who
-  opened the terminal (`token:<name>` for a token), which copy of the service and container, the command, and a timeout of five minutes. The
-  operator log also records when each terminal opens and closes. Nothing records what was typed.
+  opened the terminal (`token:<name>` for a token), which replica of the service and container, the command, and a timeout of five minutes. The
+  Geass log also records when each terminal opens and closes. Nothing records what was typed.
 - **SQL console.** An admin can run a statement in a database from the dashboard (`POST /api/databases/{db}/query`). Geass
-  runs the statement inside the database with `psql`, `mysql`, or `redis-cli`. For SQLite, Geass sends a request to
-  the HTTP API of rqlite. Geass keeps no record of the statement, and the operator log holds only the request
+  runs the statement inside the database. Geass keeps no record of the statement, and the Geass log holds only the request
   path. Thus, nothing records the statements.
-- **Tokens.** When someone creates or revokes a token, Geass writes a line to the operator log. Geass also writes a line
+- **Tokens.** When someone creates or revokes a token, Geass writes a line to the Geass log. Geass also writes a line
   when an admin approves a command-line sign-in (`Approved a command-line sign-in`, with the token ID, role, client name,
   and approver). Geass does not log a refusal.
 - **Revealed connection details.** `GET /api/v1/databases/{name}/connection?reveal=true` returns the password and
@@ -526,17 +515,16 @@ connects. A machine that Geass creates is different. See [Machines Geass creates
   caller.
 - **Agents and the command line.** Nothing records which command or MCP tool was used. The name and `Last used` time of
   the token are the only record of who called. Thus, give each person, script, and agent its own token.
-- **Requests.** The operator logs every dashboard request (method, path, status, duration), but not the caller or the
+- **Requests.** Geass logs every dashboard request (method, path, status, duration), but not the caller or the
   body. The logged path is the path that the client sent, so `/api/v1/...` calls appear with that path. Geass does not
   keep a general audit trail of changes.
 
 ## Hardening checklist
 
 1. Protect your Geass account, because it signs you in to the dashboard. Make people members, not admins, of your organization, unless
-   they must change things. Remove people who leave, and revoke the tokens that they approved or created. See
+   they must change things. Remove people who leave. See
    [People and API tokens](/docs/guides/users-and-tokens/).
-2. Give Geass a real contact address for Let's Encrypt, so that your services get HTTPS certificates. Or use a Cloudflare
-   Tunnel.
+2. Turn on **HTTPS** for every service that has a domain.
 3. Use project tokens in CI. Give every token an expiration, store it in the secret store of your CI, and revoke tokens
    that you no longer use. Do not put an admin workspace token in CI. Give monitoring scripts and AI agents an `observer`
    token, one for each. Never give an agent an admin token, unless the agent must change things.
@@ -549,15 +537,13 @@ connects. A machine that Geass creates is different. See [Machines Geass creates
      [Cloud connections for machines](/docs/guides/connectors/clouds/), and a budget alert at the cloud.
    - Set **Most nodes** of a pool to a number that you can pay for.
    - Keep **Machines no node owns** on **Report** until you have checked what it would delete.
-5. In the firewall of your provider, restrict 10250 and the overlay port to your server addresses. Open 80 and 443 to
+5. In the firewall of your provider, restrict 10250/tcp and 8472/udp to your server addresses. Open 80 and 443 to
    the internet only if you publish services (certificates need 80). Limit 22 to the addresses that you and Geass use.
-6. Keep project network isolation on (the default). Open a project only on purpose. In-cluster databases made
-   by an earlier release have a password that someone can guess from their name, so isolation is their main protection.
+6. Keep project network isolation on (the default). Open a project only on purpose.
 7. Encrypt the disks of your servers.
 8. Build only repositories that you trust, and join only servers that you trust.
 9. Set up database backups (see [Backups and restore](/docs/guides/backups-and-restore/)), and test a restore.
-10. Approve a device code only when it matches the code on your own terminal. Select the shortest expiry that works.
-    Protect `~/.config/geass/config.json` on every machine where someone ran `geass login`.
+10. Approve a device code only when it matches the code on your own terminal. Protect `~/.config/geass/config.json` on every machine where someone ran `geass login`.
 11. Run `geass mcp --listen` only on `127.0.0.1`, or behind TLS and a firewall.
 12. Put sensitive values in secrets, not in plain configuration, because observer tokens and agents can read plain
     configuration.
@@ -570,18 +556,17 @@ Geass does not do these things for you:
 - **Operating system.** Patches, kernel updates, SSH configuration, disk encryption, and time sync on every server.
 - **Network.** Provider firewalls and security groups, DNS, and DDoS protection.
 - **TLS.** A real contact address for the Let's Encrypt account, port 80 reachable for validation, and the domain that you
-  point at the cluster. Geass gets certificates from Let's Encrypt with that address, and cert-manager renews
-  them.
+  point at your servers. Geass gets certificates from Let's Encrypt with that address, and renews them.
 - **Your accounts.** Two-factor sign-in, key hygiene, and audit logs on AWS, Cloudflare, PlanetScale, and GitHub. The same
   applies to every cloud that you let Geass create machines at, including its bill. Geass caps the machines of a pool, but
   it cannot see what else your account is charged.
 - **Your apps.** The images that you run, their dependencies, and their own authentication.
 - **Detection and response.** Monitoring, alerts, and incident handling. Geass gives you these tools:
-  - With the monitoring add-on on, Geass defines Prometheus alert rules for the health of the operator. They cover an
-    operator that is down, slow or failing work, a backed-up work queue, and a slow or failing control plane.
-  - An admin can set up [alerts](/docs/guides/alerts/) to Slack or email, which Alertmanager sends. These alerts cover
+  - With the monitoring add-on on, Geass has alerts on its own health. They tell you when Geass is down, is slow, fails
+    to apply changes, or has a backlog, and when its API is slow or fails.
+  - An admin can set up [alerts](/docs/guides/alerts/) to Slack or email. These alerts cover
     failed builds and deploys, services that are down, failing backups, and crashing services. They also cover filling storage,
-    nodes that are not ready, and the alerts of the operator itself.
+    servers that are not ready, and the alerts on Geass itself.
 
   Geass does not watch the traffic to your services, or what they log or return.
 
@@ -591,7 +576,7 @@ Geass does not do these things for you:
 - [Command line](/docs/guides/command-line/) and [MCP server](/docs/guides/mcp-server/)
 - [REST API](/docs/reference/rest-api/)
 - [Cloud connectors](/docs/guides/connectors/)
-- [Cloud connections for machines](/docs/guides/connectors/clouds/) and [Node pools](/docs/guides/node-pools/)
+- [Cloud connections for machines](/docs/guides/connectors/clouds/) and [Server pools](/docs/guides/node-pools/)
 - [Network isolation](/docs/guides/network-isolation/)
 - [Compliance tags](/docs/guides/compliance-tags/)
 - [Domains and TLS](/docs/guides/domains-and-tls/)

@@ -158,7 +158,6 @@ of these items still uses the connection, and it names the item:
 - A bucket or a database.
 - The backups of a deleted database.
 - The backup bucket of a project.
-- The control plane firewall.
 
 Backups need the connection for 7 days after you delete a database. At the end of that time, Geass uses the
 connection to remove the backup folder. If the connection is gone, Geass continues to try.
@@ -181,7 +180,7 @@ If you turn off backups for a database, Geass also removes its backups after 7 d
 bucket or the backup IAM user. Remove them yourself when you stop using them.
 
 :::note
-Compliance tags stop at the edge of the cluster. A bucket on AWS S3 is outside the cluster. If a project needs
+Compliance tags apply only to your servers. A bucket on AWS S3 is outside your servers. If a project needs
 compliance tags, use buckets and regions that meet the same requirement. See
 [Compliance tags](/docs/guides/compliance-tags/).
 :::

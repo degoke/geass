@@ -3,8 +3,7 @@ title: "Command line"
 description: "Install the geass command line, sign in with a code that you approve in the dashboard, and deploy, watch, scale, and configure services from a terminal or CI."
 ---
 
-`geass` is a command line for a running Geass cluster. You can use it from your terminal or from a CI job to do these
-tasks:
+`geass` is the command line for Geass. You can use it from your terminal or from a CI job to do these tasks:
 
 - List projects and services.
 - Deploy, and wait for the result.
@@ -173,10 +172,10 @@ work.
 The file holds the token, so only your user can read it. To use a different path, set `GEASS_CONFIG`.
 [CLI commands](/docs/reference/cli/#configuration-file) gives the file format.
 
-### Use several clusters
+### Use several logins
 
-The command line saves each login under a name. By default, the name is the host of the address. To use a second
-cluster, sign in to it with a name that you select. Then list the logins and switch:
+The command line saves each login under a name. By default, the name is the host of the address. To save a second
+login, sign in with a name that you select. Then list the logins and switch:
 
 ```bash
 geass login --url https://staging.example.com --name staging
@@ -240,7 +239,7 @@ The `STATE` of a service is one of these values:
 - `draft`: the service is saved and not deployed yet.
 - `deleting`.
 
-Service names are unique across the whole installation, so most commands take only the name. `geass status` adds the
+Service names are unique in your organization, so most commands take only the name. `geass status` adds the
 running copies, the latest build, and the reason that a service is not ready:
 
 ```text
@@ -284,8 +283,8 @@ The progress lines depend on what the service does, so your lines can be differe
 | A function | `--function hook.mjs`, `--runtime node`, `--mode event` | The file on your machine becomes the code of the function. See [Functions](/docs/guides/functions/). |
 
 With `--deploy`, the command prints `Created NAME and started deploying it`, and the service is deploying. To follow
-it, run `geass status web`. If the cluster has no room for the service, the cluster refuses the command before Geass
-saves anything. Thus, you do not get a draft that you did not ask for.
+it, run `geass status web`. If your servers have no room for the service, the command fails before Geass saves
+anything. Thus, you do not get a draft that you did not ask for.
 
 ### Deploy and wait
 
@@ -393,7 +392,7 @@ geass api GET /apps/web/deployments/web-abc12/logs | jq -r '.sections[] | "== " 
 
 ### Read events and runs
 
-When a service does not start, read what the cluster reported about it:
+When a service does not start, read what Geass reported about it:
 
 ```bash
 geass apps events web
@@ -405,7 +404,7 @@ AGE  TYPE     REASON   OBJECT                   MESSAGE
 ```
 
 The events tell why a copy waits for a server, cannot pull its image, is over a limit, or was stopped. The newest event
-is first. The cluster keeps events for about an hour. `geass databases events` and `geass stores events` do the same
+is first. Geass keeps events for about an hour. `geass databases events` and `geass stores events` do the same
 for a database and a bucket.
 
 Each scheduled call of a function is a run. Each backup and restore of a database is a run too. List the runs, then
@@ -463,7 +462,7 @@ geass scale web --always-on
 `--sleep-after` takes a value from 30 seconds to 24 hours. With it, Geass stops the service after that time without
 requests, and starts it on the next request. `--always-on` turns that off. Sleep has these conditions:
 
-- The serverless add-on must be on in the cluster settings.
+- The serverless add-on must be on.
 - The service must have a public host.
 - You cannot use sleep together with CPU autoscaling.
 
@@ -543,8 +542,8 @@ networkIn  1.7e+03 (900 - 8.4e+03)
 requests   4.2 (1.1 - 9.7)
 ```
 
-The windows are `15m`, `1h` (the default), `6h`, and `24h`. Metrics need Prometheus. Without Prometheus, the command
-exits with `no metrics yet: ...`. See [Observability](/docs/guides/observability/).
+The windows are `15m`, `1h` (the default), `6h`, and `24h`. Metrics need the monitoring add-on. Without it, the
+command exits with `no metrics yet: ...`. See [Observability](/docs/guides/observability/).
 
 ## Databases, servers, and compliance
 
@@ -581,7 +580,7 @@ geass nodes list                                                     # POOL and 
 
 Give a secret from a file or from the environment. Never give a secret on the command line. You cannot make a pool
 without `--max`. `--max` is the maximum number of machines that the pool can have, and the limit on what it costs. See
-[Node pools and autoscaling](/docs/guides/node-pools/) and the [reference](/docs/reference/cli/#clouds-and-machines).
+[Server pools and autoscaling](/docs/guides/node-pools/) and the [reference](/docs/reference/cli/#clouds-and-machines).
 
 ## Anything else: the raw API
 
@@ -667,7 +666,7 @@ If the script works in one environment, also add `GEASS_PROJECT` and `GEASS_ENVI
 | --- | --- |
 | Project token (**Settings** → **Tokens** inside a project) | CI that deploys one environment. It can deploy, scale, roll back, edit variables, and read logs of that environment, and nothing else. |
 | **Read only, with logs** | Monitoring, reports, and agents that only watch. |
-| **Full access** | Scripts that create services, change nodes, or delete things. |
+| **Full access** | Scripts that create services, change servers, or delete things. |
 
 A project token works with these commands: `whoami`, `version`, `apps list` and `get`, `status`, `deploy NAME`,
 `build`, `logs -f`, `env`, `scale`, `rollback`, `metrics`, `functions`, and the parts of `geass api` that its routes
@@ -771,7 +770,7 @@ become ready in time. Do one of these:
 
 - To find the reason, run `geass status web`.
 - For a slow build, increase `--timeout`.
-- Make sure that the cluster has room (see [Usage and capacity](/docs/guides/usage-and-capacity/)).
+- Make sure that your servers have room (see [Usage and capacity](/docs/guides/usage-and-capacity/)).
 
 **`the deploy failed: ...`** (exit 5). The text after the colon is the failure reason of the build, or the message of
 the service. For a repository build, read the build logs. Run `geass apps deployments web`, then run
@@ -781,7 +780,7 @@ the service. For a repository build, read the build logs. Run `geass apps deploy
 looked through, the service wrote nothing that matches. Remove `--level` and `--search`, or increase `--tail` and
 `--since`. See [Read logs](#read-logs).
 
-**`no metrics yet: ...`.** Prometheus is not installed, or the command line cannot reach it. See
+**`no metrics yet: ...`.** The monitoring add-on is off or not reachable. See
 [Observability](/docs/guides/observability/).
 
 **`--sleep-after must be between 30s and 24h`** (exit 2). The value is out of range. Write a value with a unit, for

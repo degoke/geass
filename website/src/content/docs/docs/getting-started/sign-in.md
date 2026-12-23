@@ -92,8 +92,10 @@ organization menu at the top left, and select the organization. To leave an orga
 
 Only an owner can delete the organization.
 
-Warning: Back up your data first. Deleting the organization deletes its cluster, its apps, databases, and buckets, its
-API tokens, and its invitations. You cannot undo it.
+:::danger
+Back up your data first. When you delete the organization, Geass deletes its apps, databases, and buckets, its API
+tokens, and its invitations. You cannot undo the deletion.
+:::
 
 1. Open the organization menu at the top left, and select **People**.
 2. Under **Delete the organization**, enter the name of the organization.

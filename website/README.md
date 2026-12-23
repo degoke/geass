@@ -39,6 +39,9 @@ SITE_URL=https://staging.example.com pnpm build
 SITE_URL=https://example.com SITE_BASE=/geass/ pnpm build
 ```
 
+Set `CONSOLE_URL` to the address of the console, for example `CONSOLE_URL=https://console.rungeass.com`. **Get started** then
+opens the sign-up page, and the navigation shows **Sign in**. Without it, **Get started** opens the docs.
+
 Docs pages that link to each other use absolute paths such as `/docs/guides/databases/`, so a `SITE_BASE`
 sub-path deployment needs those links rewritten. Serve the site from the root of its domain.
 

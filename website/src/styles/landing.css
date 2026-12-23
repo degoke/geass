@@ -683,9 +683,16 @@ h3 {
   font-size: 12px;
 }
 
+/* The button and the requirements line under the three steps. */
+.steps + .actions {
+  margin-top: 48px;
+}
+
 .reqs {
+  margin-top: 28px;
   color: var(--muted);
   font-size: 12px;
+  text-align: center;
 }
 
 /* ---------- what you get: the bento ---------- */

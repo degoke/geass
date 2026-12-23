@@ -3,14 +3,14 @@ title: "Sleep when idle"
 description: "Stop a service when nobody uses it, and start it on the next request. Turn on the serverless add-on, set it for each service, and see what visitors get."
 ---
 
-A service that sleeps when idle stops after it gets no requests for a set time. The next request starts it again. While the service sleeps, it reserves no CPU or memory. So a small cluster can hold many services that people use only sometimes, for example pull request environments and internal tools. The cost is the first request after a sleep: that request waits while the service starts.
+A service that sleeps when idle stops after it gets no requests for a set time. The next request starts it again. While the service sleeps, it reserves no CPU or memory. So a few small servers can hold many services that people use only sometimes, for example pull request environments and internal tools. The cost is the first request after a sleep: that request waits while the service starts.
 
 Sleep when idle works for every kind of service: an image, a Dockerfile or GitHub build, or a [function](/docs/guides/functions/). It does not apply to databases or buckets.
 
 ## Before you start
 
 - **The Sleep when idle add-on must be on.** It is off by default. See [Turn on the add-on](#turn-on-the-add-on).
-- **The service needs a public domain.** A request to that domain wakes the service. Set a domain on the service, or connect Cloudflare to give services a default domain. See [Domains and TLS](/docs/guides/domains-and-tls/).
+- **The service needs a public domain.** A request to that domain wakes the service. Set a domain on the service. See [Domains and TLS](/docs/guides/domains-and-tls/).
 - **The service cannot use autoscaling.** Both features decide how many copies run. See [Scaling and placement](/docs/guides/scaling-and-placement/).
 - To change the setting, you need the admin role, or the project token of the project.
 
@@ -22,7 +22,7 @@ To turn on the add-on, you must be an admin.
 2. Under **Sleep when idle**, click **Turn on**.
 3. Wait until the badge next to the title changes from **Installing** to **Ready**.
 
-The installation takes a few minutes. Your services run as usual while it installs. The add-on installs [KEDA](https://keda.sh) and its HTTP add-on, and needs internet access to `kedacore.github.io`.
+The installation takes a few minutes. Your services run as usual while it installs. The installation needs internet access to `kedacore.github.io`.
 
 To do the same from the command line, run `geass addons enable serverless --wait`. To see the state later, run `geass addons`.
 
@@ -82,7 +82,7 @@ If a service cannot sleep, it runs always on. The reason is one of these:
 | Message | Fix |
 | --- | --- |
 | "Scale to zero needs the serverless add-on: turn it on under Settings > Add-ons" | [Turn on the add-on](#turn-on-the-add-on), and wait for it to finish. |
-| "Scale to zero needs a public host: it is the requests to it that wake the service" | Set a domain on the service, or connect Cloudflare. |
+| "Scale to zero needs a public host: it is the requests to it that wake the service" | Set a domain on the service. |
 | "Scale to zero decides how many copies run, so CPU autoscaling has to be turned off" | Turn off **Enable autoscaling**. |
 
 A service that asked to sleep before the add-on finished can keep the first message. To fix this, click **Redeploy** on the service. You can also turn **Sleep when idle** off and on again.
@@ -101,10 +101,6 @@ The copy of a service in a [pull request environment](/docs/guides/pull-request-
 
 A [function](/docs/guides/functions/) is a service, so it can sleep. A schedule wakes a sleeping function first. Each run waits up to 120 seconds for a response, and this time includes the start.
 
-## Cloudflare
-
-A Cloudflare tunnel also wakes a sleeping service. Geass sends the tunnel route of the service to the add-on. Geass updates the route when the service changes, and every five minutes. See [Connect Cloudflare](/docs/guides/connectors/cloudflare/).
-
 ## Limits
 
 - **Only HTTP requests to a public domain wake a service.**
@@ -120,7 +116,7 @@ If a reason shows under **Sleep when idle**, see [When a service stays always on
 Open **Settings** → **Add-ons**, and check that **Sleep when idle** says **Ready**. Then click **Redeploy** on the service, so that Geass checks again.
 
 **A visitor gets an error instead of a wait.**
-The ingress controller cannot route to the add-on.
+Geass cannot send web traffic to the add-on.
 
 **The first request takes very long.**
 The service is slow to start. The dashboard shows **Setting up** while it starts. Look for a large image, a slow readiness check, or a full server.

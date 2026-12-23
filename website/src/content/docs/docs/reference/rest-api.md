@@ -3,7 +3,7 @@ title: "REST API"
 description: "The Geass HTTP API at /api/v1: authentication, errors, every route, the OpenAPI document, and curl examples for scripts and CI."
 ---
 
-The operator serves an HTTP API next to the dashboard, at `/api/v1`. The API is for scripts, CI, the
+Geass serves an HTTP API next to the dashboard, at `/api/v1`. The API is for scripts, CI, the
 [`geass` command line](/docs/guides/command-line/), and the [MCP server](/docs/guides/mcp-server/). It takes JSON, it
 gives every error in one shape, and an OpenAPI document describes it.
 
@@ -54,7 +54,7 @@ The schedules of a function are not live. They start with the next deploy. See
 | Caller | Can |
 | --- | --- |
 | `admin` (a user, or a workspace token) | Everything, except that only a signed-in admin's session, not a token, can manage tokens and approve device codes |
-| `observer` (a workspace token) | Read everything a viewer can, and also logs, pods, deploy logs, variable names, and the other reads marked **Observer** below. Cannot change anything |
+| `observer` (a workspace token) | Read everything a viewer can, and also logs, replicas, deploy logs, variable names, and the other reads marked **Observer** below. Cannot change anything |
 | `viewer` (a user, or a workspace token) | Read the redacted overview. Cannot read logs, variables, or other sensitive reads, and cannot change anything |
 | Project token | The routes in [Project tokens on /api/v1](#project-tokens-on-apiv1), for services in its own environment |
 
@@ -79,14 +79,14 @@ whichever layer produced the error:
 
 | Status | `code` | Meaning |
 | --- | --- | --- |
-| `400` | `invalid_request` | The request is invalid, a rule refused it, or the cluster lacks capacity. `error` says why. A body that is not a JSON object, or a verb with no mapping (`there is no PUT /api/v1/nodes/...`), also gets this code |
+| `400` | `invalid_request` | The request is invalid, a rule refused it, or your servers lack capacity. `error` says why. A body that is not a JSON object, or a verb with no mapping (`there is no PUT /api/v1/nodes/...`), also gets this code |
 | `401` | `unauthenticated` | No valid session or token: `authentication required` or `invalid or expired API token` |
 | `403` | `forbidden` | The role or token scope of the caller does not allow it: `viewer role cannot access this`, `this token cannot access that endpoint`, or a token limited to another project |
 | `404` | `not_found` | The resource, or the route, does not exist. A project token gets `app not found` for services that it cannot see |
 | `405` | `method_not_allowed` | The path does not take that method |
 | `413` | `too_large` | The body is larger than 2 MiB |
 | `429` | `rate_limited` | Too many sign-in requests. See [Sign in from a program](#sign-in-from-a-program) |
-| `500`, `502` | `internal_error` | Geass could not read or write the cluster: `could not complete the request` or `could not load the resources` |
+| `500`, `502` | `internal_error` | Geass could not read or write its data: `could not complete the request` or `could not load the resources` |
 
 A rule that fails a write returns `400` with its plain-language message. For example:
 `a project must retain at least one environment` or
@@ -194,11 +194,11 @@ that a write accepts.
 | `GET /events` | Any | none | A server-sent event stream that says when something changed. See [Events](#events) |
 | `GET /usage` | Any | none | What each project reserves and uses. See [Usage](#usage) |
 | `GET /settings/addons` | Admin | none | The add-ons that you can turn on and off, in the order `serverless`, `longhorn`, `monitoring`, `logging`: `{"addons":[{"name","title","enabled","state","reason","message","installed","canRetry","canDisable","keptWhenOff", "profile","profiles","retentionDays"}],"retryPending"}`. `state` is `Off`, `Installing`, `Ready`, or `Failed`. See [Add-ons](#add-ons) |
-| `POST /settings/addons/{name}/save` | Admin | `enabled` (`true` or `false`), `profile` (`monitoring`: `lite` or `full`), `retentionDays` (`logging`: 1 to 90) | Turns an add-on on or off, or changes its options. A field that you do not send stays as it is. `400` for `longhorn` with `enabled` `false`, because Geass never removes replicated storage |
+| `POST /settings/addons/{name}/save` | Admin | `enabled` (`true` or `false`), `profile` (`monitoring`: `lite` or `full`), `retentionDays` (`logging`: 1 to 90) | Turns an add-on on or off, or changes its options. A field that you do not send stays as it is. `400` for `longhorn` with `enabled` `false`, because Geass never removes the storage that keeps copies of volumes |
 | `GET /settings/registry` | Admin | none | Where repository builds push when a service names no registry: `{"repository","configured","hasLogin"}`. The login is never returned |
 | `POST /settings/registry/save` | Admin | `repository` (required), `username` and `password` (both or neither), `keepExisting` (`true` keeps the saved login) | Sets the platform registry. Send `password` in the body. A `password` in the address gets `400` |
 | `POST /settings/registry/clear` | Admin | none | Removes the platform registry and the login that the dashboard saved |
-| `POST /settings/addons/{name}/retry` | Admin | none | Asks the operator to start the install of an add-on over. `409` when the add-on is not `Failed` with a reason that a new job can put right, or when another retry waits |
+| `POST /settings/addons/{name}/retry` | Admin | none | Starts the install of an add-on over. `409` when the add-on is not `Failed` with a reason that a new install can put right, or when another retry waits |
 
 #### Sign-in and tokens
 
@@ -217,13 +217,13 @@ that a write accepts.
 | Method and path | Who | Body | Returns |
 | --- | --- | --- | --- |
 | `GET /projects` | Any | none | `{"items": [summary, ...]}`. See [Resource summaries](#resource-summaries) |
-| `POST /projects` | Admin | `region` | `201` `{"project": "proj-1a2b3c4d"}`. The project is isolated from other projects and kept away from the cluster's machines, as [Network isolation](/docs/guides/network-isolation/) describes |
+| `POST /projects` | Admin | `region` | `201` `{"project": "proj-1a2b3c4d"}`. The project is isolated from other projects and kept away from the addresses of your servers, as [Network isolation](/docs/guides/network-isolation/) describes |
 | `GET /projects/{name}` | Any | none | `{"resource", "spec", "status"}` |
 | `PATCH /projects/{name}` | Admin | `displayName`, `environments` (list), `region` | `{"ok": true}` |
 | `DELETE /projects/{name}` | Admin | `confirmName`* (the display name) | `{"ok": true}` |
 | `POST /projects/{name}/deploy` | Admin | `environment`* | `{"ok": true, "deployed": 2}` |
 | `POST /projects/{name}/environments` | Admin | `environment`* | `{"ok": true}`. An environment that exists is a `400` |
-| `POST /projects/{name}/export` | Admin, not a project token | `?summary=true` for the manifest alone | The project's bundle, `application/gzip` (`Content-Disposition: attachment`), or with `summary` the manifest as JSON: what is to be entered again and what a bundle does not carry. It only reads. See [Moving a project to another cluster](/docs/guides/moving-a-project/) |
+| `POST /projects/{name}/export` | Admin, not a project token | `?summary=true` for the summary alone | The project's bundle, `application/gzip` (`Content-Disposition: attachment`), or with `summary` the summary as JSON: what is to be entered again and what a bundle does not carry. It only reads. See [Moving a project](/docs/guides/moving-a-project/) |
 | `POST /projects/import` | Admin, not a project token | The bundle as the raw body (`Content-Type: application/gzip`) with `?dryRun=`, `?name=`, `?region=`, `?keepProjectId=`. Or JSON `bundle` (base64), `dryRun`, `name`, `region`, `keepProjectId` | `200` `{"dryRun": true, "ok": ..., "plan": {...}}` for a dry run. `201` `{"project": {"id", "name"}, "created": [...], "warnings", "toReenter", "notMoved", "data", "next"}` for an import, which makes a new project and drafts and no secrets. `409` with the `plan` when a blocker stands in the way. `400` for a bundle that is not valid. `413` over 16 MiB. These two do not go through the JSON-to-form conversion, so they take a body of up to 16 MiB and not 2 MiB |
 | `POST /projects/{name}/compliance` | Admin | `requiredTags` (list, up to 8, and an empty list clears them) | `{"ok": true, "requiredTags": ["hipaa"]}` |
 | `GET /projects/{name}/compliance` | Any | none | `{"requiredTags", "region", "databases": [{"name", "compliant", "missing"}], "openNodes"}`: where the project falls short of its tags |
@@ -235,7 +235,7 @@ that a write accepts.
 | `GET /projects/{name}/metrics` | Any | `?window=`, `?environment=` | Series. See [Metrics and logs](#metrics-and-logs) |
 | `GET /projects/{name}/logs` | Observer | `?environment=`, `service`, `q`, `level`, `since`, `tail`, `previous` | Merged live logs |
 | `GET /projects/{name}/logs/stream` | Observer | the same query | The same as server-sent events |
-| `GET /projects/{name}/logs/history` | Observer | `?environment=`, `service`, `q`, `level`, `since`, `limit` | Stored history. A project that requires node tags gets `{"available": false, ...}`: its history is not kept |
+| `GET /projects/{name}/logs/history` | Observer | `?environment=`, `service`, `q`, `level`, `since`, `limit` | Stored history. A project that requires server tags gets `{"available": false, ...}`: its history is not kept |
 | `POST /projects/{name}/github/install` | Admin | `environment` | `{"ok": true, "url": "https://github.com/apps/.../installations/new?state=..."}`. Open the URL to install the GitHub App for the project |
 
 #### Services
@@ -245,7 +245,7 @@ that a write accepts.
 | Method and path | Who | Body | Returns |
 | --- | --- | --- | --- |
 | `GET /apps` | Any, project token | `?project=`, `?environment=` | `{"items": [summary, ...]}`. A project token sees only its own environment |
-| `POST /apps` | Admin | `project`*, `environment`*, `source` (`image`, `git`, or `function`, an image when left out), `name`, `image`, `repository`, `branch`, `runtime`, `code`, `mode` (`http` or `event`), `functionTriggers` (list), `port`, `cpu` and `memory` (what it reserves), `cpuMax` and `memoryMax` (the most it can use while the server has room, and the same as `cpu` and `memory` when left out), or `cpuRequest`, `cpuLimit`, `memoryRequest` and `memoryLimit` for exact amounts, `draft` (`true`: save a draft), `deploy` (`true`, `on`, `1` or `yes`: deploy it as it is saved, and `draft` is read the same way), and the other fields of [Service settings](#service-settings) | `{"ok": true, "name": "storefront", "kind": "apps"}`. The service is a draft unless `deploy` is true, so call a deploy next. With `deploy` the answer also has `"deployed": true`. `draft` and `deploy` together are a `400` however they are spelled, and a cluster with no room refuses a `deploy` before anything is saved |
+| `POST /apps` | Admin | `project`*, `environment`*, `source` (`image`, `git`, or `function`, an image when left out), `name`, `image`, `repository`, `branch`, `runtime`, `code`, `mode` (`http` or `event`), `functionTriggers` (list), `port`, `cpu` and `memory` (what it reserves), `cpuMax` and `memoryMax` (the most it can use while the server has room, and the same as `cpu` and `memory` when left out), or `cpuRequest`, `cpuLimit`, `memoryRequest` and `memoryLimit` for exact amounts, `draft` (`true`: save a draft), `deploy` (`true`, `on`, `1` or `yes`: deploy it as it is saved, and `draft` is read the same way), and the other fields of [Service settings](#service-settings) | `{"ok": true, "name": "storefront", "kind": "apps"}`. The service is a draft unless `deploy` is true, so call a deploy next. With `deploy` the answer also has `"deployed": true`. `draft` and `deploy` together are a `400` however they are spelled, and Geass refuses a `deploy` before anything is saved when your servers have no room |
 | `GET /apps/{name}` | Any, project token | none | `{"resource", "spec", "status"}`. Callers who cannot change things get the redacted spec. Secret values are blank for everyone |
 | `PATCH /apps/{name}` | Admin, project token | `image`, `port`, `cpu`, `memory` (what it reserves: one of the dashboard's sizes), `cpuMax`, `memoryMax` (the most it can use, one of the same sizes and not below what is reserved. Sent empty, the same as what is reserved. Left out, a ceiling it already has is kept), `cpuRequest`, `cpuLimit`, `memoryRequest`, `memoryLimit` (exact amounts of any size instead of the four above), `replicas`, `deploy` (`true` deploys straight away), `functionCode`, `functionRuntime`, `functionMode`, `functionTriggers` (list, and an empty string removes them all), `scaleToZero` (`"on"` or `"off"`), `idleSeconds`, `scaleToZeroMax`, and the other fields of [Service settings](#service-settings) | The pending state. See [Service settings](#service-settings) |
 | `DELETE /apps/{name}` | Admin | `confirmName`* | `{"ok": true}` |
@@ -262,10 +262,10 @@ that a write accepts.
 | `POST /apps/{name}/secrets/set` | Admin, project token | `key`*, `value`* | `{"ok": true, "secrets": ["STRIPE_API_KEY"], "pending": ["variables"]}`. Never returns values |
 | `POST /apps/{name}/secrets/delete` | Admin, project token | `key`* | The same |
 | `GET /apps/{name}/variables` | Observer, project token | none | `{"secrets": [names], "sharedVariableRefs", "env": [{"name", "kind"}], "config": {...}}`. Secrets and attached references are names only. The plain `config` comes with its values, because plain configuration is not secret |
-| `GET /apps/{name}/logs` | Observer, project token | `?tail=` (1 to 1000, default 200: the newest lines across the service's pods, each of which is read for that many first), `since`, `q`, `level`, `previous` (`true` also reads each pod's run before its last restart) | `{"lines": [{"t", "service", "pod", "container", "line", "level", "previous"}], "services", "truncated", "note"}`: the service's recent log lines, oldest first, one entry each. It is the project's logs narrowed to the service, so the `environment` and `service` query fields are ignored, and `services` holds only this service's name. `level` and `q` look through the `tail` newest lines of each pod |
+| `GET /apps/{name}/logs` | Observer, project token | `?tail=` (1 to 1000, default 200: the newest lines across the service's replicas, each of which is read for that many first), `since`, `q`, `level`, `previous` (`true` also reads each replica's run before its last restart) | `{"lines": [{"t", "service", "pod", "container", "line", "level", "previous"}], "services", "truncated", "note"}`: the service's recent log lines, oldest first, one entry each. It is the project's logs narrowed to the service, so the `environment` and `service` query fields are ignored, and `services` holds only this service's name. `level` and `q` look through the `tail` newest lines of each replica |
 | `GET /apps/{name}/logs/stream` | Observer, project token | `?level=`, `since`, and the other log query fields | A server-sent event stream of the service's log lines, recent ones first and then new ones, across restarts |
 | `GET /apps/{name}/runtime` | Observer, project token | none | `{"pods": [{"name", "phase", "container"}]}` |
-| `GET /apps/{name}/events` | Observer, project token | none | `{"items": [{"time", "type", "reason", "message", "object", "count"}]}`, newest first, at most 100. What the cluster reported about the service: why a copy waits, cannot start, or was stopped. `type` is `Normal` or `Warning`. The cluster keeps events for about an hour |
+| `GET /apps/{name}/events` | Observer, project token | none | `{"items": [{"time", "type", "reason", "message", "object", "count"}]}`, newest first, at most 100. What Geass reported about the service: why a copy waits, cannot start, or was stopped. `type` is `Normal` or `Warning`. Geass keeps events for about an hour |
 | `GET /apps/{name}/runs` | Observer, project token | none | `{"items": [{"name", "what", "status", "message", "startedAt", "finishedAt"}]}`, newest first, at most 50. The runs of a function's schedules. `status` is `Pending`, `Running`, `Succeeded`, or `Failed`. `message` tells why a run failed |
 | `GET /apps/{name}/runs/{run}/logs` | Observer, project token | none | `{"lines": [...], "note"}`: the output of one run, oldest first, with the same line fields as the service logs. `404` `run not found` for a run that is not in the list |
 | `GET /apps/{name}/metrics` | Any, project token | `?window=` | Series. See [Metrics and logs](#metrics-and-logs) |
@@ -279,7 +279,7 @@ has these fields:
 - `replicas`: `desired`, `ready`, and `available`.
 - `sleeping`: present, and true, for a service that sleeps when idle and has no copies running.
 - `scaleToZero`: for a service that asked to sleep when idle. It has `idleSeconds` and `maxReplicas`. It also has
-  `active` and `message` after the operator has said whether the service does sleep when idle.
+  `active` and `message` after Geass has checked whether the service does sleep when idle.
 - `build`: `name`, `phase`, `failureReason`, `sourceRevision`, `ciState`, `startedAt`, and `completedAt`.
 - `lastAttempt`: `id`, `phase`, `startedAt`, `completedAt`, `summary`, and `errors`.
 
@@ -297,7 +297,7 @@ viewers.
 | `PATCH /databases/{name}` | Admin | `version`, `storageSize`, `cpu`, `memory`, `backups` (`"on"` or `"off"`), `backupRetentionDays`, `clusterSize`, `runOnTags` | `{"ok": true, "applied": "live", "liveChanged": true}` |
 | `DELETE /databases/{name}`, `/logical-databases/{name}`, `/object-stores/{name}` | Admin | `confirmName`* | `{"ok": true}` |
 | `POST /databases/{name}/deploy` | Admin | none | `{"ok": true}` |
-| `GET /databases/{name}/connection` | Admin (a workspace admin, not a project token or observer) | `?reveal=true` | `{"keys": [...], "host", "port", "database", "username"}`. With `reveal=true`, also `"password"`, `"uri"` and `"revealed": true`. The reveal is written to the operator log |
+| `GET /databases/{name}/connection` | Admin (a workspace admin, not a project token or observer) | `?reveal=true` | `{"keys": [...], "host", "port", "database", "username"}`. With `reveal=true`, also `"password"`, `"uri"` and `"revealed": true`. Geass logs each reveal |
 | `GET /databases/{name}/metrics` | Any | `?window=` | Series |
 | `GET /databases/{name}/events`, `/logical-databases/{name}/events`, `/object-stores/{name}/events` | Observer | none | As `GET /apps/{name}/events`, for the database, logical database, or bucket |
 | `GET /databases/{name}/runs`, `/logical-databases/{name}/runs` | Observer | none | As `GET /apps/{name}/runs`. For a database, the backup and restore runs. For a logical database, the runs that create and remove it |
@@ -307,21 +307,21 @@ viewers.
 | `GET /logical-databases/{name}/connection` | Admin (workspace admin) | `?reveal=true` | As for a database |
 | `POST /object-stores` | Admin | `project`, `environment`, `name`, `placement`, `engine`, `region`, `createBucket`, `connectionRef`, `bucket`, `draft` | A draft bucket. See [Object storage](/docs/guides/object-storage/) |
 
-#### Nodes and metrics
+#### Servers and metrics
 
 | Method and path | Who | Body | Returns |
 | --- | --- | --- | --- |
-| `GET /nodes` | Any (not a project token) | none | `{"items": [{"name", "ready", "schedulable", "controlPlane", "region", "zone", "tags": [{"name", "reserved", "compliance"}], "cpu", "memory", "pool", "ephemeral", "cordoned", "cordonedBy"}]}`. `pool` is the pool the node belongs to, and `ephemeral` is `true` for a node that keeps data off itself. Both are left out when they do not apply |
-| `POST /nodes/{name}/placement` | Admin | `region`, `zone`, `tags` (list), `reserved` (list), `compliance` (list) | `{"ok": true, "warnings": [...]}`. Sets the [region, zone, and tags](/docs/guides/scaling-and-placement/) of a node. A compliance tag must be one of the `tags` of the node, and is always reserved. A node has at most 16 tags |
-| `POST /nodes/{name}/cordon` | Admin | none | `{"ok": true, "name": "worker-2", "cordoned": true}`. Pods that run on the node stay. `400` for the last node that can start new pods |
-| `POST /nodes/{name}/uncordon` | Admin | none | `{"ok": true, "name": "worker-2", "cordoned": false}`. `400` for a node that Geass cordoned itself, to upgrade it (`cordonedBy` is `upgrade`) or to empty it (`pool`) |
-| `GET /cluster/metrics` | Any (not a project token) | `?window=` | Series for the whole cluster |
-| `GET /operator/metrics` | Any (not a project token) | `?window=` | Series for the operator: `reconcileErrors`, `reconcileTime`, `apiLatency`, `apiRequests`, `queueDepth`, `statusWrites`, `statusSkipped` |
+| `GET /nodes` | Any (not a project token) | none | `{"items": [{"name", "ready", "schedulable", "controlPlane", "region", "zone", "tags": [{"name", "reserved", "compliance"}], "cpu", "memory", "pool", "ephemeral", "cordoned", "cordonedBy"}]}`. Your servers. `pool` is the pool the server belongs to, and `ephemeral` is `true` for a server that keeps no data. Both are left out when they do not apply |
+| `POST /nodes/{name}/placement` | Admin | `region`, `zone`, `tags` (list), `reserved` (list), `compliance` (list) | `{"ok": true, "warnings": [...]}`. Sets the [region, zone, and tags](/docs/guides/scaling-and-placement/) of a server. A compliance tag must be one of the `tags` of the server, and is always reserved. A server has at most 16 tags |
+| `POST /nodes/{name}/cordon` | Admin | none | `{"ok": true, "name": "worker-2", "cordoned": true}`. Stops new work on the server. What runs there stays. `400` for the last server that can start new services |
+| `POST /nodes/{name}/uncordon` | Admin | none | `{"ok": true, "name": "worker-2", "cordoned": false}`. Allows new work again. `400` for a server that Geass cordoned itself, to upgrade it (`cordonedBy` is `upgrade`) or to empty it (`pool`) |
+| `GET /cluster/metrics` | Any (not a project token) | `?window=` | Series for all your servers together |
+| `GET /operator/metrics` | Any (not a project token) | `?window=` | Series for Geass itself: `reconcileErrors`, `reconcileTime`, `apiLatency`, `apiRequests`, `queueDepth`, `statusWrites`, `statusSkipped` |
 
 #### Machines: clouds, pools and servers
 
-Geass creates machines at clouds for [node pools](/docs/guides/node-pools/) and single servers. A connection that
-creates machines belongs to the cluster, never to a project. None of these routes is open to a project token. These
+Geass creates machines at clouds for [server pools](/docs/guides/node-pools/) and single servers. A connection that
+creates machines belongs to your organization, never to a project. None of these routes is open to a project token. These
 routes are experimental, like the clouds behind them. A write answers `{"ok": true}`, and a create also has the `name`.
 An error is a `400` with the reason.
 
@@ -335,17 +335,17 @@ An error is a `400` with the reason.
 | `PATCH /connections/{name}` | Admin | `purposes`, `region`, and the credentials to replace (send only the ones that change. For temporary AWS credentials, send `accessKeyId`, `secretAccessKey` and `sessionToken` together, and `expiresAt`. For a PlanetScale connection, send `token`). A credential that is left out or empty keeps its value | `{"ok": true}`. The credentials are used by the next machine made or deleted. Geass checks replaced credentials again immediately. `POST /connections/{name}/verify` also refreshes the connection's status immediately |
 | `DELETE /connections/{name}` | Admin | `confirmName`* | `{"ok": true}`. Removes the connection and its credentials. Refused while a pool or a machine uses it |
 | `POST /connections/{name}/verify` | Admin | none | `{"ok": true}`. Asks the cloud again whether it accepts the credentials. Read `GET /connections/{name}` for the answer |
-| `GET /pools` | Any (not a project token) | none | `{"items": [pool, ...]}` without nodes |
-| `GET /pools/{name}` | Any (not a project token) | none | One pool, with its nodes under `members` |
+| `GET /pools` | Any (not a project token) | none | `{"items": [pool, ...]}` without servers |
+| `GET /pools/{name}` | Any (not a project token) | none | One pool, with its servers under `members` |
 | `POST /pools` | Admin | `name`*, `maxNodes`* (the cost cap), `connection` or `inventory` (a list of `{name, address, sshUser, sshPort?, sshKeySecret?}`) with `inventoryKey`, `region`, `size`, `fallbackSizes`, `fallbackRegions`, `image`, `spot`, `addressType` (`Public` or `Private`), `settings` (a JSON object), `placementRegion`, `placementZone`, `tags`, `reservedTags`, `storage` (`None` or `Allow`), `minNodes`, `autoscaling`, `scaleUpDelaySeconds`, `maxScaleUp`, `scaleDownUtilizationPercent`, `scaleDownAfterMinutes`, `scaleDownDelayAfterAddMinutes`, `minNodeLifetimeMinutes`, `spareNodes`, `orphanPolicy` (`Report` or `Delete`) | `{"ok": true, "name": "burst"}`. `400` without `maxNodes`, for a connection that is not for Compute or belongs to a project, and for a setting the cloud does not read |
 | `PATCH /pools/{name}` | Admin | Any of the fields of `POST /pools`. A change to the placement replaces the region, site and tags together | `{"ok": true}`. `400` when it would change a pool from a cloud to servers or the other way |
-| `DELETE /pools/{name}` | Admin | `confirmName`* | `{"ok": true}`. Deletes the pool, its nodes and their machines |
+| `DELETE /pools/{name}` | Admin | `confirmName`* | `{"ok": true}`. Deletes the pool, its servers and their machines |
 | `POST /pools/{name}/resume` | Admin | none | `{"ok": true}`. Ends the pause of a pool that kept failing, and forgets the failures |
 | `POST /servers` | Admin | `name` (made up for a machine at a cloud), `source` (`cloud` or `existing`, and `existing` when `address` is sent). For a cloud: `connection`*, `region`, `size`*, `image`, `settings`. For a server that you have: `address`*, `sshUser`*, `sshPort`, and `sshPrivateKey` or `sshKeySecret`*, `knownHosts`. Also `placementRegion`, `placementZone`, `tags`, `storage` (`None` or `Allow`, `Allow` by default) | `{"ok": true, "name": "server-x7k2m"}`. A machine at a cloud costs money until the server is removed |
 | `GET /servers` | Any (not a project token) | none | `{"items": [{"name", "role", "phase", "message", "address", "source", "pool", "node", "joined", "cordoned", "cordonedBy", "canRetry", "canUpdateHostKeys", "canRemove"}]}`. `phase` is `Pending`, `Creating`, `Joining`, `Ready`, `Failed`, or `Deleting`. `message` is the error of a server that failed, and only an admin or an observer gets it |
 | `POST /servers/{name}/retry` | Admin | none | `{"ok": true}`. `400` for a server whose `phase` is not `Failed` |
 | `POST /servers/{name}/host-keys` | Admin | `knownHosts`* | `{"ok": true, "failed": false}`. `failed` says that the server is still `Failed`, so a retry is next. `400` for a machine that Geass created, and for lines that list no key for the address of the server |
-| `DELETE /servers/{name}` | Admin | `confirmName`* | `{"ok": true}`. Refused for the control plane, and for a node that belongs to a pool |
+| `DELETE /servers/{name}` | Admin | `confirmName`* | `{"ok": true}`. Refused for a server whose `role` is `control-plane`, and for a server that belongs to a pool |
 
 A pool in a response has these fields:
 
@@ -356,7 +356,7 @@ A pool in a response has these fields:
   `estimatedHourlyCost`, `consecutiveFailures`, `lastFailure`, `lastFailureAt`, `pausedUntil`, `lastScaleUp`,
   `lastScaleDown`, `orphans`, `fallbackStep`, and `createdAt`.
 
-A node under `members` has `name`, `phase`, `message`, `ready`, `deleting`, `instanceId`, `address`, `size`, `region`,
+A server under `members` has `name`, `phase`, `message`, `ready`, `deleting`, `instanceId`, `address`, `size`, `region`,
 `createdAt`, and `readyAt`.
 
 #### Templates and project tokens
@@ -401,10 +401,8 @@ A caller who cannot change things gets the same redactions as in the dashboard, 
 
 ### Add-ons
 
-`GET /api/v1/settings/addons` says which add-ons of the cluster are on, and how each is doing. It reads the state that the
-operator reports for each add-on. An add-on that is on and that the operator has not reported yet is
-`Installing` with the message "Waiting for the operator to report." Only an admin can call it, because the add-ons name what
-the cluster runs.
+`GET /api/v1/settings/addons` says which add-ons are on, and how each is doing. An add-on that is on and that has not
+reported its state yet is `Installing` with the message "Waiting for the operator to report." Only an admin can call it.
 
 ```json title="GET /api/v1/settings/addons"
 {
@@ -421,7 +419,7 @@ the cluster runs.
 ```
 
 `reason` is `InstallFailed`, `InstallSuspended`, or `NoHelmController`. Only the first two set `canRetry`. `canDisable` is
-`false` for replicated storage once it is on. `retryPending` names the add-on whose retry the operator has not carried out yet.
+`false` for `longhorn` after it is on. `retryPending` names the add-on whose retry Geass has not carried out yet.
 
 To turn on sleep when idle and wait for it, send `POST /api/v1/settings/addons/serverless/save` with `{"enabled": true}`.
 Then read `GET /api/v1/settings/addons` until its `state` is `Ready` or `Failed`.
@@ -537,15 +535,15 @@ Geass coalesces bursts for 250 milliseconds. So treat an event as "something cha
 
 - `cpuAllocatableMillis`, `memoryAllocatableBytes`, `nodes`, and `actualAvailable`.
 - A `projects` list and a `platform` total.
-- `regions`, when nodes have regions.
+- `regions`, when servers have regions.
 
-Each project has `pods`, `cpuReservedMillis`, `memoryReservedBytes`, and `storageReservedBytes`. When Prometheus
-answers, each project also has `cpuUsingMillis`, `memoryUsingBytes`, and `storageUsingBytes`, plus `shareOfCpu` and
+Each project has `pods`, `cpuReservedMillis`, `memoryReservedBytes`, and `storageReservedBytes`. When metrics
+are available, each project also has `cpuUsingMillis`, `memoryUsingBytes`, and `storageUsingBytes`, plus `shareOfCpu` and
 `shareOfMemory` from 0 to 1. See [Usage and capacity](/docs/guides/usage-and-capacity/).
 
 ### Metrics and logs
 
-The metrics routes need Prometheus. Log history needs the logging add-on. See [Observability](/docs/guides/observability/).
+Log history needs the logging add-on. See [Observability](/docs/guides/observability/).
 
 `window` is `15m` (default), `1h`, `6h`, or `24h`. A response is `{"window","step","available","series":{...}}`. Each
 series is a list of `{"t": unixSeconds, "v": number}` points. The series are:
@@ -556,9 +554,9 @@ series is a list of `{"t": unixSeconds, "v": number}` points. The series are:
 - `memoryPerReplica` (bytes, services: the busiest replica).
 - `requests` (per second, services).
 - `storage` (bytes, databases).
-- `nodeCpu` and `nodeMemory` (cluster).
+- `nodeCpu` and `nodeMemory` (all your servers together).
 
-When Prometheus, or the metrics store outside the cluster, cannot be reached or refuses the credentials of Geass,
+When the metrics store cannot be reached or refuses the credentials of Geass,
 `available` is `false`. A `message` then says why.
 
 Log queries take these fields:
@@ -577,7 +575,7 @@ History also has `available` and `retentionDays`. History returns `{"available":
 
 - The logging add-on is off.
 - The log store does not answer, or refuses the credentials of Geass.
-- The project requires node tags. The shared log store never receives the logs of such a project, so only live logs
+- The project requires server tags. The shared log store never receives the logs of such a project, so only live logs
   work.
 
 ### Sign in from a program
@@ -698,7 +696,7 @@ curl -fsS -H "Authorization: Bearer $GEASS_TOKEN" \
   | jq -r '.lines[] | "\(.t) \(.service) \(.line)"'
 ```
 
-```bash title="Require a node tag for a project, then see what is left to move"
+```bash title="Require a server tag for a project, then see what is left to move"
 curl -fsS -X POST -H "Authorization: Bearer $GEASS_TOKEN" -H "Content-Type: application/json" \
   $GEASS/api/v1/projects/proj-1a2b3c4d/compliance -d '{"requiredTags": ["hipaa"]}'
 curl -fsS -H "Authorization: Bearer $GEASS_TOKEN" $GEASS/api/v1/projects/proj-1a2b3c4d/compliance
@@ -726,7 +724,7 @@ A deploy hook is a URL outside `/api`. A tool that can only call a URL can deplo
 
 | Method and path | Access | Response |
 | --- | --- | --- |
-| `POST /hooks/deploy/{token}` | The `gsh_` token in the path | `{"ok":true,"action":"build","service":"web"}` for a service built from a repository (its build starts over), or `"action":"deploy"` for any other (its pending changes are deployed). `404` `hook not found` for a token that is wrong, revoked, expired, or of another kind, or whose service is gone. `405` for any method but `POST`. `409` for a repository service with no build yet, never deployed, or pinned to a commit. `400` when the cluster has no room. `429` (with `Retry-After`) when the hook ran less than 30 seconds ago, or after too many wrong URLs from one client |
+| `POST /hooks/deploy/{token}` | The `gsh_` token in the path | `{"ok":true,"action":"build","service":"web"}` for a service built from a repository (its build starts over), or `"action":"deploy"` for any other (its pending changes are deployed). `404` `hook not found` for a token that is wrong, revoked, expired, or of another kind, or whose service is gone. `405` for any method but `POST`. `409` for a repository service with no build yet, never deployed, or pinned to a commit. `400` when your servers have no room. `429` (with `Retry-After`) when the hook ran less than 30 seconds ago, or after too many wrong URLs from one client |
 
 A hook needs no cookie, no `Origin`, and no `Authorization` header. The secret in the path is the credential, and it is
 good for that service only. Geass refuses a hook token as a Bearer token. See
@@ -764,7 +762,7 @@ and `applied` in the response.
 **A switch does not turn off.** On `/api/v1`, `false` leaves the field out, which keeps its value. Send the string that
 the handler expects, for example `"scaleToZero": "off"`.
 
-**`400` with a capacity message on deploy.** The cluster does not have room for the CPU and memory that the change
+**`400` with a capacity message on deploy.** Your servers do not have room for the CPU and memory that the change
 requests. See [Usage and capacity](/docs/guides/usage-and-capacity/).
 
 ## Related

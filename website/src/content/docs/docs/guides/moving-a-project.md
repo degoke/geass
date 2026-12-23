@@ -1,23 +1,22 @@
 ---
-title: "Moving a project to another cluster"
-description: "Export a project as a bundle and import it on another cluster, for example a dedicated one. See what moves, what you enter again, and how data follows."
+title: "Move a project to another organization"
+description: "Export a project as a bundle and import it in another organization. See what moves, what you enter again, and how data follows."
 ---
 
-You can make a project again on another cluster. For example, a customer on a shared cluster moves to a dedicated
-cluster, or you replace a cluster. Two API calls do the move:
+You can make a project again in another organization. Two API calls do the move:
 
 - **Export** reads a project and gives you a file, the **bundle**.
-- **Import**, on the other cluster, makes a new project from the bundle.
+- **Import**, in the other organization, makes a new project from the bundle.
 
-The move changes nothing on the source cluster. Nothing that the import makes runs until you deploy it. The dashboard
-and the `geass` command line have no page or command for this feature yet. Use `curl`, as this page shows.
+The move changes nothing in the source organization. Nothing that the import makes runs until you deploy it. The
+dashboard and the `geass` command line have no page or command for this feature yet. Use `curl`, as this page shows.
 
 The bundle holds the **definition** of the project: its services, databases, and buckets, with their settings,
 hostnames, and schedules. It holds no secret values, and no data from databases or buckets.
 
 :::caution
-Keep the original project until you have checked the copy. This feature is new. It ran one time between two real
-clusters, but no real database backup was restored with it. See [What was tested](#what-was-tested).
+Keep the original project until you have checked the copy. This feature is new. It ran one time between real
+servers, but no real database backup was restored with it. See [What was tested](#what-was-tested).
 :::
 
 ## What moves and what does not
@@ -26,13 +25,13 @@ clusters, but no real database backup was restored with it. See [What was tested
 | --- | --- | --- |
 | The project: name, environments, region, required server tags, plain shared variables, pull request settings, GitHub reporting, network isolation, and limits | Yes | Check them on the new project |
 | Services: source, port, replicas, size, scaling, healthchecks, hostnames, schedules, and plain variables | Yes, as drafts | Deploy them |
-| In-cluster databases: engine, version, size, number of instances, and whether backups are on | Yes, as empty drafts | Move their data, and then deploy. See [Moving the data](#moving-the-data). |
-| Buckets on the object storage of the cluster | Yes, as empty drafts | Copy the objects, and then deploy |
+| Databases on your servers: engine, version, size, number of instances, and whether backups are on | Yes, as empty drafts | Move their data, and then deploy. See [Moving the data](#moving-the-data). |
+| Buckets on your servers | Yes, as empty drafts | Copy the objects, and then deploy |
 | References from a service to a database or bucket of the project | Yes, pointed at the new database or bucket | Nothing |
 | **Secret values**: service secrets, secret shared variables, and any value that looks like a secret | No. Each is **named** in the bundle | Enter them again |
 | Registry logins and other credentials that a service uses | No. Named | Make them again on the target |
-| Default hostnames from the source cluster | No | The target gives new ones when you deploy |
-| Your own domains | Yes | Point DNS at the new cluster |
+| Default hostnames from the source organization | No | The target gives new ones when you deploy |
+| Your own domains | Yes | Point DNS at the servers of the target organization |
 | The GitHub connection and builds | No. Services keep their repository and branch | Connect the new project to GitHub |
 | Backup storage and cloud connections (AWS, PlanetScale) | No, because they hold credentials | Make them again |
 | External databases and buckets in AWS or PlanetScale | No. Named. Their data stays where it is | Connect them again |
@@ -40,7 +39,7 @@ clusters, but no real database backup was restored with it. See [What was tested
 | Webhooks | No. Named by ID and host only | Add them again |
 | API tokens and deploy hooks | No. Counted | Make new ones |
 | Which other projects can reach this project | No. Named | Allow them again |
-| Builds, deployment history, logs, metrics, usage, and certificates | No | They stay on the source cluster |
+| Builds, deployment history, logs, metrics, usage, and certificates | No | They stay in the source organization |
 
 Geass treats a value as a secret when its name or content says so:
 
@@ -56,12 +55,12 @@ bundle as it is in the project.
 ## Who can do it
 
 - **Export**: an admin. A viewer, an observer, and a project token cannot export.
-- **Import**: an admin of the target cluster.
+- **Import**: an admin of the target organization.
 
 ## Export
 
 ```bash
-curl -X POST https://geass.shared.example/api/v1/projects/proj-1a2b3c4d/export \
+curl -X POST https://console.example.com/api/v1/projects/proj-1a2b3c4d/export \
   -H "Authorization: Bearer $SOURCE_TOKEN" -o morning-beach-bundle.tar.gz
 ```
 
@@ -71,7 +70,7 @@ Use the import options to change the name or the region.
 To see what an export leaves for you to do, without the file, add `?summary=true`:
 
 ```bash
-curl -X POST "https://geass.shared.example/api/v1/projects/proj-1a2b3c4d/export?summary=true" \
+curl -X POST "https://console.example.com/api/v1/projects/proj-1a2b3c4d/export?summary=true" \
   -H "Authorization: Bearer $SOURCE_TOKEN"
 ```
 
@@ -83,14 +82,14 @@ curl -X POST "https://geass.shared.example/api/v1/projects/proj-1a2b3c4d/export?
 | `notes` | What Geass changed on the way out, for example a default hostname that it dropped |
 | `entries` | The files and their checksums |
 
-An export only reads. It changes nothing on the source cluster.
+An export only reads. It changes nothing in the source organization.
 
 ## Import
 
 Start with a dry run. A dry run does the same checks as the import and changes nothing:
 
 ```bash
-curl -X POST "https://geass.dedicated.example/api/v1/projects/import?dryRun=true" \
+curl -X POST "https://console.example.com/api/v1/projects/import?dryRun=true" \
   -H "Authorization: Bearer $TARGET_TOKEN" -H "Content-Type: application/gzip" \
   --data-binary @morning-beach-bundle.tar.gz
 ```
@@ -138,7 +137,7 @@ An import does these things:
 | `code` | Meaning |
 | --- | --- |
 | `invalid-name`, `project-name-taken` | The name is too long or has nothing usable in it, or a project that you can see has the name. The import lowercases the name and removes dashes at the ends, so check the name in the plan |
-| `keep-project-id-refused`, `project-id-taken` | You cannot use `keepProjectId`, or the ID exists on the cluster |
+| `keep-project-id-refused`, `project-id-taken` | You cannot use `keepProjectId`, or the ID exists in the target organization |
 | `environment-name`, `bucket-name` | An environment or bucket name is too long with the new project ID |
 | `region-missing` | No server of the target is in the region. Tag a server, or import with another `region` |
 | `tag-missing`, `tag-not-reserved` | The project requires a server tag that no server has, or that is not reserved for the project. Geass never drops such a requirement, for example `hipaa` |
@@ -151,13 +150,13 @@ Warnings do not stop an import:
 
 | `code` | Meaning |
 | --- | --- |
-| `github-not-connected`, `github-app-missing` | Services build from a repository, and the project is not connected to GitHub, or the cluster has no GitHub App |
-| `registry-missing` | A service builds from a repository, and the cluster has no registry |
+| `github-not-connected`, `github-app-missing` | Services build from a repository, and the project is not connected to GitHub, or the organization has no GitHub App |
+| `registry-missing` | A service builds from a repository, and the organization has no registry |
 | `tag-missing` | A resource asks for a server tag that no server has |
-| `serverless-missing` | A service sleeps when idle, and the cluster does not have the serverless add-on |
-| `ha-needs-nodes` | A database is replicated, and the cluster has fewer than three healthy servers |
+| `serverless-missing` | A service sleeps when idle, and the serverless add-on is off |
+| `ha-needs-nodes` | A database is replicated, and the organization has fewer than three healthy servers |
 | `backup-storage-missing` | Databases have backups on, and the project has no backup storage |
-| `domain-dns` | A hostname is your own domain. Point DNS at the new cluster |
+| `domain-dns` | A hostname is your own domain. Point DNS at the servers of the target organization |
 
 ## After the import
 
@@ -173,7 +172,7 @@ The `next` field of the plan lists these steps for your project. Do them in this
 5. Deploy the buckets, and copy the objects into them.
 6. Deploy the services. **Deploy changes** deploys services before databases. So if the services need the databases,
    deploy the databases first.
-7. Point DNS for your own domains at the new cluster.
+7. Point DNS for your own domains at the servers of the target organization.
 8. Check the new project. Only then delete the original. Geass never deletes the source.
 
 ## Moving the data
@@ -200,15 +199,15 @@ To move the data of a database, restore its backups on the target:
 
 If the target cannot keep the ID, use the tools of the engine instead, for example `pg_dump` and `pg_restore`, or
 `mysqldump`. An admin gets the connection details with `GET /api/v1/databases/{name}/connection?reveal=true`. A
-database is reachable only from inside its cluster. So run the tools from the **Console** tab of a service on each
+database is reachable only from services in its organization. So run the tools from the **Console** tab of a service on each
 side.
 
 Redis in Geass is a cache with no persistence. There is nothing to move.
 
 ### Buckets
 
-Geass has no call to download or upload the objects of a bucket. A bucket on the object storage of the cluster is
-reachable only from inside its cluster. Copy the objects with an S3 client, for example `rclone sync` or
+Geass has no call to download or upload the objects of a bucket. A bucket on your servers is
+reachable only from services in its organization. Copy the objects with an S3 client, for example `rclone sync` or
 `aws s3 sync --endpoint-url`. Run the client from the **Console** tab of a service on each side. A service that
 references a bucket has its login in its variables. See
 [Object storage](/docs/guides/object-storage/#credentials-and-how-apps-receive-them).
@@ -229,13 +228,14 @@ Geass logs each export and import with who did it, the project, and the counts. 
 
 ## What was tested
 
-Automated tests cover the bundle format, every refusal, every blocker and warning, and the access rules. On 2026-10-28, a project with services, a Postgres database, and a bucket moved between two real
-single-server clusters. The import made drafts with new names and no secret values. After the deploy, the services ran
-with the new database and bucket.
+Automated tests cover the bundle format, every refusal, every blocker and warning, and the access rules. On
+2026-10-28, a project with services, a Postgres database, and a bucket moved from one real server to another. Each
+server had its own setup of Geass. The import made drafts with new names and no secret values. After the deploy, the
+services ran with the new database and bucket.
 
 These cases did **not** run:
 
-- A move with a multi-server or shared source cluster, or with a project token.
+- A move from a source with more than one server, or with a project token.
 - A restore of a real database backup into the imported project, and a recovery from a real bucket.
 
 ## Related

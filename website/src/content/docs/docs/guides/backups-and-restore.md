@@ -100,7 +100,6 @@ When you turn backups off, Geass stops taking backups. It keeps the backups that
 - The copies in the bucket are the restore points. Geass removes copies older than the retention, and the logs that no kept copy needs.
 - When the primary changes, Geass takes a new copy from the new primary. The moments between the last log of the old primary and that new copy cannot be restored.
 - Each copy needs temporary space as large as the database, on the storage of the database.
-- In a project that requires node tags, this backup needs Kubernetes 1.36 or later. On an older cluster, the backups show **At risk**. See [Compliance node tags](/docs/guides/compliance-tags/).
 - A restore starts from the nearest copy before the moment that you chose, and then replays the logs. If the logs do not reach that moment, the restore fails. It does not come up with older data. A small restore took about 90 seconds.
 
 ### MySQL, MariaDB and SQLite: daily copies
@@ -116,9 +115,9 @@ Each database gets its own folder in the bucket, inside a folder for the project
 
 ### Backups and compliance tags
 
-A project can require compliance node tags, for example `hipaa`. See [Compliance node tags](/docs/guides/compliance-tags/). For a database of such a project, Geass handles each backup and restore on servers with those tags. A database created before the project required the tags keeps its old placement, and so do its backups.
+A project can require compliance tags, for example `hipaa`. See [Compliance tags](/docs/guides/compliance-tags/). For a database of such a project, Geass handles each backup and restore on servers with those tags. A database created before the project required the tags keeps its old placement, and so do its backups.
 
-The backups go to your S3 bucket, outside the cluster, so the tags do not apply to them. See [Where a database runs](/docs/guides/databases/#where-a-database-runs).
+The backups go to your S3 bucket, not to your servers, so the tags do not apply to them. See [Where a database runs](/docs/guides/databases/#where-a-database-runs).
 
 ## Restore to a new database
 
@@ -146,7 +145,7 @@ The new database has these properties:
 
 To switch over, add a reference from your app to the new database, and deploy the app. See [Connect an app to a database](/docs/guides/databases/#connect-an-app-to-a-database). The old connection string does not work on the new database.
 
-A restore needs room on the cluster, like any new database.
+A restore needs room on your servers, like any new database.
 
 ### Restore from the API
 
@@ -180,7 +179,7 @@ Before it creates anything, Geass can refuse a restore with one of these message
 
 ## Recover databases from a bucket
 
-If you lose the cluster, a new cluster can find your backups in the bucket. Geass keeps a small description file next to the backups of each database. For MariaDB with high availability, that file also holds the database password. So anyone who can read the bucket folder can open that database, as they can open the copies.
+If you lose your databases and have only the bucket, Geass can find your backups in it. Geass keeps a small description file next to the backups of each database. For MariaDB with high availability, that file also holds the database password. So anyone who can read the bucket folder can open that database, as they can open the copies.
 
 The databases found in the bucket show under **Recently deleted databases** in **Settings**, **Backups** of the project, marked "Found in the bucket". Restore them like any other database. They are offered for 30 days. Geass never deletes the data in a bucket that it found. See [Disaster recovery](/docs/operations/disaster-recovery/#recover-databases-from-a-bucket).
 
@@ -276,6 +275,6 @@ Geass created it for the backup storage of your project. Its name starts with `g
 - [Storage and volumes](/docs/guides/storage/)
 - [Connect AWS](/docs/guides/connectors/aws/)
 - [Shared database servers](/docs/guides/shared-database-servers/)
-- [Compliance node tags](/docs/guides/compliance-tags/)
+- [Compliance tags](/docs/guides/compliance-tags/)
 - [Command line](/docs/guides/command-line/)
 - [Troubleshooting](/docs/operations/troubleshooting/)

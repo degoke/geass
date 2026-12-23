@@ -1,10 +1,10 @@
 ---
 title: "Core concepts"
-description: "The vocabulary and mental model of Geass: projects, environments, resources, pending changes, nodes, tags, sleep when idle, connections, and token roles."
+description: "The vocabulary and mental model of Geass: projects, environments, resources, pending changes, servers, tags, sleep when idle, connections, and token roles."
 ---
 
 This page defines the words that the dashboard and the rest of these docs use, and how they fit together. Read this
-page one time, then use the links to learn more. For the mechanisms behind the words, see
+page one time, then use the links to learn more. To learn what runs where, see
 [How Geass works](/docs/overview/how-it-works/).
 
 ![A project's canvas: apps, a function, databases and a bucket as cards, with the environments across the top and the Deploy changes button.](../../../../assets/docs/canvas.webp)
@@ -13,18 +13,18 @@ page one time, then use the links to learn more. For the mechanisms behind the w
 ## The shape of it
 
 ```text
-cluster (your servers, and a control plane that Geass runs for you)
- |-- platform settings (domain, connectors, tokens, object storage, shared databases)
- |-- nodes (with optional region, site, tags), singly or in pools
+your organization
+ |-- settings (domain, connectors, tokens, object storage, shared databases)
+ |-- servers (with optional region, site, tags), singly or in pools
  `-- projects
       `-- environments (production, staging ...)
            `-- resources: services, functions, databases, logical databases, buckets
 ```
 
-## Cluster
+## Your organization and your servers
 
-The cluster is the set of your servers that Geass manages, with its control plane. Geass creates the cluster when you
-connect your first server. Geass runs the control plane on its own machines. You can add more servers later. See
+An organization holds your servers, your projects, your settings, and the people who work on them. Your servers run
+everything that you deploy. You connect one server to start, and you can add more servers later. See
 [Connect a server](/docs/getting-started/add-servers/).
 
 ## Projects
@@ -36,7 +36,7 @@ example `proj-1a2b3c4d`, and a display name, for example `morning-beach`. Geass 
 A project has settings that apply to all its environments:
 
 - Its region.
-- The node tags that it requires.
+- The server tags that it requires.
 - Its GitHub link.
 - Webhooks.
 - Backup storage.
@@ -126,60 +126,60 @@ starts the service again. The request waits while the service starts. A sleeping
 
 Sleep when idle has these conditions:
 
-- An admin must turn it on for the cluster first.
+- An admin must turn it on for your organization first.
 - It needs a public host.
 - A service cannot use it together with CPU autoscaling.
 
 See [Sleep when idle](/docs/guides/scale-to-zero/).
 
-## Nodes
+## Servers
 
-A node is one of your servers in the cluster. Geass adds each node over SSH. A node is a server that you have, or a
-machine that Geass creates at a cloud. The control plane is not a node. It runs on Geass machines.
+A server is a machine that runs your work. It is a server that you have, or a machine that Geass creates at a cloud.
+You connect a server with one command.
 
-Geass shows nodes in the **Nodes** table in **Settings** → **Usage**. The table shows the role of each node,
+Geass shows your servers in the **Nodes** table in **Settings** → **Usage**. The table shows the role of each server,
 its pool, region, tags, CPU, memory, pressure, and status (**Ready**, **Not ready**, or **Cordoned**). See
 [Connect a server](/docs/getting-started/add-servers/).
 
-## Node pools
+## Server pools
 
-A **pool** is a group of nodes that Geass adds and removes for you. A pool makes machines at a cloud,
-or joins servers that you listed. A pool has a maximum number of nodes, which is the limit on what it can cost.
+A server pool, or **pool**, is a group of servers that Geass adds and removes for you. A pool makes machines at a cloud,
+or joins servers that you listed. A pool has a maximum number of servers, which is the limit on what it can cost.
 
-- A pool that does not autoscale keeps a fixed number of nodes.
-- An autoscaling pool adds nodes when services cannot start because there is not enough room. It empties idle nodes and
-  then removes them.
+- A pool that does not autoscale keeps a fixed number of servers.
+- An autoscaling pool adds servers when services cannot start because there is not enough room. It empties idle servers
+  and then removes them.
 
-By default, the nodes of a pool are **ephemeral**. They run services, and never databases, buckets, or volumes. Thus,
+By default, the servers of a pool are **ephemeral**. They run services, and never databases, buckets, or volumes. Thus,
 any of them can go at any time.
 
 Pools need a **connection for machines**. That connection holds the credentials that Geass uses to create and delete
-servers at a cloud. It belongs to the cluster, and only an admin can use it. Pools are experimental. See
-[Node pools and autoscaling](/docs/guides/node-pools/) and
+servers at a cloud. It belongs to your organization, and only an admin can use it. Pools are experimental. See
+[Server pools and autoscaling](/docs/guides/node-pools/) and
 [Cloud connections for machines](/docs/guides/connectors/clouds/).
 
 ## Regions, sites and tags
 
-You can tag nodes to control where workloads run:
+You can tag servers to control where your work runs:
 
-- A **region** groups nodes that are close together, for example `eu` or `us`. A project with a region runs only on
-  nodes in that region. You can select the region of a project when you create it. You can change the region under
-  **Settings → General** of the project. You cannot change the region while the project has an in-cluster database,
-  because the data is on those nodes. **Settings** → **Usage** also holds a default region for projects that do not select a
+- A **region** groups servers that are close together, for example `eu` or `us`. A project with a region runs only on
+  servers in that region. You can select the region of a project when you create it. You can change the region under
+  **Settings → General** of the project. You cannot change the region while the project has a database on
+  your servers, because the data is on those servers. **Settings** → **Usage** also holds a default region for projects that do not select a
   region.
 - A **site** is the provider or location in a region, for example `hetzner-fsn1`.
-- A **tag** says what a node is for, for example `storage` or `gpu`. A tag can be **reserved**. A reserved tag keeps
-  off the node every workload that does not ask for the tag.
+- A **tag** says what a server is for, for example `storage` or `gpu`. A tag can be **reserved**. A server with a
+  reserved tag runs only work that asks for the tag.
 - A **compliance tag** is a reserved tag that a project can **require**, for example `hipaa`. To use it, do these steps:
-  1. Mark the tag on the nodes that qualify. In **Settings** → **Usage**, click **Edit** on a node.
+  1. Mark the tag on the servers that qualify. In **Settings** → **Usage**, click **Edit** on a server.
   2. Select the tag under **Settings → Compliance** of the project.
 
-  After that, everything that the project runs stays on nodes that have the tag. This includes its databases, buckets,
-  builds, and backup jobs. Those nodes take no work from other projects. A compliance tag controls where Geass puts
-  work. It does not move data that is already in a different location, and it does not protect a compromised node.
+  After that, everything that the project runs stays on servers that have the tag. This includes its databases, buckets,
+  builds, and backup jobs. Those servers take no work from other projects. A compliance tag controls where Geass puts
+  work. It does not move data that is already in a different location, and it does not protect a compromised server.
 
 See [Scaling and placement](/docs/guides/scaling-and-placement/) and
-[Compliance node tags](/docs/guides/compliance-tags/).
+[Compliance tags](/docs/guides/compliance-tags/).
 
 ## Connections and connectors
 
@@ -192,17 +192,16 @@ Geass can use accounts that you already have. **Settings → Connectors** has th
 | Connector | Used for | Scope |
 | --- | --- | --- |
 | GitHub | Deploying repositories, push-to-deploy, pull request environments, and builds and deploys reported back to GitHub. A GitHub App that Geass registers | The whole platform, then linked to each project |
-| Cloudflare | DNS records, and an optional tunnel for the dashboard and services | The whole platform |
+| Cloudflare | Nothing yet. Geass only saves the token | The whole platform |
 | AWS | S3 buckets, database backups | One project: each connection is saved for a single project |
 | PlanetScale | PlanetScale databases | One project |
 
 AWS and PlanetScale credentials are **cloud connections**. Each cloud connection belongs to one project, and only that
 project can use it.
 
-A cloud connection can also be for creating machines. Such a connection belongs to the
-cluster, never to a project, and only an admin can use it. Geass can create machines at Amazon EC2,
-DigitalOcean, and Hetzner. Through a webhook,
-it can create machines at any other provider. Creating machines is experimental.
+A cloud connection can also be for the creation of machines. Such a connection belongs to your organization, never to a
+project, and only an admin can use it. Geass can create machines at Amazon EC2, DigitalOcean, and Hetzner. Through a
+webhook, it can create machines at any other provider. The creation of machines is experimental.
 
 Geass stores the credentials on your servers. See [Cloud connectors](/docs/guides/connectors/).
 
@@ -212,12 +211,11 @@ Geass stores the credentials on your servers. See [Cloud connectors](/docs/guide
 
 | Page | What is on it |
 | --- | --- |
-| **General** | A summary: clusters, dashboard URL, and healthy servers |
-| **Usage** | The nodes and their placement, network isolation, database recovery, the default region, and high availability readiness. The **Usage** page in the left rail shows the capacity and the charts. See [Usage and capacity](/docs/guides/usage-and-capacity/) |
-| **Domain** | The public address of the dashboard. See [Connect a domain](/docs/getting-started/connect-domain/) |
+| **General** | A summary, with the number of healthy servers |
+| **Usage** | Your servers and their placement, network isolation, database recovery, the default region, and high availability readiness. The **Usage** page in the left rail shows the capacity and the charts. See [Usage and capacity](/docs/guides/usage-and-capacity/) |
 | **Connectors** | The four connectors above |
 | **Tokens** | Workspace API tokens |
-| **Object storage** | The object storage server of the cluster, SeaweedFS or Garage, that holds in-cluster buckets. Select it one time, set its CPU, memory, and volume size, and make the volume bigger later |
+| **Object storage** | The object storage server, SeaweedFS or Garage, that holds the buckets on your servers. Select it one time, set its CPU, memory, and volume size, and make the volume bigger later |
 | **Databases** | Shared database servers |
 
 ## Roles and tokens
@@ -252,13 +250,13 @@ the command line a workspace token one time. See [Sign up and sign in](/docs/get
 - **Command line:** `geass`, a program for your own machine. It deploys and runs services through the `/api/v1` API of
   the dashboard. `geass mcp` is the same program as an MCP server for AI agents. See
   [Command line](/docs/guides/command-line/) and [MCP server for AI agents](/docs/guides/mcp-server/).
-- **Capacity gate:** the check that refuses a deploy when the cluster does not have the CPU and memory that the deploy
+- **Capacity gate:** the check that refuses a deploy when your servers do not have the CPU and memory that the deploy
   asks for. If an autoscaling pool can make room, the check lets the deploy in. See
   [Usage and capacity](/docs/guides/usage-and-capacity/).
-- **Ephemeral node:** a node, usually of a pool, that keeps no data. Services run there. Databases and volumes never
-  do. See [Node pools](/docs/guides/node-pools/#what-runs-on-a-pools-nodes).
-- **Orphan machine:** a machine at a cloud that belongs to a pool but to no node. It might still cost you
-  money. See [Node pools](/docs/guides/node-pools/#machines-no-node-owns).
+- **Ephemeral server:** a server, usually of a pool, that keeps no data. Services run there. Databases and volumes never
+  do. See [Server pools](/docs/guides/node-pools/#what-runs-on-a-pools-servers).
+- **Orphan machine:** a machine at a cloud that belongs to a pool but is not one of its servers. It might still
+  cost you money. See [Server pools](/docs/guides/node-pools/#machines-that-no-server-owns).
 - **Backup:** a copy of a database in a bucket in your AWS account. See
   [Backups and restore](/docs/guides/backups-and-restore/).
 - **Network isolation:** each project is private to other projects unless you allow them. See
@@ -271,6 +269,6 @@ The [Glossary](/docs/reference/glossary/) lists every term with a link.
 - [What is Geass](/docs/overview/introduction/)
 - [How Geass works](/docs/overview/how-it-works/)
 - [Deploy your first app](/docs/getting-started/first-app/)
-- [Node pools and autoscaling](/docs/guides/node-pools/)
+- [Server pools and autoscaling](/docs/guides/node-pools/)
 - [People and API tokens](/docs/guides/users-and-tokens/)
 - [Glossary](/docs/reference/glossary/)

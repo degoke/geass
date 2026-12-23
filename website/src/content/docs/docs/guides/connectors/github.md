@@ -11,15 +11,14 @@ Use GitHub when you deploy from a repository. With GitHub, Geass can do these ta
 - Create pull request environments.
 - Show each build and deploy on GitHub as a commit status, a deployment, and a pull request comment.
 
-The setup has two parts: one GitHub App for the whole cluster, and one link for each project. For daily use, see
+The setup has two parts: one GitHub App for your organization, and one link for each project. For daily use, see
 [GitHub and builds](/docs/guides/github-and-builds/) and
 [Pull request environments](/docs/guides/pull-request-environments/).
 
 ## Before you start
 
-Set a public HTTPS dashboard address in **Settings** → **Domain**. GitHub calls back to that address. Until you set the
-address, the **GitHub** drawer shows **Configure domain**, not the app form. Geass refuses an app whose address is not
-HTTPS, with "GitHub App public URL must use HTTPS".
+Connect a server first. You must be an owner or an admin of the organization, and you need a GitHub account that can
+create a GitHub App.
 
 ## Register the GitHub App
 

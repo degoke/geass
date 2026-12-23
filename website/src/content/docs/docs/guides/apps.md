@@ -50,8 +50,8 @@ example `:stable`, keeps the old image. A pinned tag also gives meaning to the
 ## Create a service from a GitHub repository
 
 1. Click **+ Add resource**, and then select **GitHub Repository**.
-2. If the project is not linked to GitHub yet, click **Connect GitHub** and follow the pages of GitHub. If the cluster
-   has no GitHub App yet, the box tells you so and links to **Settings** → **Connectors**.
+2. If the project is not linked to GitHub yet, click **Connect GitHub** and follow the pages of GitHub. If your
+   organization has no GitHub App yet, the box tells you so and links to **Settings** → **Connectors**.
 3. Select a repository from the list. Geass saves a draft and opens its **Settings**.
 4. Under **Source** and **Build**, check **Branch** and **Dockerfile path**.
 5. Click **Deploy changes**. Geass builds the image, pushes it to your registry, and runs it.
@@ -80,7 +80,7 @@ tabs:
 | **Variables** | Variables, secrets, references, and shared variables. See [Environment variables and secrets](/docs/guides/environment-variables/). |
 | **Metrics** | Charts for the service. See [Observability](/docs/guides/observability/). |
 | **Console** | A terminal in a running copy of the service. Admins only. See [Observability](/docs/guides/observability/). |
-| **Events** | What the cluster reported about the service in the last hour, newest first. Admins only. See [Events](#events). |
+| **Events** | What happened to the service in the last hour, newest first. Admins only. See [Events](#events). |
 | **Runs** | Functions with schedules only: each scheduled run, with its status and output. Admins only. See [Functions](/docs/guides/functions/#see-the-runs). |
 | **Settings** | All the settings in the next section. |
 
@@ -245,7 +245,7 @@ Hub. After you move the image to another registry, enter the login again. To rem
 and then deploy the service. Geass deletes the login when no deployed version of the service uses it.
 
 Use a token that can only read images. Your servers must read the login to pull the image, so Geass cannot seal it
-like a secret. Geass keeps it in your cluster and never shows it again.
+like a secret. Geass stores it and never shows it again.
 
 From the command line, send the password on standard input:
 
@@ -334,8 +334,8 @@ image from your registry. You cannot undo a delete.
 
 ## Events
 
-The **Events** tab shows what the cluster reported about the service in the last hour, newest first. Use it when a copy
-does not start. These events are common:
+The **Events** tab shows what happened to the service in the last hour, newest first. Use it when a copy does not
+start. These events are common:
 
 | Reason | Meaning |
 | --- | --- |
@@ -352,7 +352,7 @@ Viewers cannot see events. A project token can read the events of the services o
 
 **The service stays in Setting up.** Open **Deployments** → **View logs** → **Details**. For a repository service, the
 message `Git source is waiting for a successful build` means that the build has not finished. See
-[GitHub and builds](/docs/guides/github-and-builds/#troubleshooting). Otherwise, the cluster might have no room for the
+[GitHub and builds](/docs/guides/github-and-builds/#troubleshooting). Otherwise, your servers might have no room for the
 service. See [Usage and capacity](/docs/guides/usage-and-capacity/).
 
 **The status is Unavailable with `The service cannot start: app is ImagePullBackOff`.** Geass cannot get the image.
@@ -388,7 +388,7 @@ See [Domains and TLS](/docs/guides/domains-and-tls/#troubleshooting).
 **Memory can use up to**, or reserve more, and then deploy. If the problem continues, look for a leak on the **Metrics**
 tab.
 
-**Deploy changes fails with "This service needs about … CPU and … memory".** The cluster does not have that much free
+**Deploy changes fails with "This service needs about … CPU and … memory".** Your servers do not have that much free
 capacity. Select a smaller size, lower the replicas or the autoscaling ceiling, or add a server.
 
 **The status says "Provisioning failed after repeated errors" and shows Retry.** Geass stopped after repeated errors.

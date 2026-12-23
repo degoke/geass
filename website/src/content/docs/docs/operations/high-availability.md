@@ -3,7 +3,7 @@ title: "High availability"
 description: "Keep your databases and services running when one of your servers is lost: highly available databases, replicas, and the limits that remain."
 ---
 
-Your work can continue after the loss of one of your servers. Geass runs the control plane of your cluster on its own machines, so the loss of one of your servers does not stop the dashboard. For your work, Geass has these features:
+Your work can continue after the loss of one of your servers. Geass runs your dashboard on its own machines, so the loss of one of your servers does not stop the dashboard. For your work, Geass has these features:
 
 - **Highly available databases.** A PostgreSQL, MySQL, or MariaDB database runs as three or more instances on different servers, and continues to serve when one server is lost.
 - **Replicas of services.** Geass spreads the replicas of a service over different servers.
@@ -19,12 +19,12 @@ These features do not make your domains or object storage highly available. This
 | MariaDB with **High availability** | Yes, with three or five instances | Needs at least three healthy servers. See [MariaDB](#mariadb). |
 | Redis | No | One instance. See [Redis](#redis). |
 | Services | As far as their replicas go | Geass spreads the replicas of a service over different servers where it can. See [Services](#services). |
-| The control plane, Geass, and the dashboard | Not on your servers | Geass runs them on its own machines. The loss of one of your servers does not stop them. |
+| Geass and the dashboard | Not on your servers | Geass runs them on its own machines. The loss of one of your servers does not stop them. |
 | Single-instance databases, SQLite, and the object storage server | No | One instance each. |
 
 ## Check readiness
 
-Geass starts a highly available database only when a readiness check says that the cluster can hold one.
+Geass starts a highly available database only when a readiness check says that your servers can hold one.
 
 1. Open **Settings**, and then **Usage**.
 2. Scroll to **HA readiness**. It shows "Needs at least three healthy nodes.", **Healthy nodes**, and **Ready for HA**.
@@ -32,15 +32,15 @@ Geass starts a highly available database only when a readiness check says that t
 4. Read the table under **Ready for HA**. It has one row for each check, and its **Result** column shows **Passed** or
    **Not passed**. To fix a check that did not pass, read what it needs in the next section.
 
-From a terminal, run `geass nodes list`. It shows the servers that are ready and the servers that are cordoned.
+From a terminal, run `geass nodes list`. It shows the servers that are ready and the servers that take no new work.
 
-You click the button one time for each cluster. Until then, **Ready for HA** shows **No**. After that, Geass keeps the check up to date when servers, storage, or the cluster change. If you click the button again, nothing changes.
+You click the button one time for your organization. Until then, **Ready for HA** shows **No**. After that, Geass keeps the check up to date when your servers or storage change. If you click the button again, nothing changes.
 
 **Ready for HA** shows **Yes** when all these things are true:
 
-- At least three servers are ready and accept new work. Ephemeral servers of a [pool](/docs/guides/node-pools/#what-runs-on-a-pools-nodes) do not count, because they cannot hold a database.
-- The cluster has storage for databases.
-- The cluster is ready.
+- At least three servers are ready and accept new work. Ephemeral servers of a [pool](/docs/guides/node-pools/#what-runs-on-a-pools-servers) do not count, because they cannot hold a database.
+- Your servers have storage for databases.
+- Geass is ready on your servers. This check is the **Cluster** row.
 - The add-ons are ready.
 
 ## Create a highly available database
@@ -66,12 +66,12 @@ Geass refuses high availability for Redis. The capacity check counts all the ins
 ## Where the instances run
 
 - **Different servers.** Geass spreads the instances of a PostgreSQL, MySQL, or MariaDB database over different servers where it can. This is a preference, not a rule. A region with fewer servers than instances still runs the database on the servers that it has.
-- **The project's region and tags.** The instances stay in the region of the project, and on servers with the [compliance node tags](/docs/guides/compliance-tags/) that the project requires.
+- **The project's region and tags.** The instances stay in the region of the project, and on servers with the [compliance tags](/docs/guides/compliance-tags/) that the project requires.
 - **Not on ephemeral servers.** The instances never run on a server that keeps no data, for example a pool server with no data allowed.
 - **One copy of each volume.** Each instance keeps its volume on its own server only, because the instances already hold three copies of the data. See [Storage](/docs/guides/storage/).
 - **Not by site.** Geass does not spread the instances of a database over sites.
 
-The readiness check counts servers in the whole cluster, not in one region. A region with one server passes the check, and all three instances then share that server. Before you put a highly available database in a region, give the region at least three servers. The same applies to required tags.
+The readiness check counts all your servers, not the servers of one region. A region with one server passes the check, and all three instances then share that server. Before you put a highly available database in a region, give the region at least three servers. The same applies to required tags.
 
 ### MariaDB
 
@@ -109,7 +109,7 @@ These rules apply:
 - Geass places a replica only when it starts. Geass does not move replicas when a server comes back.
 - A service with one replica has nothing to spread. While its server is lost, the service is down for at least five minutes.
 
-## When a node is lost
+## When a server is lost
 
 | What was on the server | What happens |
 | --- | --- |
@@ -126,7 +126,7 @@ A database cannot start a second copy while its first copy might still write to 
 - It starts each single-instance database from the lost server on another server, if its volume has copies there.
 - It replaces each highly available PostgreSQL instance whose volume was only on the lost server. It builds the new instance from the primary. A small database is built again in about one minute.
 - It does the same for an instance on a server that is up, if its volume lost its only copy and it has not started for 15 minutes. For example, the disk was replaced.
-- When you remove a server from the cluster, it replaces such an instance after 3 minutes. Before you confirm the removal, the **Remove server** dialog lists what is kept only on that server.
+- When you remove a server, it replaces such an instance after 3 minutes. Before you confirm the removal, the **Remove server** dialog lists what is kept only on that server.
 
 Geass replaces an instance only while the primary is up. If the primary was also on the lost server, the newest data might be there, so Geass waits for a new primary first.
 
@@ -136,7 +136,7 @@ Do not shut down a server with a highly available PostgreSQL instance for longer
 
 Geass cannot tell a stopped machine from a machine that is cut off from the network but still runs. It assumes that a server that does not answer for this long has stopped.
 
-Geass also installs its agent again on a server that it joined over SSH and that stays not ready for five minutes. If the machine is gone, this fails, and the server shows the error. See [Troubleshooting](/docs/operations/troubleshooting/).
+Geass also installs its software again on a server that it joined over SSH and that stays not ready for five minutes. If the machine is gone, this fails, and the server shows the error. See [Troubleshooting](/docs/operations/troubleshooting/).
 
 ## What is not highly available
 
@@ -144,19 +144,19 @@ Geass also installs its agent again on a server that it joined over SSH and that
 - **Incoming traffic and DNS.** Geass does not move a domain from one address to another when a server is lost.
 - **Object storage and monitoring.** The object storage server, metrics, and logs each run one instance. With replicated storage, the data of the object storage server has copies on other servers, but the server itself is not highly available.
 - **Incoming traffic to one server.** A domain that points to one address is only as available as that server. Point the domain to more than one server, or put a load balancer in front.
-- **Traefik and CoreDNS.** Each runs one replica. When its server is lost, it moves to another server after five minutes.
+- **Web traffic and private addresses.** The part of Geass that receives web traffic and the part that finds services by name each run one replica on your servers. When the server of a replica is lost, the replica moves to another server after five minutes.
 
 ## Troubleshooting
 
 **A highly available database stays Unavailable.** Do these checks in this order:
 
-1. Open **Settings** → **Usage**, and look at **Healthy nodes** in **HA readiness**. You need three servers that are ready and accept new work. A cordoned server does not count. To let new work start on it, select **Uncordon** in its menu.
+1. Open **Settings** → **Usage**, and look at **Healthy nodes** in **HA readiness**. You need three servers that are ready and accept new work. A server that shows **Cordoned** does not count. To let new work start on it, select **Uncordon** in its menu.
 2. Make sure that somebody clicked **Run readiness check**. Without the first check, Geass never creates the database.
 3. Look at **Ready for HA**. If it shows **No**, find the row in the table under it with the result **Not passed**. For example, an add-on might still be installing.
 
 **The High availability switch is off on the shared server form.** **Ready for HA** does not show **Yes**. Run the check, or fix what it reports.
 
-**The check shows Yes, but the three instances are on one server.** The check counts servers in the whole cluster, not in the region. Add servers to the region, and create the database again. Geass places a database one time, so a later change does not move it.
+**The check shows Yes, but the three instances are on one server.** The check counts all your servers, not the servers of the region. Add servers to the region, and create the database again. Geass places a database one time, so a later change does not move it.
 
 **One instance does not start after a server was lost.** Its volume had its only copy on the lost server. Bring the server back, or wait for Geass to replace the instance. You can also restore the database from a backup into a new database.
 

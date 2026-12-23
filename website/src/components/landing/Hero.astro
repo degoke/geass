@@ -1,7 +1,7 @@
 ---
 import dashboard from "../../assets/dashboard.webp";
 import dashboardLight from "../../assets/dashboard-light.webp";
-import { docsUrl, getStartedDocsUrl } from "../../lib/site";
+import { docsUrl, signUpUrl } from "../../lib/site";
 
 // Both screenshots are in the page and the theme shows one. The head script in Landing.astro preloads the right one.
 const alt =
@@ -18,7 +18,7 @@ const alt =
         machines. Geass runs the platform, watches it, and repairs it, so you do not have to.
       </p>
       <div class="actions">
-        <a class="btn btn-primary" href={getStartedDocsUrl}>Get started</a>
+        <a class="btn btn-primary" href={signUpUrl}>Get started</a>
         <a class="btn btn-secondary" href={docsUrl}>Read the docs</a>
       </div>
     </div>

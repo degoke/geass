@@ -205,7 +205,7 @@ Each run sends `POST <path>` to the function, with the payload as the JSON body.
 ### See the runs
 
 The **Runs** tab of the function lists its scheduled runs, newest first, with their status. To read the answer of the
-function, or the error of a failed run, click the run. The cluster keeps the latest successful run and the three latest
+function, or the error of a failed run, click the run. Geass keeps the latest successful run and the three latest
 failed runs.
 
 From the command line, `geass apps runs report` lists the runs, and `geass apps runs report RUN` prints the output of

@@ -249,7 +249,7 @@ The server has only the tools above. No tool exists for these actions, so an age
 - Create, list, or revoke API tokens, or change users or platform settings.
 - Make, change, verify, or remove a connection to a cloud. Give a cloud a credential. Add or remove a single server. An
   agent can read the connections, but never their credentials. With an admin token, an agent can run pools on a
-  connection that a person made. See [Node pools and money](#node-pools-and-money).
+  connection that a person made. See [Server pools and money](#server-pools-and-money).
 - Make a pool of servers that you own.
 - Read the value of a secret, a database password, or a connection string. See the section
   The safety model, below.
@@ -289,7 +289,7 @@ write access.
 - Plain configuration is not secret. `list_variables` returns the values of plain configuration, and `get_app` returns
   them to a **Full access** token. Put anything sensitive in a secret (`secret: true` in `set_variable`).
 
-### Node pools and money
+### Server pools and money
 
 An admin token also offers `create_node_pool`, `update_node_pool`, and `resume_node_pool`. A [pool](/docs/guides/node-pools/) creates machines at a cloud. The cloud bills the account of the connection until the machines are removed. Thus, these tools stop where the decisions of a person begin:
 
@@ -405,7 +405,7 @@ copy also returns `No log lines matched.`
 **`deployment_logs` shows `... (N earlier lines left out)`.** Each stage is cut to its last 200 lines. A failed build or
 rollout says why in those lines. To read the whole log, run `geass api GET /apps/APP/deployments/ID/logs`.
 
-**`app_metrics` returns `"available": false`.** Prometheus is not installed or not reachable. See
+**`app_metrics` returns `"available": false`.** The monitoring add-on is off or not reachable. See
 [Observability](/docs/guides/observability/).
 
 **`deploy_app` with `wait` never returns, or the host gives up.** A wait lasts up to 900 seconds. Some hosts stop a tool
