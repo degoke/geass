@@ -144,6 +144,10 @@ type GeassClusterReconciler struct {
 	// dashboard is then not served at the public IP address.
 	DashboardElsewhere bool
 
+	// OperatorElsewhere is true when the operator runs outside this cluster, as for a hosted customer. The cluster's
+	// Prometheus then never sees the operator's metrics, and would report the operator as down.
+	OperatorElsewhere bool
+
 	// dashboardAddress replaces the lookup of the cluster's public address, which can ask a service on the internet, in tests.
 	dashboardAddress func(ctx context.Context, nodes []corev1.Node) (string, error)
 }

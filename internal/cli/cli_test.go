@@ -570,12 +570,19 @@ func TestLoginRefusedInTheDashboardFails(t *testing.T) {
 func TestLogoutKeepsTheAddressAndForgetsTheToken(t *testing.T) {
 	h := newHarness(t, func(http.ResponseWriter, *http.Request) {})
 	h.signedIn(t, "shop", "production")
+	config, err := LoadConfig(h.config)
+	require.NoError(t, err)
+	saved := config.Contexts["stub"]
+	saved.RefreshToken = "rt-1"
+	config.Contexts["stub"] = saved
+	require.NoError(t, config.Save(h.config))
 
 	code, _, _ := h.run("logout")
 
 	require.Equal(t, ExitOK, code)
-	config, _ := LoadConfig(h.config)
+	config, _ = LoadConfig(h.config)
 	require.Empty(t, config.Contexts["stub"].Token)
+	require.Empty(t, config.Contexts["stub"].RefreshToken)
 	require.Equal(t, h.server.URL, config.Contexts["stub"].URL)
 	require.Equal(t, "shop", config.Contexts["stub"].Project, "defaults survive")
 }

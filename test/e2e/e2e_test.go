@@ -250,8 +250,6 @@ metadata:
   namespace: geass-system
 spec:
   displayName: E2E Platform
-  clusterRef:
-    name: default
   environments:
     - dev
     - staging

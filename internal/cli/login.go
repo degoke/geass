@@ -245,6 +245,7 @@ func (a *App) logoutCmd() *cobra.Command {
 				return nil
 			}
 			saved.Token, saved.User, saved.Role, saved.ExpiresAt = "", "", "", nil
+			saved.RefreshToken, saved.TokenExpiresAt = "", nil
 			config.Contexts[name] = saved
 			if err := config.Save(path); err != nil {
 				return err
