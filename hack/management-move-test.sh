@@ -457,6 +457,7 @@ finished() {
   [ "$status" -ne 0 ] || [ "$fail" -eq 0 ] || status=1
   exit "$status"
 }
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0 # hack/management-rebuild-test.sh uses the functions above
 ALL=0
 [ $# -gt 0 ] || { ALL=1; set -- up install customer undo move back finish; }
 trap finished EXIT
