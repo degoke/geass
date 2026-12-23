@@ -89,14 +89,18 @@ phase_lose() {
 while :; do k3s kubectl --kubeconfig /root/customer.kubeconfig --request-timeout 3s -n default create configmap "writer-$(date +%s%N)" >/dev/null; done
 EOF
   local i age=0
-  for i in 1 2 3; do on old systemd-run -q --unit "writer-$i" sh /root/writer.sh; done
+  for i in 1 2 3; do on old sh -c "systemctl stop writer-$i 2>/dev/null; systemd-run -q --unit writer-$i sh /root/writer.sh"; done
   # PostgreSQL sends its log at least each 5 minutes, so this part of the log has the first beats and the second person.
   need 700 "the bucket has a part of the sign-up database's log from the last minutes" new_objects wals/ "$((BOB_AT + 300))"
   sleep 65
-  # The worst time: 50 s after a copy of the customer's datastore, with the next one due after 60 s.
+  # The worst time: 50 s after a copy of the customer's datastore, with the next one due after 60 s. Only the files in 0000/ are
+  # new changes: Litestream makes the others from them, some seconds later.
+  local deadline=$((SECONDS + 300))
   while [ "$age" -lt 50 ] || [ "$age" -gt 56 ]; do
-    sleep 1; age=$(($(now) - $(epoch "$(objects | awk -v p="geass-control-planes/geass-customers/$CP-" 'index($1, p) {print $2}' | sort | tail -1)")))
+    [ "$SECONDS" -lt "$deadline" ] || { bad "a copy of the customer's datastore is 50 s old"; exit 1; }
+    sleep 1; age=$(($(now) - $(epoch "$(objects | awk -v p="geass-control-planes/geass-customers/$CP-$CP_UID/0000/" 'index($1, p) {print $2}' | sort | tail -1)")))
   done
+  printf '  the last copy of the customer is %s s old\n' "$age" >&2
   REVISION="$(revision old)"
   LOST_AT="$(now)"
   # No shutdown and no sync: what is not in the bucket now is lost.
