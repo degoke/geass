@@ -43,6 +43,7 @@ import (
 	"github.com/degoke/geass/internal/controller"
 	"github.com/degoke/geass/internal/dashboard"
 	"github.com/degoke/geass/internal/netcheck"
+	"github.com/degoke/geass/pkg/alerts"
 	"github.com/degoke/geass/pkg/clusterdial"
 	cnpgv1 "github.com/degoke/geass/pkg/cnpg/v1"
 	_ "github.com/degoke/geass/pkg/compute/all"
@@ -544,9 +545,20 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		setupLog.Error(err, "Failed to add the problem exporter")
 		os.Exit(1)
 	}
-	if err := (&controller.AlertRoutingReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+	routing := &controller.AlertRoutingReconciler{Client: mgr.GetClient(), Elsewhere: o.outsideCluster}
+	if err := routing.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "alertrouting")
 		os.Exit(1)
+	}
+	if o.outsideCluster {
+		// A customer's cluster has no Prometheus rules and no Alertmanager to depend on: its operator sends the alerts.
+		if err := mgr.Add(&controller.HostedAlerts{
+			Client: mgr.GetClient(), Problems: problemCollector, Sender: &alerts.Sender{},
+			Proxy: apiServerProxy(kubernetes.NewForConfigOrDie(restConfig)),
+		}); err != nil {
+			setupLog.Error(err, "Failed to add the alert sender")
+			os.Exit(1)
+		}
 	}
 	if err := (&controller.GeassNodePoolReconciler{
 		Client:   mgr.GetClient(),
@@ -858,16 +870,21 @@ func dialServicesThroughAPIServer(restConfig *rest.Config) error {
 	return nil
 }
 
+// apiServerProxy GETs a path of the cluster's API server.
+func apiServerProxy(kube kubernetes.Interface) func(ctx context.Context, path string) ([]byte, error) {
+	return func(ctx context.Context, path string) ([]byte, error) {
+		return kube.CoreV1().RESTClient().Get().AbsPath(path).DoRaw(ctx)
+	}
+}
+
 func addMetricsShipper(mgr ctrl.Manager, restConfig *rest.Config, m mode) error {
 	kube, err := kubernetes.NewForConfig(restConfig)
 	if err != nil {
 		return err
 	}
 	return mgr.Add(&controller.MetricsShipper{
-		Client: mgr.GetClient(),
-		Proxy: func(ctx context.Context, path string) ([]byte, error) {
-			return kube.CoreV1().RESTClient().Get().AbsPath(path).DoRaw(ctx)
-		},
+		Client:   mgr.GetClient(),
+		Proxy:    apiServerProxy(kube),
 		Gatherer: ctrlmetrics.Registry,
 		Store:    m.metricsStore,
 		Tenant:   m.metricsTenant,

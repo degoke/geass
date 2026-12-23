@@ -411,11 +411,11 @@ Deliveries always refuse loopback and link-local addresses. Deliveries also refu
 address space). Geass checks the address when
 it makes the connection, which stops DNS tricks. Deliveries use no proxy and follow no redirects.
 
-[Alert](/docs/guides/alerts/) channels are different. A separate alert sender connects to Slack and to the mail
-loopback, link-local, or private address. Private addresses are refused unless they are allowed. Geass cannot see a name
-that resolves to a different address later. Geass keeps the secrets of the channels (the Slack URLs and the mail password)
-as secrets. Only a signed-in admin, never a token, can see or change the
-settings.
+[Alert](/docs/guides/alerts/) channels follow the same rules. Geass connects to Slack and to your mail server, checks the
+address when it makes the connection, and refuses loopback, link-local, and private addresses. Each organization has its
+own alert sender, which can read only the channels and the problems of that organization. Geass keeps the secrets of the
+channels, which are the Slack URLs and the mail password, as Secrets. Only a signed-in admin, never a token, can see or
+change the settings.
 
 ## Credentials your connections hold
 
@@ -562,11 +562,10 @@ Geass does not do these things for you:
   it cannot see what else your account is charged.
 - **Your apps.** The images that you run, their dependencies, and their own authentication.
 - **Detection and response.** Monitoring, alerts, and incident handling. Geass gives you these tools:
-  - With the monitoring add-on on, Geass has alerts on its own health. They tell you when Geass is down, is slow, fails
-    to apply changes, or has a backlog, and when its API is slow or fails.
+  - The Geass team watches Geass itself, and gets an alert when your control plane is down or stops working.
   - An admin can set up [alerts](/docs/guides/alerts/) to Slack or email. These alerts cover
     failed builds and deploys, services that are down, failing backups, and crashing services. They also cover filling storage,
-    servers that are not ready, and the alerts on Geass itself.
+    failing disks, and servers that are not ready.
 
   Geass does not watch the traffic to your services, or what they log or return.
 

@@ -192,7 +192,7 @@ Each add-on shows a state next to its title:
 | **Ready** | The add-on runs. |
 | **Failed** | The add-on cannot start without help. The message under the title says why. |
 
-When you turn off **Metrics**, Geass removes metrics, their history, and the alerts on Geass itself. When you turn off **Logs**, Geass removes log history. Live logs continue to work.
+When you turn off **Metrics**, Geass removes metrics and their history. [Alerts](/docs/guides/alerts/) continue to work, but [two checks of disks](/docs/guides/alerts/#checks-that-need-the-metrics-add-on) stop. When you turn off **Logs**, Geass removes log history. Live logs continue to work.
 
 When an add-on is on, the page shows its options:
 

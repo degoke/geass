@@ -137,10 +137,15 @@ new version.
 
 ### Fixed
 
+- **Alerts work on hosted Geass.** A customer could add a channel in **Settings** → **Alerts**, but no alert arrived.
+  Now each customer's operator sends the alerts of that customer, with no add-on on their servers. Only the alert for a
+  read-only disk, and the check of disks that are not the system disk, need the **Metrics** add-on. **Send test** answers
+  in a few seconds. A channel shows why its last alert was not sent. After the update, a channel gets the problems that
+  exist at that moment.
 - **No false alarm about Geass.** When a customer of hosted Geass turns on **Metrics**, the dashboard no longer reports
   that Geass is down.
 - **`geass logout` removes the whole sign-in.** It left the part that renews the sign-in on the disk.
-- **Alerts say what they need.** When the Metrics add-on is off, **Settings** → **Alerts** says so and links to
+- **Alerts say what they need.** On a cluster that is not hosted, when the Metrics add-on is off, **Settings** → **Alerts** says so and links to
   **Add-ons**. Before, the page showed a network error.
 - **Settings pages line up.** The pages use the full width, sections have even spacing, and fields in dialogs have
   borders again.

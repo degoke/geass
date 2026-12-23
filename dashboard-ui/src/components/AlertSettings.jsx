@@ -90,9 +90,10 @@ const INTEGRATIONS = { slack: "Slack", email: "email" };
 
 /**
  * Where Geass tells people that something went wrong: a mail server for email, and channels that post to Slack or write
- * to a list of addresses. Geass does not send the alerts itself: the cluster's Alertmanager does, which is part of the
- * monitoring add-on. The Slack address and the mail password are secrets: they are stored in Secrets and never come back
- * to the browser. A channel can be limited to some kinds of alert, some projects and some environments.
+ * to a list of addresses. On hosted Geass the customer's operator sends the alerts, and no add-on is needed. Elsewhere the
+ * cluster's Alertmanager does, which is part of the monitoring add-on. The Slack address and the mail password are
+ * secrets: they are stored in Secrets and never come back to the browser. A channel can be limited to some kinds of
+ * alert, some projects and some environments.
  */
 export function AlertSettings({ mutable, projects = [], org = false }) {
   // An organization has channels of its own, which post to Slack and hear only about its projects. They are served by the
@@ -174,8 +175,8 @@ export function AlertSettings({ mutable, projects = [], org = false }) {
     if (result) setEditing(null);
   };
 
-  // A test goes through Alertmanager, the way a real alert does, so it can take up to a minute: Alertmanager has to have
-  // loaded the channel first, and then says whether it sent the message.
+  // A test goes the way a real alert does. Through Alertmanager it can take up to a minute: Alertmanager has to have loaded
+  // the channel first, and then says whether it sent the message.
   const testChannel = async (channel) => {
     setBusy(`test-${channel.id}`);
     notify(`Sending a test to ${channel.name}…`);
@@ -268,7 +269,7 @@ export function AlertSettings({ mutable, projects = [], org = false }) {
           <Text fw={600} size="sm">Alerting</Text>
           <Badge tone={saved.listening ? "success" : "neutral"}>{saved.listening ? "On" : "Off"}</Badge>
         </Group>
-        {!saved.alertmanager.ready ? <AlertmanagerNotice org={org} detail={saved.alertmanager.error} /> : null}
+        {!saved.alertmanager.ready ? <AlertmanagerNotice org={org || saved.alertmanager.builtIn} detail={saved.alertmanager.error} /> : null}
         {failedDeliveries.map(([integration, delivery]) => (
           <Muted size="sm" c="red.4" key={integration}>
             {delivery.failed} of {delivery.sent} requests to {INTEGRATIONS[integration] || integration} failed.
@@ -301,6 +302,7 @@ export function AlertSettings({ mutable, projects = [], org = false }) {
                     {channel.type === "email" ? channel.recipients.join(", ") : channel.target || "Slack"}
                     {" · "}{describeEvents(channel, kinds)}{" · "}{describeScope(channel, projectNames)}
                   </div>
+                  {channel.problem ? <Muted size="sm" c="red.4">Last alert not sent: {channel.problem}</Muted> : null}
                 </div>
                 <Menu position="bottom-end" withinPortal>
                   <Menu.Target>

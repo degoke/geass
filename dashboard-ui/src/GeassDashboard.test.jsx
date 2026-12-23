@@ -153,6 +153,21 @@ describe("GeassDashboard", () => {
     expect(screen.getByText(detail)).toBeTruthy();
   });
 
+  it("needs no add-on for alerts when Geass sends them itself, and says why a channel's last alert was not sent", async () => {
+    const channel = { id: "aaaaaaa1", name: "#ops", type: "slack", recipients: [], events: [], projects: [], environments: [], notifyResolved: true, disabled: false, hasSecret: true, target: "hooks.slack.com", problem: "hooks.slack.com answered HTTP 500" };
+    const alerts = (alertmanager) => () => json({ kinds: [], channels: [channel], firing: [], deliveries: {}, smtp: null, listening: true, alertmanager });
+    const addons = () => json({ addons: [{ name: "monitoring", title: "Metrics", enabled: false, state: "Off" }] });
+    const up = mount({ fetchStub: geassApi({ "/api/settings/alerts": alerts({ ready: true, builtIn: true }), "/api/settings/addons": addons }).fetchStub, path: "/acme/clusters/c1/settings/alerts" });
+    expect(await screen.findByText("Last alert not sent: hooks.slack.com answered HTTP 500")).toBeTruthy();
+    expect(screen.getByText("Nothing is firing.")).toBeTruthy();
+    expect(screen.queryByText(/Metrics add-on/)).toBeNull();
+    up.unmount();
+
+    mount({ fetchStub: geassApi({ "/api/settings/alerts": alerts({ ready: false, builtIn: true, error: "Could not read which alerts are firing." }), "/api/settings/addons": addons }).fetchStub, path: "/acme/clusters/c1/settings/alerts" });
+    expect(await screen.findByText("Could not read which alerts are firing.")).toBeTruthy();
+    expect(screen.queryByText(/Metrics add-on/)).toBeNull();
+  });
+
   it("shows a card for each server cloud, and connects the one that is chosen", async () => {
     let sent;
     const { fetchStub } = geassApi({

@@ -64,6 +64,8 @@ type Server struct {
 	// the way webhooks do.
 	Alertmanager *alerts.Alertmanager
 	SMTPChecker  *alerts.SMTPChecker
+	// AlertSender sends the test messages of a hosted customer, whose operator sends the alerts; nil uses a new one.
+	AlertSender *alerts.Sender
 	// alertmanagerLog reads Alertmanager's log from a time on; nil reads the pod's through Kube. Tests set it.
 	alertmanagerLog func(ctx context.Context, since time.Time) (string, error)
 

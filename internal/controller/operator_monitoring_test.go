@@ -72,7 +72,12 @@ func TestAnOperatorOutsideTheClusterIsNotReportedAsDown(t *testing.T) {
 	key.Name = operatorMonitorName
 	require.True(t, apierrors.IsNotFound(c.Get(context.Background(), key, &monitoringv1.ServiceMonitor{})))
 	key.Name = alertRules().Name
-	require.NoError(t, c.Get(context.Background(), key, &monitoringv1.PrometheusRule{}))
+	require.True(t, apierrors.IsNotFound(c.Get(context.Background(), key, &monitoringv1.PrometheusRule{})), "the operator sends these alerts itself")
+
+	// A cluster from before the operator did has the rules, and a second sender with them.
+	require.NoError(t, c.Create(context.Background(), alertRules()))
+	require.Zero(t, r.reconcileOperatorMonitoring(context.Background(), telemetryCluster(true, false)))
+	require.True(t, apierrors.IsNotFound(c.Get(context.Background(), key, &monitoringv1.PrometheusRule{})))
 }
 
 func TestOperatorMonitoringWaitsForThePrometheusOperatorAndStopsWhenMonitoringIsOff(t *testing.T) {

@@ -5,12 +5,7 @@ description: "Get a Slack message or an email when a build or deploy fails, a se
 
 Geass can tell you when something goes wrong, so that you do not have to watch the dashboard. You set up one or more **channels**. A channel is a Slack channel or a list of email addresses. You select which alerts each channel gets. Geass then sends a message when a problem starts, and another message when the problem ends.
 
-:::caution
-Alerts are not ready yet. You can add a channel and send a test message, but Geass does not send the alerts on this page.
-Until then, watch the dashboard.
-:::
-
-Alerts are under **Settings** → **Alerts**. Only a signed-in admin can see or change them. Alerts need the monitoring add-on, which is off for a new organization. To turn it on, see [Change the add-ons](/docs/guides/observability/#change-the-add-ons).
+Alerts are under **Settings** → **Alerts**. Only a signed-in admin can see or change them. Geass sends the alerts itself, and you install nothing for them on your servers. Two checks of disks need the **Metrics** add-on. See [Checks that need the Metrics add-on](#checks-that-need-the-metrics-add-on).
 
 ## What you are told about
 
@@ -24,9 +19,9 @@ Alerts are under **Settings** → **Alerts**. Only a signed-in admin can see or 
 | **Crash loop** | A service keeps crashing and restarting. | 15 minutes |
 | **Storage filling** | A volume of a project is more than 85% full (warning, after 10 minutes) or 95% full (critical, after 5 minutes). Or a volume of Geass is more than 90% full (10 minutes). Or the disk of a server is more than 90% full (15 minutes). | As listed |
 | **Storage failing** | The disk of a server became read-only (critical, after 2 minutes). Or a replicated volume lost a copy of its data (warning, after 30 minutes), or every copy (critical, after 5 minutes). See [Disk failures](/docs/operations/disaster-recovery/#disk-failures). | As listed |
-| **Cluster problem** | An upgrade of your servers stopped. Or certificates cannot be issued. Or Geass is not ready, for example because an add-on is unhealthy. Or the network does not enforce [network isolation](/docs/guides/network-isolation/). | 10 minutes, or what each alert on Geass says |
+| **Cluster problem** | An upgrade of your servers stopped. Or certificates cannot be issued. Or Geass is not ready, for example because an add-on is unhealthy. Or the network does not enforce [network isolation](/docs/guides/network-isolation/). | 10 minutes |
 
-Geass checks every minute. So an alert arrives about one minute after its wait ends. Alerts that start within 30 seconds of each other come in one message. When a server goes down, you get one message for the server, and one message for the services of each project.
+Geass checks every 30 seconds. So an alert arrives about one minute after its wait ends. Alerts that start within 30 seconds of each other come in one message. When a server goes down, you get one message for the server, and one message for the services of each project.
 
 A message is **critical** for these problems:
 
@@ -41,7 +36,16 @@ All other messages are **warning**. The severity sets the color of the message. 
 
 ### When a problem ends
 
-A **resolved** message arrives five minutes after the problem ends. This delay stops a false "resolved" message when Geass restarts. A problem that continues is sent again every 12 hours.
+A **resolved** message arrives 5 to 10 minutes after the problem ends. This delay stops a false "resolved" message when a problem comes back. A problem that continues is sent again every 12 hours.
+
+### Checks that need the Metrics add-on
+
+Geass gets most alerts from your servers without an add-on. Only these checks need the **Metrics** add-on:
+
+- The disk of a server became read-only.
+- A disk of a server is almost full, and it is not the system disk or the disk that holds images.
+
+To turn on the add-on, see [Change the add-ons](/docs/guides/observability/#change-the-add-ons).
 
 ### What is left out
 
@@ -64,7 +68,7 @@ Every problem that exists at that moment goes to the new channel within one minu
 
 Keep the URL secret. Anyone who has the URL can post to the channel. Geass never shows the URL again. The page shows only the host. Any service that accepts Slack incoming webhooks works, for example Mattermost or Rocket.Chat.
 
-After you change a Slack URL, Geass uses the new URL after one or two minutes.
+After you change a Slack URL, Geass uses the new URL for the next message.
 
 ## Set up email
 
@@ -124,11 +128,11 @@ A message says what is wrong and where. The dashboard says why. For example, the
 
 The **Alerts** page shows these items:
 
-- Whether the alert sender can be reached. If it cannot, Geass can send nothing, and the page says so.
+- **On** or **Off**: whether a channel can get alerts.
 - **Firing now**: the alerts that are active. Each alert shows its project, how long it has been active, and what it is.
-- A warning when a message to Slack or to the mail server failed.
+- **Last alert not sent** under a channel, with the reason, when a message failed. Geass tries again after 30 seconds, and then less often, up to every 5 minutes.
 
-**Send test** sends a test alert the same way as a real alert. So the test proves the whole path. The test can take up to one minute. You can send another test immediately. A test goes only to the channel that you selected, also when the channel is paused.
+**Send test** sends a test alert the same way as a real alert. So the test shows that Slack or your mail server accepts messages from Geass. The page shows the result, which takes a few seconds, or up to 45 seconds with a slow mail server. You can send another test immediately. A test goes only to the channel that you selected, also when the channel is paused.
 
 You cannot silence an alert for a time yet.
 
@@ -141,17 +145,18 @@ You cannot silence an alert for a time yet.
 - A Slack address must use `https`.
 - Geass refuses a host that is a loopback, link-local, or private address.
 - Geass refuses an address that contains braces.
+- Each organization has its own alert sender. The sender can read only the channels and the problems of that organization.
 
 ## Troubleshooting
 
 | Message | What to do |
 | --- | --- |
-| `Alertmanager could not be reached ... It is part of the monitoring add-on` | The monitoring add-on is off or not running. Turn it on. See [Change the add-ons](/docs/guides/observability/#change-the-add-ons). |
-| `Saved. Nothing can be sent until the monitoring add-on is installed` | Geass keeps your settings. Alerts start after the monitoring add-on is installed. |
-| `Alertmanager has not loaded this channel yet` | A new channel takes up to one minute to load. Try the test again. |
-| `Alertmanager could not post to Slack` | The webhook URL is wrong or was removed in Slack, or your servers cannot reach Slack. |
-| `Alertmanager could not send the email` | The login is wrong, or the server refused the sender. The server refuses a From address or domain that you did not verify with the provider. |
-| `Alertmanager has not reported sending it yet` | The test is still on its way. Look in the channel after one minute. |
+| `... refused the webhook URL (HTTP 404): it is wrong, or it was removed` | Create a new incoming webhook in Slack. Then edit the channel, and paste the new URL. |
+| `... answered HTTP 500`, or another number | Slack has a problem, or it refused the message. Geass tries a real alert again. Send another test after a few minutes. |
+| `could not reach ...` | Geass cannot connect to the host of the webhook. Check the URL. |
+| `the mail server refused the sender ...` | Most providers accept only a From address or domain that you verified with them. |
+| `the mail server refused the recipient ...` | Correct the address in the channel. |
+| `Could not read which alerts are firing.` | Geass cannot read your organization's data now. Load the page again after one minute. |
 | `No Slack webhook URL is saved for this channel.` | Edit the channel, and paste the URL again. |
 | `Set up the mail server first.` | Click **Set up mail server** before you add an email channel. |
 | `port 465 is encrypted from the first byte` or `TLS from the start is only used on port 465` | Use **STARTTLS** on port 587, or **TLS from the start** on port 465. |
@@ -161,10 +166,10 @@ You cannot silence an alert for a time yet.
 | `does not offer STARTTLS` | Use **TLS from the start** with port 465, or the port that the provider gives. |
 | `could not set up TLS ... certificate ...` | The certificate of the server is not trusted, or it is for a different host name. |
 | `the mail server refused the username and password` | The SMTP credentials are wrong. Many providers use SMTP credentials that are not the account password. |
-| Nothing arrives, and **Firing now** is empty | Nothing is wrong, or the alert rules are not loaded. |
-| Something fires, and nothing arrives | The filters of the channel leave out the alert, or the message failed (see the warning on the page), or the alert is silenced. |
+| Nothing arrives, and **Firing now** is empty | Nothing is wrong, or the problem is newer than the wait of its alert. |
+| Something fires, and nothing arrives | The filters of the channel leave out the alert, or the channel is paused, or the message failed. If the message failed, the channel shows **Last alert not sent**. |
 
 ## Related
 
-- [Logs, metrics and terminal](/docs/guides/observability/#metrics-for-geass-itself): the monitoring add-on, and the alerts on Geass itself.
+- [Logs, metrics and terminal](/docs/guides/observability/#metrics-for-geass-itself): the add-ons, and the charts of Geass itself.
 - [GitHub and builds](/docs/guides/github-and-builds/): what Geass reports to GitHub, and outgoing webhooks.

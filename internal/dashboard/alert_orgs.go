@@ -163,7 +163,16 @@ func (s *Server) handleAPIOrgAlerts(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	manager := s.alertmanager()
-	if err := manager.Ready(ctx); err != nil {
+	if s.Hosted {
+		var firing []alerts.Firing
+		firing, view.Alertmanager = s.hostedAlerts(ctx, view.Channels)
+		for _, alert := range firing {
+			if project := alert.Labels[alerts.LabelProject]; project != "" && visible[project] {
+				view.Firing = append(view.Firing, firingOf(alert))
+			}
+		}
+		sortFiring(view.Firing)
+	} else if err := manager.Ready(ctx); err != nil {
 		view.Alertmanager = alertmanagerView{Error: "Alerts cannot be sent right now."}
 	} else {
 		view.Alertmanager.Ready = true

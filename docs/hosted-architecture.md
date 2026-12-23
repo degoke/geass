@@ -29,7 +29,8 @@ This document records the decisions for hosted Geass, made on 2026-12-16 and 202
 | Secrets, own store | The customer can use their own AWS Secrets Manager, Vault, or Infisical. Geass stores only the name of each secret. |
 | Secrets, fallback | Encryption at rest with a key for each customer. Geass can read these secrets. |
 | Secret delivery | The Secrets Store CSI Driver gives a pod its secrets as files. No Kubernetes Secret is made. |
-| Metrics | Central. Each customer server runs a small agent (vmagent) that sends metrics to one VictoriaMetrics on Geass machines, with each customer kept apart. Alerts run centrally. |
+| Metrics | Central. Each customer server runs a small agent (vmagent) that sends metrics to one VictoriaMetrics on Geass machines, with each customer kept apart. |
+| Alerts | Each customer's operator sends that customer's alerts to the customer's own channels. Alerts for the Geass team run centrally. See "Customer alerts" and "Fleet alerts". |
 | Logs | On the customer's servers. The dashboard reads them through the tunnel when a user opens them. |
 | Replicated storage | Longhorn, in each customer's cluster, on the customer's disks. |
 | Geass operator | One instance for each customer, on Geass machines, connected to that customer's control plane through its service IP. |
@@ -416,6 +417,26 @@ The DaemonSet `geass-customer-disk` sends how full each customer's disk is: `gea
 | `GeassFleetOperatorMemoryHigh` | A customer's operator uses more than 400 MiB for 15 minutes |
 
 To send the alerts to Slack, put the webhook in a file, and run the installer with `GEASS_ALERTS_SLACK_WEBHOOK_FILE=<file>`, at install or with `--upgrade`. Without a webhook, the alerts stay in Alertmanager (port 9093 of the Service `geass-fleet-alerts`).
+
+### Customer alerts
+
+Each customer's operator finds what is wrong in that customer's cluster every 30 seconds, and sends the messages to the channels in **Settings** > **Alerts**. The code is `internal/controller/hosted_alerts.go` and `pkg/alerts`. There is no Prometheus and no Alertmanager in this path.
+
+- **Isolation.** The operator has the credentials of one customer's cluster. It reads the problems, the channels, and the channels' secrets from that cluster. No component holds the channels of two customers, so no filter can send an alert to the wrong one. `TestACustomerNeverGetsAnothersAlerts` checks this.
+- **One set of rules.** `alertRules()` gives the names, the waits, and the texts, on hosted Geass and elsewhere. Hosted Geass replaces only the queries. `TestEveryAlertRuleHasAHostedCounterpart` fails when a new rule has no hosted check.
+- **Metrics add-on.** When a customer turns it on, the operator does not install the `geass-alerts` rules or the Alertmanager channels, so no alert arrives two times.
+- **State.** The ConfigMap `geass-alert-state` in the customer's `geass-system` namespace records what was sent, so a restart sends nothing again. It holds no secrets.
+- **Network.** Messages leave from the management server. Geass refuses private, loopback, and link-local addresses when it connects, and follows no redirects.
+
+| Alert | Source |
+| --- | --- |
+| Builds, deploys, services, backups, servers, cluster problems | What the operator already finds for `geass_problem` |
+| Crash loops | The status of the pods |
+| Storage filling | The kubelet of each server, through the API server. For other disks, the Metrics add-on |
+| Volume that lost copies | The Longhorn volumes |
+| Read-only disk | The Metrics add-on, because only its node exporter knows |
+
+The alternative was vmalert and one Alertmanager on the management server, as for fleet alerts. That design puts every customer's Slack URLs and mail passwords in one place, relies on label filters to keep customers apart, and lets one bad channel stop the configuration of all.
 
 ### Add-ons on first use
 

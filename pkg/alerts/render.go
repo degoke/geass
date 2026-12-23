@@ -129,6 +129,8 @@ func slackText() string {
 {{ . }}{{ end }}`
 }
 
+const slackFallback = `{{ .CommonAnnotations.title }}`
+
 func slackLink(base string) string {
 	if base == "" {
 		return ""
@@ -219,7 +221,7 @@ func slackReceiver(name string, channel Channel, base string, sendResolved bool)
 		Title:        slackTitle(),
 		TitleLink:    slackLink(base),
 		Text:         slackText(),
-		Fallback:     `{{ .CommonAnnotations.title }}`,
+		Fallback:     slackFallback,
 		Footer:       "Geass",
 	}}}, ""
 }
@@ -325,6 +327,15 @@ func Untestable(config Config, id string) string {
 	return reason
 }
 
+// Unsync removes the cluster's AlertmanagerConfig, so that Alertmanager sends nothing for Geass.
+func Unsync(ctx context.Context, c client.Client, namespace string) error {
+	existing := &monitoringv1alpha1.AlertmanagerConfig{ObjectMeta: metav1.ObjectMeta{Name: AlertmanagerConfigName, Namespace: namespace}}
+	if err := c.Delete(ctx, existing); err != nil && client.IgnoreNotFound(err) != nil && !meta.IsNoMatchError(err) {
+		return err
+	}
+	return nil
+}
+
 // Sync makes the cluster's AlertmanagerConfig say what the platform configuration says: it makes or updates the
 // object, and removes it when there is nothing to send. The error is a "no match" one when the monitoring add-on, which
 // brings the kind, is not installed.
@@ -334,13 +345,10 @@ func Sync(ctx context.Context, c client.Client, namespace string) error {
 		return err
 	}
 	desired := Render(config)
-	existing := &monitoringv1alpha1.AlertmanagerConfig{ObjectMeta: metav1.ObjectMeta{Name: AlertmanagerConfigName, Namespace: namespace}}
 	if desired == nil {
-		if err := c.Delete(ctx, existing); err != nil && client.IgnoreNotFound(err) != nil && !meta.IsNoMatchError(err) {
-			return err
-		}
-		return nil
+		return Unsync(ctx, c, namespace)
 	}
+	existing := &monitoringv1alpha1.AlertmanagerConfig{ObjectMeta: metav1.ObjectMeta{Name: AlertmanagerConfigName, Namespace: namespace}}
 	var owner geassv1alpha1.GeassPlatformConfig
 	hasOwner := c.Get(ctx, client.ObjectKey{Name: platform.HAReadinessName, Namespace: namespace}, &owner) == nil
 	_, err = controllerutil.CreateOrUpdate(ctx, c, existing, func() error {

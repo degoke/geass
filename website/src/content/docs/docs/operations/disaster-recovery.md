@@ -49,7 +49,7 @@ Geass offers the records that it makes for 30 days. **When they expire, only the
 
 ## Disk failures
 
-When a disk fails, Geass tells you with the **Storage failing** [alert](/docs/guides/alerts/). Alerts need the monitoring add-on. The alerts are:
+When a disk fails, Geass tells you with the **Storage failing** [alert](/docs/guides/alerts/). The alert for a read-only disk needs the **Metrics** add-on. The other alerts need no add-on. The alerts are:
 
 | Sent when | Means | After |
 | --- | --- | --- |
