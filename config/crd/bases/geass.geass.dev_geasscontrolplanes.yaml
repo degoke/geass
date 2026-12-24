@@ -123,6 +123,11 @@ spec:
                   type: string
                 type: array
                 x-kubernetes-list-type: set
+              paused:
+                description: |-
+                  paused stops the K3s server and the customer's Geass operator, and keeps their data. What already runs on the
+                  customer's servers keeps running. Nothing can be deployed or changed until the control plane is started again.
+                type: boolean
               port:
                 description: |-
                   port is the node port of the management cluster that serves this control plane at address. Unset means a free

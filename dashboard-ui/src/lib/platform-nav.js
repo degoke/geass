@@ -25,6 +25,15 @@ export const ACCOUNT_USAGE = {
   active: (path) => path === "/usage",
 };
 
+/** Only a management server has customers. */
+export const ACCOUNT_CUSTOMERS = {
+  id: "customers",
+  icon: "customers",
+  label: "Customers",
+  to: "/customers",
+  active: (path) => path === "/customers",
+};
+
 export const ACCOUNT_POOLS = {
   id: "pools",
   icon: "pools",

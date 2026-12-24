@@ -83,6 +83,9 @@ type Server struct {
 	// podLogs opens a container's log; nil uses the Kubernetes API (tests replace it).
 	podLogs podLogsFunc
 
+	// customers is where a management server's Customers page reads from; nil uses the control plane host's services.
+	customers *customerSources
+
 	// LogStore answers log history queries; nil uses the logging add-on's VictoriaLogs server.
 	LogStore logStoreReader
 

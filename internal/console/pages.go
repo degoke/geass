@@ -74,11 +74,7 @@ func (c *Console) startCluster(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, r, err)
 		return
 	}
-	cluster := "starting"
-	if controlPlaneReady(cp) {
-		cluster = "ready"
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"cluster": cluster})
+	writeJSON(w, http.StatusOK, map[string]string{"cluster": clusterState(cp)})
 }
 
 func (c *Console) newToken(w http.ResponseWriter, r *http.Request) {
@@ -87,6 +83,13 @@ func (c *Console) newToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if cp, err := c.controlPlane(ctx, p.OrganizationID); err != nil {
+		c.fail(w, r, err)
+		return
+	} else if clusterState(cp) == clusterPaused {
+		writeError(w, http.StatusConflict, notRunning(cp))
+		return
+	}
 	if open, err := c.openTokens(ctx, p.OrganizationID); err != nil {
 		c.fail(w, r, err)
 		return
@@ -157,8 +160,12 @@ func (c *Console) join(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, r, err)
 		return
 	}
+	if clusterState(cp) == clusterPaused {
+		failScript(w, notRunning(cp))
+		return
+	}
 	creds := &corev1.Secret{}
-	if !controlPlaneReady(cp) ||
+	if clusterState(cp) != clusterReady ||
 		c.Client.Get(ctx, client.ObjectKey{Namespace: cp.Namespace, Name: cp.Name + "-token"}, creds) != nil ||
 		len(creds.Data["token"]) == 0 || len(creds.Data["url"]) == 0 {
 		try, _ := strconv.Atoi(r.URL.Query().Get("try"))

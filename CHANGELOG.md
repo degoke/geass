@@ -46,6 +46,12 @@ new version.
 - **A disk limit for each customer.** A management server keeps customers' datastores on a disk of their own, with a quota
   for each customer. The installer reserves half of the free space for it, and needs at least 8 GiB free.
   Fleet alerts tell the Geass team when a customer's disk is more than 80% full, and again at 90%.
+- **A Customers page on management servers.** The dashboard of a management server lists each customer, with the owner, the
+  status, the servers, the memory, the last backup, and the alerts. Only its administrators can open the page. On a
+  server that you installed before, run the new installer with `--upgrade`.
+- **Pause a customer, and change their limits.** An administrator of a management server can pause a customer on the
+  **Customers** page. The customer's apps keep running, but the customer cannot deploy or open the dashboard. The page also
+  sets how much memory and CPU of the management server each customer can use.
 - **Fleet alerts.** The management server watches every customer's control plane, operator, and datastore backups,
   and alerts the Geass team in Slack. Set the webhook with `GEASS_ALERTS_SLACK_WEBHOOK_FILE`.
 - **API keys and `geass login` on Better Auth.** On Geass, API keys and deploy hooks are Better Auth API keys of the

@@ -12,6 +12,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
@@ -60,4 +61,11 @@ func TestTheFleetReporterSendsEachControlPlanesStateAndBackupAge(t *testing.T) {
 	require.Contains(t, sent, "geass_control_plane_backups_on"+tenant+" 1\n")
 	require.Contains(t, sent, "geass_control_plane_secrets_encrypted"+tenant+" 1\n")
 	require.Contains(t, sent, "geass_control_plane_backup_age_seconds"+tenant+" 90\n", "the age of the newest copy")
+	require.Contains(t, sent, "geass_control_plane_paused"+tenant+" 0\n")
+
+	require.NoError(t, c.Get(context.Background(), client.ObjectKeyFromObject(cp), cp))
+	cp.Spec.Paused = true
+	require.NoError(t, c.Update(context.Background(), cp))
+	require.NoError(t, f.Report(context.Background()))
+	require.Equal(t, "geass_fleet_reporter_up 1\ngeass_control_plane_paused"+tenant+" 1\n", sent, "a paused control plane sets off no alert")
 }
