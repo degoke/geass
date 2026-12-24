@@ -32,12 +32,13 @@ import (
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	"github.com/degoke/geass/internal/controller"
 	"github.com/degoke/geass/pkg/frontdoor"
+	"github.com/degoke/geass/pkg/platform"
 	"github.com/degoke/geass/pkg/release"
 )
 
 const (
 	// LabelOrganization names the geass-auth organization a control plane or a join token belongs to.
-	LabelOrganization = "geass.dev/organization"
+	LabelOrganization = platform.LabelCustomerOrganization
 	labelJoinToken    = "geass.dev/join-token"
 
 	tokenPrefix  = "gjt_"
@@ -274,6 +275,35 @@ func (c *Console) controlPlane(ctx context.Context, organizationID string) (*gea
 		return nil, fmt.Errorf("the control plane %s belongs to another organization", cp.Name)
 	}
 	return cp, err
+}
+
+// What the console calls the state of an organization's cluster.
+const (
+	clusterNone     = "none"
+	clusterStarting = "starting"
+	clusterPaused   = "paused"
+	clusterReady    = "ready"
+)
+
+// clusterState is the state of a control plane, which is nil when there is none.
+func clusterState(cp *geassv1alpha1.GeassControlPlane) string {
+	switch {
+	case cp == nil:
+		return clusterNone
+	case cp.Spec.Paused:
+		return clusterPaused
+	case controlPlaneReady(cp):
+		return clusterReady
+	}
+	return clusterStarting
+}
+
+// notRunning tells a caller why the organization's cluster does not answer.
+func notRunning(cp *geassv1alpha1.GeassControlPlane) string {
+	if clusterState(cp) == clusterPaused {
+		return "the organization is paused. Contact support"
+	}
+	return "the organization has no running cluster"
 }
 
 func controlPlaneReady(cp *geassv1alpha1.GeassControlPlane) bool {

@@ -96,8 +96,8 @@ func (c *Console) forward(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, r, err)
 		return
 	}
-	if cp == nil || !controlPlaneReady(cp) {
-		writeError(w, http.StatusConflict, "the organization has no running cluster")
+	if clusterState(cp) != clusterReady {
+		writeError(w, http.StatusConflict, notRunning(cp))
 		return
 	}
 	var token string
@@ -192,19 +192,14 @@ func (c *Console) me(w http.ResponseWriter, r *http.Request) {
 			logf.FromContext(ctx).Error(err, "Could not make the command line client")
 		}
 	}
-	cluster := "none"
+	cluster := clusterNone
 	if p.OrganizationID != "" {
 		cp, err := c.controlPlane(ctx, p.OrganizationID)
 		if err != nil {
 			c.fail(w, r, err)
 			return
 		}
-		switch {
-		case cp != nil && controlPlaneReady(cp):
-			cluster = "ready"
-		case cp != nil:
-			cluster = "starting"
-		}
+		cluster = clusterState(cp)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{

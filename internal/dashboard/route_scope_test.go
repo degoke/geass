@@ -39,6 +39,8 @@ func TestRoutesAreClassifiedByWhoTheyAreFor(t *testing.T) {
 		{get, "/api/v1/github/connections", scopePlatform},
 		{get, "/api/v1/github/connections/rungeass/installations", scopePlatform},
 		{get, "/api/orgs", scopePlatform},
+		{get, "/api/customers", scopePlatform},
+		{post, "/api/customers/c-1/pause", scopePlatform},
 		{post, "/api/orgs/create", scopePlatform},
 		{post, "/api/orgs/org-1/workspaces/create", scopePlatform},
 		{post, "/api/settings/auth/tenancy", scopePlatform},

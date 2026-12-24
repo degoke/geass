@@ -18,6 +18,7 @@ import { ProjectSettingsPage } from "@/pages/ProjectSettingsPage";
 import { ProjectMonitorPage } from "@/pages/ProjectMonitorPage";
 import { ProjectLogsPage } from "@/pages/ProjectLogsPage";
 import { PlatformSettingsPage } from "@/pages/platform/PlatformSettingsPage";
+import { CustomersPage } from "@/pages/CustomersPage";
 import { UsagePage } from "@/pages/platform/UsagePage";
 import { PoolsPage } from "@/pages/platform/PoolsPage";
 import { PoolDetailPage } from "@/pages/platform/PoolDetailPage";
@@ -100,6 +101,7 @@ function ClusterScreen({ mode, info }) {
   if (mode === "projects") { content = <ProjectsPage data={data} />; }
   else if (mode === "templates") { content = <TemplatesPage data={data} />; }
   else if (mode === "usage") { content = <UsagePage data={data} />; }
+  else if (mode === "customers" && data.platform?.management) { content = <CustomersPage />; }
   else if (mode === "pools") { content = <PoolsPage data={data} />; }
   else if (mode === "pool") { content = <PoolDetailPage name={params.poolName} data={data} />; }
   else if (mode === "device") { content = <DeviceApprovePage data={data} code={search.code} />; }

@@ -2273,7 +2273,8 @@ button.rw-side-link.rw-side-on {
 
 /* A disabled button otherwise looks the same as an enabled one, which misleads where saving is not possible. */
 .rw-storage-form .mantine-Button-root:disabled,
-.rw-storage-form .mantine-Button-root[data-disabled] {
+.rw-storage-form .mantine-Button-root[data-disabled],
+.rw-limits-form .mantine-Button-root:disabled {
   opacity: 0.45;
 }
 

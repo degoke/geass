@@ -119,8 +119,8 @@ func (c *Console) organizationHosts(next http.Handler) http.Handler {
 			c.fail(w, r, err)
 			return
 		}
-		if cp == nil || !controlPlaneReady(cp) {
-			writeError(w, http.StatusServiceUnavailable, "the organization has no running cluster")
+		if clusterState(cp) != clusterReady {
+			writeError(w, http.StatusServiceUnavailable, notRunning(cp))
 			return
 		}
 		target, err := url.Parse(c.dashboardURL(cp.Name))

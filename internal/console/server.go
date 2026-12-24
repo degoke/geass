@@ -23,13 +23,13 @@ import (
 
 // The Secret in the control plane host's namespace that sets the console up. The installer writes it.
 const (
-	SecretName   = "console"
+	SecretName   = platform.ConsoleSecretName
 	KeyHost      = "host"
 	KeyDomain    = "domain"
 	KeyAddress   = "address"
-	KeyAuthURL   = "auth-url"
-	KeyAuthToken = "auth-token"
-	KeyAuthCA    = "auth-ca"
+	KeyAuthURL   = platform.ConsoleKeyAuthURL
+	KeyAuthToken = platform.ConsoleKeyAuthToken
+	KeyAuthCA    = platform.ConsoleKeyAuthCA
 	// KeyNamespace is where customers' control planes are. Empty means geass-customers.
 	KeyNamespace     = "namespace"
 	defaultNamespace = controller.CustomersNamespace

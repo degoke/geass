@@ -55,15 +55,20 @@ func remoteTokensFromEnv() *remoteTokens {
 	if url == "" || org == "" || credential == "" {
 		return nil
 	}
+	return &remoteTokens{url: strings.TrimSuffix(url, "/"), organization: org, credential: credential,
+		http: authHTTPClient(os.Getenv(envAuthCA)), now: time.Now}
+}
+
+// authHTTPClient reaches geass-auth, and trusts only its certificate when there is one.
+func authHTTPClient(caPEM string) *http.Client {
 	transport := directTransport()
-	if ca := os.Getenv(envAuthCA); ca != "" {
+	if caPEM != "" {
 		// A certificate that does not read leaves the pool empty, so that every call fails rather than falls back.
 		pool := x509.NewCertPool()
-		pool.AppendCertsFromPEM([]byte(ca))
+		pool.AppendCertsFromPEM([]byte(caPEM))
 		transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	}
-	return &remoteTokens{url: strings.TrimSuffix(url, "/"), organization: org, credential: credential,
-		http: &http.Client{Timeout: 10 * time.Second, Transport: transport}, now: time.Now}
+	return &http.Client{Timeout: 10 * time.Second, Transport: transport}
 }
 
 // directTransport dials geass-auth itself. A customer's operator sends the *.svc names of Go's default transport
