@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
 // The v1 API is the dashboard's own operations offered to programs. Every operation the dashboard can do is
@@ -37,7 +39,8 @@ func (s *Server) v1Adapter(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		out := &v1ResponseWriter{ResponseWriter: w}
+		r = withV1Call(r)
+		out := &v1ResponseWriter{ResponseWriter: w, call: v1CallOf(r)}
 		defer out.finish()
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
 			// A read that only v1 has stays as it is. Any other is the dashboard's route of the same name:
@@ -217,6 +220,9 @@ func v1BodyToForm(contentType string, body []byte) (url.Values, error) {
 		if err != nil {
 			return nil, fmt.Errorf("field %q: %w", key, err)
 		}
+		if list, isList := value.([]any); isList && len(list) == 0 && v1ClearedByEmptyList[key] {
+			values = []string{""}
+		}
 		if len(values) > 0 {
 			form[key] = values
 		}
@@ -225,7 +231,13 @@ func v1BodyToForm(contentType string, body []byte) (url.Values, error) {
 }
 
 // v1ExplicitBooleans are the fields whose false means something that leaving them out does not.
-var v1ExplicitBooleans = map[string]bool{formBlockNodeAddresses: true, formPoolAutoscaling: true, formPoolSuspend: true, formPoolSpot: true, formAddonEnabled: true}
+var v1ExplicitBooleans = map[string]bool{
+	formBlockNodeAddresses: true, formPoolAutoscaling: true, formPoolSuspend: true, formPoolSpot: true, formAddonEnabled: true,
+	"waitForCI": true, "buildCache": true, "tls": true,
+}
+
+// v1ClearedByEmptyList are the lists that an empty list removes and that leaving out leaves as they are.
+var v1ClearedByEmptyList = map[string]bool{"functionTriggers": true}
 
 func v1FieldValues(value any) ([]string, error) {
 	switch typed := value.(type) {
@@ -291,13 +303,16 @@ func v1ErrorCode(status int) string {
 	}
 }
 
-// v1ResponseWriter passes a success through untouched and puts every error in one shape,
-// {"error": "...", "code": "..."}, whatever wrote it: a handler's JSON, the authentication layer's, or the
-// plain text http.NotFound writes.
+// v1ResponseWriter gives every answer its final shape. An error becomes {"error": "...", "code": "..."}, whatever wrote it:
+// a handler's JSON, the authentication layer's, or the plain text http.NotFound writes. A success that is JSON is rebuilt
+// from the type its operation declares. A stream and a file pass through untouched.
 type v1ResponseWriter struct {
 	http.ResponseWriter
-	status   int
-	failed   bool
+	call   *v1Call
+	status int
+	failed bool
+	// shaped is a success that is held back until it is whole, to be rebuilt.
+	shaped   bool
 	buffered bytes.Buffer
 }
 
@@ -310,6 +325,12 @@ func (w *v1ResponseWriter) WriteHeader(status int) {
 		w.failed = true
 		return
 	}
+	if w.call != nil && !w.call.operation.Stream && strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
+		if _, free := w.call.operation.contract().Reply.(v1Free); !free {
+			w.shaped = true
+			return
+		}
+	}
 	w.ResponseWriter.WriteHeader(status)
 }
 
@@ -317,14 +338,14 @@ func (w *v1ResponseWriter) Write(data []byte) (int, error) {
 	if w.status == 0 {
 		w.WriteHeader(http.StatusOK)
 	}
-	if w.failed {
+	if w.failed || w.shaped {
 		return w.buffered.Write(data)
 	}
 	return w.ResponseWriter.Write(data)
 }
 
 func (w *v1ResponseWriter) Flush() {
-	if flusher, ok := w.ResponseWriter.(http.Flusher); ok && !w.failed {
+	if flusher, ok := w.ResponseWriter.(http.Flusher); ok && !w.failed && !w.shaped {
 		flusher.Flush()
 	}
 }
@@ -332,8 +353,12 @@ func (w *v1ResponseWriter) Flush() {
 // Unwrap lets http.ResponseController reach the writer underneath.
 func (w *v1ResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// finish writes a buffered error in its final shape.
+// finish writes what was held back in its final shape.
 func (w *v1ResponseWriter) finish() {
+	if w.shaped {
+		w.finishSuccess()
+		return
+	}
 	if !w.failed {
 		return
 	}
@@ -366,4 +391,23 @@ func (w *v1ResponseWriter) finish() {
 	header.Del("Content-Length")
 	w.ResponseWriter.WriteHeader(w.status)
 	_ = json.NewEncoder(w.ResponseWriter).Encode(payload)
+}
+
+func (w *v1ResponseWriter) finishSuccess() {
+	body := w.buffered.Bytes()
+	if len(body) > 0 {
+		shaped, err := v1ProjectReply(w.call.operation, body)
+		if err != nil {
+			// The answer is not what the API promises. Sending it as it is could send what is not public.
+			ctrllog.Log.Error(err, "Could not shape an API answer", "operation", v1OperationKey(w.call.operation.Method, w.call.operation.Path))
+			w.shaped, w.failed, w.status = false, true, http.StatusInternalServerError
+			w.buffered.Reset()
+			w.finish()
+			return
+		}
+		body = shaped
+	}
+	w.Header().Del("Content-Length")
+	w.ResponseWriter.WriteHeader(w.status)
+	_, _ = w.ResponseWriter.Write(body)
 }

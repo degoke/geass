@@ -66,6 +66,11 @@ linters:
       - linters:
           - lll
         path: ^pkg/
+      # Its strings are the words of another language, and the lines it writes.
+      - linters:
+          - goconst
+          - lll
+        path: ^hack/gensdk/
     paths:
       - third_party$
       - builtin$

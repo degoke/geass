@@ -226,7 +226,7 @@ func (s *Server) handleDeviceToken(w http.ResponseWriter, r *http.Request) {
 // deviceError answers in the shape the device flow uses: the error is a code the program switches on, which
 // is how a poll that is not an answer yet differs from one that failed.
 func deviceError(w http.ResponseWriter, status int, code, message string) {
-	writeJSON(w, status, map[string]string{dashboardLiteralError: message, "code": code})
+	writeJSON(w, status, map[string]string{dashboardLiteralError: message, jsonKeyCode: code})
 }
 
 // handleDeviceLookup serves GET /api/v1/auth/device/{code}: what the approval page shows before the person

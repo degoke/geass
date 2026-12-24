@@ -4118,6 +4118,25 @@ code,
   text-decoration: line-through;
 }
 
+.rw-scope-grid {
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--geass-border);
+}
+
+.rw-scope-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 16px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.rw-scope-row + .rw-scope-row {
+  border-top: 1px solid var(--geass-border);
+}
+
 .rw-token-usage {
   margin: 0;
   padding: 10px 12px;

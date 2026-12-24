@@ -321,8 +321,12 @@ function keyView(row) {
   if (typeof metadata === "string") {
     try { metadata = JSON.parse(metadata); } catch { metadata = {}; }
   }
+  let permissions = row.permissions ?? null;
+  if (typeof permissions === "string") {
+    try { permissions = JSON.parse(permissions); } catch { permissions = null; }
+  }
   return {
-    id: row.id, name: row.name, configId: row.configId, start: row.start ?? null, metadata,
+    id: row.id, name: row.name, configId: row.configId, start: row.start ?? null, metadata, permissions,
     expiresAt: row.expiresAt ?? null, createdAt: row.createdAt ?? null, lastRequest: row.lastRequest ?? null,
   };
 }
@@ -343,7 +347,7 @@ const keyRoutes = {
     const organizationId = keyCaller(req, token);
     if (!organizationId) return send(res, 401, "text/plain", "Unauthorized");
     const { rows } = await pool.query(
-      `select id, name, "configId", start, metadata, "expiresAt", "createdAt", "lastRequest" from "apikey" where "referenceId" = $1 order by "createdAt"`,
+      `select id, name, "configId", start, metadata, permissions, "expiresAt", "createdAt", "lastRequest" from "apikey" where "referenceId" = $1 order by "createdAt"`,
       [organizationId],
     );
     send(res, 200, "application/json", JSON.stringify({ keys: rows.map(keyView) }));
@@ -353,7 +357,7 @@ const keyRoutes = {
   async "/internal/api-keys/create"(req, res, auth, pool, token) {
     const organizationId = keyCaller(req, token);
     if (!organizationId) return send(res, 401, "text/plain", "Unauthorized");
-    const { configId, name, expiresInDays, metadata = {}, actorUserId: givenId, actorEmail } = await readJSON(req);
+    const { configId, name, expiresInDays, metadata = {}, permissions, actorUserId: givenId, actorEmail } = await readJSON(req);
     const actorUserId = typeof givenId === "string" && givenId ? givenId : await userIdByEmail(pool, actorEmail);
     if (!Object.values(KEY_CONFIGS).includes(configId) || !actorUserId) {
       return send(res, 400, "text/plain", "configId and an actor who has an account are required");
@@ -364,6 +368,7 @@ const keyRoutes = {
           configId, name, organizationId, userId: actorUserId,
           expiresIn: expiresInDays ? Math.round(expiresInDays * 86400) : null,
           metadata: { ...metadata, createdById: actorUserId },
+          ...(permissions ? { permissions } : {}),
         },
       });
       send(res, 200, "application/json", JSON.stringify({ key: made.key, record: keyView({ ...made, configId }) }));

@@ -302,7 +302,7 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 		redirectFormUserError(w, r, fallback, err)
 		return
 	}
-	name, _, err := s.createProjectIn(r.Context(), region)
+	name, _, err := s.createProjectIn(r.Context(), region, platform.NormalizeProjectName(r.FormValue("displayName")))
 	if err != nil {
 		if platform.IsUserError(err) {
 			redirectFormUserError(w, r, fallback, err)
@@ -318,11 +318,15 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/projects/"+name)
 }
 
-// createProjectIn creates a project that runs in the given region; empty means the cluster's default.
-func (s *Server) createProjectIn(ctx context.Context, region string) (string, int, error) {
+// createProjectIn creates a project that runs in the given region; empty means the cluster's default. Without a name for
+// people one is made up.
+func (s *Server) createProjectIn(ctx context.Context, region, name string) (string, int, error) {
 	id, displayName, err := s.generateUniqueProject(ctx)
 	if err != nil {
 		return "", http.StatusInternalServerError, err
+	}
+	if name != "" {
+		displayName = name
 	}
 	environments := []string{string(geassv1alpha1.EnvironmentProduction)}
 	cluster, err := s.defaultCluster(ctx)
@@ -767,7 +771,8 @@ func (s *Server) handleProjectDelete(w http.ResponseWriter, r *http.Request, nam
 	if display == "" {
 		display = project.Name
 	}
-	if platform.NormalizeProjectName(r.FormValue("confirmName")) != display {
+	// A person types the name they see. A program has the ID, which is what every other call takes.
+	if given := r.FormValue("confirmName"); platform.NormalizeProjectName(given) != display && given != project.Name {
 		redirectFormError(w, r, fallback, "confirmation did not match the project name")
 		return
 	}
