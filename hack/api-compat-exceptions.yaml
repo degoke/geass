@@ -1,0 +1,10 @@
+# Deliberate breaks of the Geass API that `make api-compat` would otherwise refuse. See docs/api-stability.md for the
+# releases that can have one. Tell customers in CHANGELOG.md too, with what to do instead. Remove an entry when its
+# release is the baseline: the check says so.
+#
+# exceptions:
+# - operation: GET /apps/{name}
+#   path: status.someField     # the field the check names; leave it out for the operation as a whole
+#   rule: reply-field-removed  # the rule the check names
+#   reason: It was never sent. Read status.otherField.
+exceptions: []
