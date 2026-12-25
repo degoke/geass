@@ -5,7 +5,7 @@ description: "The Geass HTTP API at /api/v1: authentication, errors, every route
 
 Geass serves an HTTP API next to the dashboard, at `/api/v1`. The API is for scripts, CI, the
 [`geass` command line](/docs/guides/command-line/), the [MCP server](/docs/guides/mcp-server/), and the
-[Go and TypeScript SDKs](/docs/guides/sdks/). It takes JSON, it gives every error in one shape, and an OpenAPI document
+[Go SDK](/docs/guides/sdks/). It takes JSON, it gives every error in one shape, and an OpenAPI document
 describes it.
 
 To call the API, use a workspace or project [API token](/docs/guides/users-and-tokens/), or a signed-in session.

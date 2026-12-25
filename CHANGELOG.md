@@ -37,8 +37,8 @@ new version.
 - **API tokens with scopes.** In **Settings** > **Tokens**, select **Selected scopes** to limit a token to what a program
   needs, for example `templates:deploy`. You can also limit the token to projects, to environments, or to the projects that
   it creates. Tokens that you made before work as they did.
-- **Go and TypeScript SDKs.** `github.com/degoke/geass-go` and `@geass/sdk` manage projects, services, databases, buckets,
-  and templates from your own program.
+- **A Go SDK.** `github.com/degoke/geass-go` manages projects, services, databases, buckets, and templates from your own
+  program.
 - **A stable REST API.** The OpenAPI document describes each field of each answer. A patch release does not break the API.
   Before 1.0, a break comes only in a new minor release, and this file says what breaks.
 - **More operations in the REST API.** You can change and deploy a bucket, save and delete a template, and send more settings
