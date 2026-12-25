@@ -71,6 +71,11 @@ type GeassControlPlaneSpec struct {
 	// dashboard gives the customer's dashboard a Service, which the console sends the organization's requests to.
 	// +optional
 	Dashboard *GeassControlPlaneDashboard `json:"dashboard,omitempty"`
+
+	// paused stops the K3s server and the customer's Geass operator, and keeps their data. What already runs on the
+	// customer's servers keeps running. Nothing can be deployed or changed until the control plane is started again.
+	// +optional
+	Paused bool `json:"paused,omitempty"`
 }
 
 // GeassServerNetwork is a private network between a customer's servers.

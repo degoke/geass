@@ -30,6 +30,7 @@ data:
         expr: |
           max by (geass_tenant) (max_over_time(process_resident_memory_bytes{job="geass-operator"}[6h]))
             unless max by (geass_tenant) (max_over_time(process_resident_memory_bytes{job="geass-operator"}[5m]))
+            unless max by (geass_tenant) (max_over_time(geass_control_plane_paused[5m])) == 1
         for: 5m
         labels: {severity: critical}
         annotations:

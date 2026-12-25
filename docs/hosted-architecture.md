@@ -443,6 +443,51 @@ The DaemonSet `geass-customer-disk` sends how full each customer's disk is: `gea
 
 To send the alerts to Slack, put the webhook in a file, and run the installer with `GEASS_ALERTS_SLACK_WEBHOOK_FILE=<file>`, at install or with `--upgrade`. Without a webhook, the alerts stay in Alertmanager (port 9093 of the Service `geass-fleet-alerts`).
 
+### Customers page (2026-12-24)
+
+The management server's own dashboard has a **Customers** page at `/customers`. `GET /api/customers` (`internal/dashboard/customers.go`) puts these sources together:
+
+| Source | What it gives |
+|---|---|
+| `POST /internal/customers` of `geass-auth` | The name, the owner, the number of people, and the date of sign-up |
+| The GeassControlPlanes in `geass-customers` | Whether the control plane is ready, and the Geass version |
+| VictoriaMetrics | The servers, the disk, and the backups |
+| The fleet's Alertmanager | The alerts |
+| The metrics-server of K3s | The memory of each customer's pods and of the server |
+
+- When a source does not answer, the page names what is missing and shows the rest. Without the alerts, no customer is
+  shown as healthy.
+- The dashboard finds the sources from the Secret `console` in `geass-control-planes`. A customer's dashboard runs the same
+  image, so it never reads this Secret. A customer could make one in their own cluster, with an address of their choice.
+- Only administrators of the platform can read the page. The answer has no tokens and no keys.
+- The network policy of `geass-auth` lets the dashboard's pod in. The roles in
+  `config/control-plane-host/dashboard.yaml` let it read the memory.
+
+**Pause.** `POST /api/customers/<control plane>/pause` sets `spec.paused` of the GeassControlPlane, and `resume` clears it.
+The control plane host then scales the customer's operator and K3s server to zero, and keeps the volume, the
+certificates, and the join token.
+
+| During a pause | What occurs |
+|---|---|
+| Apps and databases on the customer's servers | They keep running |
+| Deploys, the dashboard, the command line, and webhooks | They stop. The console says that the organization is paused |
+| New servers | The console gives no join command |
+| Scheduled backups and other scheduled jobs | They do not start |
+| A customer's server that restarts | Its apps do not start again until you resume the customer |
+| Fleet alerts | None, because the fleet reporter sends only `geass_control_plane_paused` |
+| A move of the management server | It does not wait for a paused control plane |
+
+An upgrade during a pause waits. The control plane gets the new release when you resume it.
+
+A test on 2026-12-24 with K3s v1.35.5 stopped the K3s server for 7 minutes. The app answered all 40 requests, and its pod did
+not restart after the resume. In a second test, the customer's server restarted during the pause. The app was down until the
+resume, and it answered again 17 seconds later.
+
+**Limits.** `POST /api/customers/<control plane>/limits` sets the memory limit (1 to 64 GiB) and the CPU limit (0.5 to 16)
+in `spec.resources`. The K3s server restarts with the new limits. Limits that are the same as the defaults are not
+stored, so a later release can change the defaults. The page does not change the disk limit. For the disk limit, see
+"Limits on each control plane".
+
 ### Customer alerts
 
 Each customer's operator finds what is wrong in that customer's cluster every 30 seconds, and sends the messages to the channels in **Settings** > **Alerts**. The code is `internal/controller/hosted_alerts.go` and `pkg/alerts`. There is no Prometheus and no Alertmanager in this path.

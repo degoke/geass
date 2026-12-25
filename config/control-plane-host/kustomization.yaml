@@ -18,6 +18,7 @@ resources:
 - metrics.yaml
 - storage.yaml
 - alerting.yaml
+- dashboard.yaml
 images:
 - name: controller
   newName: ghcr.io/degoke/geass

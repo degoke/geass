@@ -133,6 +133,14 @@ func (r *GeassControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Re
 func (r *GeassControlPlaneReconciler) reconcile(ctx context.Context, cp *geassv1alpha1.GeassControlPlane) (ctrl.Result, string, error) {
 	log := logf.FromContext(ctx)
 
+	if cp.Spec.Paused {
+		if err := r.pause(ctx, cp); err != nil {
+			return ctrl.Result{}, "", err
+		}
+		r.setReady(cp, metav1.ConditionFalse, platform.ControlPlaneReasonPaused, "The control plane is paused")
+		return ctrl.Result{}, "", nil
+	}
+
 	pki, err := r.ensurePKI(ctx, cp)
 	if err != nil {
 		if errors.Is(err, errControlPlanePKILost) {
@@ -225,6 +233,30 @@ func (r *GeassControlPlaneReconciler) reconcile(ctx context.Context, cp *geassv1
 	}
 	r.setReady(cp, metav1.ConditionTrue, controlPlaneReasonRunning, "The K3s server and the Geass operator are ready")
 	return ctrl.Result{RequeueAfter: renewIn}, "", nil
+}
+
+// pause stops the customer's operator and K3s server, and leaves everything else as it is. The release stays too: an
+// upgrade that arrives during the pause is checked against the release that last ran.
+func (r *GeassControlPlaneReconciler) pause(ctx context.Context, cp *geassv1alpha1.GeassControlPlane) error {
+	none := int32(0)
+	deploy := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: customerOperatorName(cp), Namespace: cp.Namespace}}
+	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: cp.Name, Namespace: cp.Namespace}}
+	for obj, replicas := range map[client.Object]**int32{deploy: &deploy.Spec.Replicas, sts: &sts.Spec.Replicas} {
+		if err := r.Get(ctx, client.ObjectKeyFromObject(obj), obj); apierrors.IsNotFound(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		if *replicas != nil && **replicas == 0 {
+			continue
+		}
+		*replicas = &none
+		if err := r.Update(ctx, obj); err != nil {
+			return fmt.Errorf("stop %s: %w", obj.GetName(), err)
+		}
+		logf.FromContext(ctx).Info("Stopped workload of paused GeassControlPlane", "name", obj.GetName())
+	}
+	return nil
 }
 
 var errControlPlanePKILost = errors.New("the certificate authorities Secret is gone: the server keeps its old ones on its volume, " +
@@ -488,7 +520,7 @@ func controlPlanePodSpec(cp *geassv1alpha1.GeassControlPlane, version, clusterIP
 		{Name: "K3S_AGENT_TOKEN", ValueFrom: tokenRef(controlPlaneAgentPassword)},
 		{Name: "GOGC", Value: "50"},
 	}
-	resources := controlPlaneResources(cp)
+	resources := platform.ControlPlaneResources(cp.Spec.Resources)
 	env = append(env, goMemoryLimit(resources)...)
 	if ds := cp.Spec.Datastore; ds != nil {
 		ref := ds.EndpointSecretRef
@@ -574,6 +606,11 @@ func (r *GeassControlPlaneReconciler) replaceStuckPod(ctx context.Context, sts *
 
 func (r *GeassControlPlaneReconciler) setReady(cp *geassv1alpha1.GeassControlPlane, status metav1.ConditionStatus, reason, message string) {
 	cp.Status.ObservedGeneration = cp.Generation
+	// A pause and its end each start a new time, so that the condition says since when.
+	last := meta.FindStatusCondition(cp.Status.Conditions, controlPlaneReady)
+	if last != nil && (last.Reason == platform.ControlPlaneReasonPaused) != (reason == platform.ControlPlaneReasonPaused) {
+		meta.RemoveStatusCondition(&cp.Status.Conditions, controlPlaneReady)
+	}
 	meta.SetStatusCondition(&cp.Status.Conditions, metav1.Condition{
 		Type:               controlPlaneReady,
 		Status:             status,

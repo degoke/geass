@@ -70,6 +70,8 @@ type dashboardPlatform struct {
 	Session        dashboardSessionInfo `json:"session"`
 	// Hosted is a customer's dashboard on hosted Geass.
 	Hosted bool `json:"hosted,omitempty"`
+	// Management is the dashboard of a management server, which runs the control planes of hosted customers.
+	Management bool `json:"management,omitempty"`
 }
 
 // dashboardRelease is what the cluster runs. Geass is the release of the operator that serves this dashboard, which is
@@ -159,6 +161,8 @@ func (s *Server) handleAPIMutation(w http.ResponseWriter, r *http.Request) {
 		s.handleDeviceApprove(w, mutation)
 	case mutation.URL.Path == "/session/scope":
 		s.handleSessionScope(w, mutation)
+	case strings.HasPrefix(mutation.URL.Path, "/customers/"):
+		s.handleCustomerRoutes(w, mutation)
 	case strings.HasPrefix(mutation.URL.Path, "/orgs/"):
 		s.handleOrgRoutes(w, mutation)
 	case mutation.URL.Path == "/tokens/create":
@@ -270,6 +274,11 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	}
 	data.Platform.Session = s.dashboardSession(r)
 	data.Platform.Hosted = s.Hosted
+	if platformView && !viewer {
+		// The page is only left out when this cannot be read: the rest of the dashboard does not need it.
+		management, err := s.consoleSecret(ctx)
+		data.Platform.Management = err == nil && management != nil
+	}
 	// The overview numbers are the whole cluster's, so they are the platform's alone.
 	for _, metric := range s.overviewMetrics() {
 		if !platformView {
