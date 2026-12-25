@@ -38,7 +38,8 @@ Open these ports in the firewall or security group of your provider:
 | Port | From | Purpose |
 | --- | --- | --- |
 | 80/tcp and 443/tcp | The internet | Web traffic to your services. Let's Encrypt also uses port 80 to issue certificates. |
-| 8472/udp and 10250/tcp | Your other servers only | Traffic between your servers. You need these ports only when you have more than one server. |
+| 51820/udp | The internet | The encrypted [private network](/docs/getting-started/add-servers/#the-private-network-between-your-servers) between your servers. You need this port only when you have more than one server. |
+| 10250/tcp | Your other servers only | Metrics of the services on each server. You need this port only when you have more than one server. |
 
 If you add a server over SSH from the command line, also open its SSH port to Geass.
 

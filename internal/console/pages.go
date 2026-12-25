@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -176,19 +177,40 @@ func (c *Console) join(w http.ResponseWriter, r *http.Request) {
 		failScript(w, "this join command was used. Make a new one in the console")
 		return
 	}
-	_, _ = fmt.Fprint(w, joinScript(cp.Status.Version, string(creds.Data["url"]), string(creds.Data["token"])))
+	_, _ = fmt.Fprint(w, joinScript(cp.Status.Version, string(creds.Data["url"]), string(creds.Data["token"]),
+		cp.Spec.ServerNetwork == geassv1alpha1.ServerNetworkWireGuard, clientIP(r)))
 }
 
 func failScript(w http.ResponseWriter, message string) {
 	_, _ = fmt.Fprintf(w, "#!/bin/sh\necho 'geass: %s.' >&2\nexit 1\n", strings.ReplaceAll(message, "'", ""))
 }
 
-func joinScript(version, url, token string) string {
+// ownNameCommand adds an ID to the server's name, because K3s refuses a second server with a name that is taken, and many
+// have the same host name. A server that joined without an ID keeps its name: its volumes are bound to it. A name with an ID
+// has at most 63 characters, as a Kubernetes label has.
+const ownNameCommand = `if [ -e /etc/rancher/node/id ] || [ ! -e /etc/rancher/node/password ]; then
+  exec="$exec --with-node-id"
+  name="$(hostname)"
+  [ "${#name}" -le 54 ] || export K3S_NODE_NAME="$(printf %s "$name" | cut -c1-54 | sed 's/[^a-zA-Z0-9]*$//')"
+fi
+`
+
+// joinScript joins a server as a K3s agent. In the WireGuard network, the server advertises address, which the request
+// for the script came from. Behind a router, that is the router's address.
+func joinScript(version, url, token string, wireGuard bool, address string) string {
+	network, exec := "", "agent --disable-apiserver-lb"
+	if wireGuard {
+		network = "(\n" + platform.WireGuardCommand + "\n)\n(\n" + platform.OpenWireGuardPortCommand + "\n) || true\n"
+		if ip := net.ParseIP(address); ip != nil && ip.To4() != nil && platform.IsPublicIP(address) {
+			exec += " --node-external-ip=" + ip.String()
+		}
+	}
 	return "#!/bin/sh\nset -e\n" +
 		"command -v curl >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y curl)\n" +
-		"(\n" + platform.NodePrerequisitesScript + "\n) || true\n" +
+		"(\n" + platform.NodePrerequisitesScript + "\n) || true\n" + network +
+		"exec=" + quote(exec) + "\n" + ownNameCommand +
 		"curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=" + quote(version) +
-		" INSTALL_K3S_EXEC='agent --disable-apiserver-lb' K3S_URL=" + quote(url) + " K3S_TOKEN=" + quote(token) + " sh -\n" +
+		" INSTALL_K3S_EXEC=\"$exec\" K3S_URL=" + quote(url) + " K3S_TOKEN=" + quote(token) + " sh -\n" +
 		"echo 'geass: done. The server shows up in the console within a minute.'\n"
 }
 

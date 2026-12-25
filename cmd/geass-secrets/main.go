@@ -17,6 +17,7 @@ import (
 
 	"github.com/degoke/geass/internal/netcheck"
 	"github.com/degoke/geass/pkg/secretsnode"
+	"github.com/degoke/geass/pkg/servernet"
 )
 
 func main() {
@@ -25,6 +26,10 @@ func main() {
 		case "netcheck":
 			// A hosted cluster's nodes have this image and not the operator's, so the network policy check runs it.
 			os.Exit(netcheck.Run(os.Args[2:], os.Stdout, os.Stderr))
+		case servernet.AgentCommand:
+			ctrl.SetLogger(zap.New())
+			exitOn(runNetwork(ctrl.SetupSignalHandler(), ctrl.GetConfigOrDie()))
+			return
 		case secretsnode.InstallExecCommand:
 			exitOn(secretsnode.InstallExec(argOr(2, secretsnode.ExecDir)))
 			return
@@ -64,18 +69,35 @@ func exitOn(err error) {
 	}
 }
 
-func run(ctx context.Context, restConfig *rest.Config) error {
+func nodeClient(restConfig *rest.Config) (client.Client, string, error) {
+	node := os.Getenv("NODE_NAME")
+	if node == "" {
+		return nil, "", errors.New("NODE_NAME is not set")
+	}
 	scheme := runtime.NewScheme()
 	if err := corev1.AddToScheme(scheme); err != nil {
-		return err
+		return nil, "", err
 	}
 	c, err := client.New(restConfig, client.Options{Scheme: scheme})
+	return c, node, err
+}
+
+func runNetwork(ctx context.Context, restConfig *rest.Config) error {
+	c, node, err := nodeClient(restConfig)
 	if err != nil {
 		return err
 	}
-	node := os.Getenv("NODE_NAME")
-	if node == "" {
-		return errors.New("NODE_NAME is not set")
+	kernel, err := servernet.NewKernel()
+	if err != nil {
+		return err
+	}
+	return (&servernet.Agent{Client: c, Node: node, WG: kernel}).Run(ctx)
+}
+
+func run(ctx context.Context, restConfig *rest.Config) error {
+	c, node, err := nodeClient(restConfig)
+	if err != nil {
+		return err
 	}
 	agent := &secretsnode.Agent{Client: c, Node: node, Dir: secretsnode.KeyDir}
 	errs := make(chan error, 2)
