@@ -89,7 +89,7 @@ func (s *Server) v1AuditRecords(w http.ResponseWriter, r *http.Request) {
 		page.Records = []audit.Record{}
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"items": page.Records, "cursor": page.Cursor})
+	writeJSON(w, http.StatusOK, v1AuditPage{Items: page.Records, Cursor: page.Cursor})
 }
 
 func (s *Server) auditPageOrError(w http.ResponseWriter, r *http.Request, store *remoteTokens, query auditQuery) (auditPage, bool) {

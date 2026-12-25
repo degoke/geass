@@ -42,6 +42,9 @@ Three rules hold across every version, and they are what make an update safe:
 
 A published tag is never moved, deleted or reused.
 
+The REST API has the same promise for programs outside this repository. `make api-compat` checks it against the same
+baseline. See [api-stability.md](api-stability.md).
+
 ## What a release contains
 
 The [release workflow](../.github/workflows/release.yml) builds these into the GitHub release. The repository is private,
@@ -121,7 +124,8 @@ You need push access to `main` and tags. Nothing in these scripts pushes for you
 
    Then download the `geass-installer` artifact of the run, and update a test management server that runs the previous
    release with `sudo ./geass-linux-amd64 upgrade`.
-7. **Move the CRD baseline** so the next release is held to what this one shipped, in a pull request:
+7. **Move the baseline** of the CRDs and the API, so the next release is held to what this one shipped, in a pull request.
+   Remove the entries of `hack/api-compat-exceptions.yaml` in the same change:
 
    ```bash
    make crd-baseline REF=v0.2.0      # writes the tag into hack/crd-baseline-ref

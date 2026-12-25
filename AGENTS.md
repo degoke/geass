@@ -45,6 +45,7 @@ Multi-group layout organizes APIs by group name (e.g., `batch`, `apps`). Check t
 - `config/crd/bases/*.yaml` - from `make manifests`
 - `config/rbac/role.yaml` - from `make manifests`
 - `config/webhook/manifests.yaml` - from `make manifests`
+- `api/openapi/v1.json`, `sdk/go/api.gen.go`, `sdk/typescript/src/api.gen.ts` - from `make api-docs`
 - `**/zz_generated.*.go` - from `make generate`
 - `PROJECT` - from `kubebuilder [OPTIONS]`
 
@@ -54,6 +55,10 @@ Do NOT delete `// +kubebuilder:scaffold:*` comments. CLI injects code at these m
 ### API Changes Must Be Additive
 
 A cluster that is updated keeps its stored objects, and the API server prunes any field a CRD no longer has the next time an object is written. So `v1alpha1` only grows: no removed or renamed field, no changed type, no new `required` field (give it a `+kubebuilder:default` or make it `+optional`), no tighter bound, narrower enum or new validation rule on a field the released CRD already has (a rule on a field that is new since the release is fine). `make crd-compat` compares the generated CRDs with the release in `hack/crd-baseline-ref` and CI fails on a break; a deliberate one is listed with its reason in `hack/crd-compat-exceptions.yaml`. To reshape stored data, add the new field beside the old one and register a migration in `pkg/migrations` (idempotent, appended, never edited). Cutting a release moves the baseline: `make crd-baseline REF=<tag>`.
+
+### The REST API Must Not Break
+
+Programs outside this repository use `/api/v1` through the SDKs in `sdk/`. Do not remove, rename, or retype a field or an operation. An operation needs a contract (its scope and its answer's type) in `internal/dashboard/api_v1_contract.go` and a name in `hack/gensdk/calls.go`. After a change, run `make api-docs api-compat` and commit the files. See `docs/api-stability.md`.
 
 ### Releases Are One Version
 

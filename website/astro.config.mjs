@@ -102,7 +102,7 @@ export default defineConfig({
         },
         {
           label: "People and automation",
-          items: ["docs/guides/users-and-tokens", "docs/guides/audit-log", "docs/guides/command-line", "docs/guides/mcp-server"],
+          items: ["docs/guides/users-and-tokens", "docs/guides/audit-log", "docs/guides/command-line", "docs/guides/mcp-server", "docs/guides/sdks"],
         },
         {
           label: "Servers",

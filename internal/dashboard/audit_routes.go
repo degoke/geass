@@ -67,6 +67,7 @@ var auditRoutes = map[string]string{
 	"connections/create": "", "cloud-connections/create": "connections.create", "connections/*/update": "", "connections/*/delete": "", "connections/*/verify": "",
 	"templates/create": "", "templates/*/deploy": "", "templates/*/delete": "",
 
+	"customers/*/pause": "", "customers/*/resume": "", "customers/*/limits": "",
 	"platform/default-region": "", "ha-readiness/check": "",
 	"settings/domain/save": "", "settings/domain/verify": "", "settings/domain/acme-email": "",
 	"settings/cloudflare/save": "", "settings/cloudflare/clear": "", "settings/cloudflare/discover": "", "settings/cloudflare/refresh": "",

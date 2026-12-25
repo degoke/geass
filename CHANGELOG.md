@@ -34,6 +34,15 @@ new version.
   as CSV. A record never has a value that someone sent. Geass keeps the records for 90 days. The command `geass audit-log`
   and the operations `/api/v1/audit-records` read it too. A cluster without hosted sign-in writes the records to the
   operator's log.
+- **API tokens with scopes.** In **Settings** > **Tokens**, select **Selected scopes** to limit a token to what a program
+  needs, for example `templates:deploy`. You can also limit the token to projects, to environments, or to the projects that
+  it creates. Tokens that you made before work as they did.
+- **Go and TypeScript SDKs.** `github.com/degoke/geass-go` and `@geass/sdk` manage projects, services, databases, buckets,
+  and templates from your own program.
+- **A stable REST API.** The OpenAPI document describes each field of each answer. A patch release does not break the API.
+  Before 1.0, a break comes only in a new minor release, and this file says what breaks.
+- **More operations in the REST API.** You can change and deploy a bucket, save and delete a template, and send more settings
+  of a service, such as its probes and TLS.
 - **Management servers for hosted Geass.** `geass install --management` installs the control plane host. The host runs
   each customer's K3s server as a pod, and each customer's Geass operator beside it.
 - **Move a management server.** `geass move export` stops a management server and packs its state in one file.
@@ -147,6 +156,9 @@ new version.
   reason.
 - **Hourly backups for MySQL, MariaDB, and SQLite.** Geass made one copy each day. Now it makes one each hour, keeps the
   last 24, and then keeps one for each day. Replicated MariaDB keeps its continuous backups.
+- **`spec` and `status` in the REST API have fixed fields.** Before, they held the internal settings of a resource. If a
+  script reads a field that is gone, use the fields in `GET /api/v1/openapi.json`. To delete a project, `confirmName` can now
+  also be the ID of the project.
 - **Support is by email.** The **Support** link in the dashboard opens a message to `support@rungeass.com`. It opened the GitHub
   issues of the Geass repository, which is now private.
 - **The documentation uses plain words.** It says what you can do with your servers, apps, and databases, and it describes

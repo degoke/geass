@@ -51,10 +51,11 @@ one time, when you create it.
 | --- | --- | --- |
 | Prefix | `gsw_` | `gsp_` |
 | Acts as | A person in the dashboard, across all projects | A fixed list of actions in one environment of one project |
-| Access | **Full access**, **Read only, with logs**, or **Read only** | A fixed list. See [What a project token can do](#what-a-project-token-can-do). |
+| Access | **Selected scopes**, **Full access**, **Read only, with logs**, or **Read only** | A fixed list. See [What a project token can do](#what-a-project-token-can-do). |
 | Use when | A script manages many things, or only reads | CI deploys services and edits their variables |
 
-If a script only deploys, use a project token. If a script or an agent only watches, use **Read only, with logs**.
+If a script only deploys, use a project token. If a script or an agent only watches, use **Read only, with logs**. If a
+program creates or manages resources, use **Selected scopes**. See [Tokens with scopes](#tokens-with-scopes).
 
 ### Create a token
 
@@ -67,8 +68,8 @@ You must sign in to the dashboard as an admin. A token cannot create, list, or r
 2. Click **New token**.
 3. Enter a **Name** that tells where you use the token, for example `github-actions`. The maximum is 60 characters.
 4. Set the access:
-   - For a workspace token, select the **Access**: **Read only** (the default), **Read only, with logs**, or
-     **Full access**.
+   - For a workspace token, select the **Access**: **Read only** (the default), **Read only, with logs**,
+     **Full access**, or **Selected scopes**. For **Selected scopes**, also select the projects and the scopes.
    - For a project token, select the **Environment** that the token can change.
 5. Select an **Expiration**: **30 days**, **90 days** (the default), **1 year**, or **No expiration**.
 6. Click **Create token**.
@@ -90,10 +91,75 @@ curl -fsS -H "Authorization: Bearer $GEASS_TOKEN" https://geass.example.com/api/
 Under `/api/v1`, send writes as JSON. The older routes under `/api` read form fields. Send those requests with
 `curl --data-urlencode`. See [REST API](/docs/reference/rest-api/).
 
+### Tokens with scopes
+
+A token with scopes can do only what you select. Use it for a program that creates or manages resources, for example with
+an [SDK](/docs/guides/sdks/). If the program leaks the token, the scopes limit the harm.
+
+First, set which projects the token reaches:
+
+| Projects | The token reaches |
+| --- | --- |
+| **All projects** | Every project that the token can see. |
+| **Selected projects** | The projects that you select, or only some of their environments. It cannot create a project. |
+| **Only projects it creates** | The projects that this token created. It cannot see your other projects. Select `projects:write` too. |
+
+Then select the scopes:
+
+| Scope | The token can |
+| --- | --- |
+| `projects:read` | See projects and their settings. |
+| `projects:write` | Create, change, and delete projects. |
+| `projects:deploy` | Deploy every pending change in an environment. |
+| `apps:read` | See services, their status, and their metrics. |
+| `apps:write` | Create, change, and delete services. |
+| `apps:deploy` | Deploy, scale, build, and roll back services. |
+| `variables:read` | See variables, but not the values of secrets. |
+| `variables:write` | Set and remove variables and secrets. |
+| `logs:read` | Read logs. |
+| `databases:read` | See databases and their metrics. |
+| `databases:write` | Create, change, deploy, restore, and delete databases. |
+| `databases:connect` | Read the passwords of databases. |
+| `buckets:read` | See buckets. |
+| `buckets:write` | Create, change, deploy, and delete buckets. |
+| `templates:read` | See templates. |
+| `templates:deploy` | Deploy a template into a project. |
+| `events:read` | Know when something changes. |
+| `usage:read` | See resource use. |
+
+These scopes are about the whole platform. Only an administrator of the platform can select them, and only for a token
+that reaches all projects:
+
+| Scope | The token can |
+| --- | --- |
+| `templates:write` | Save and delete templates. |
+| `nodes:read` | See servers and their metrics. |
+| `nodes:write` | Change where services can run. |
+| `compute:read` | See clouds, pools, and machines. |
+| `compute:write` | Create, change, and delete clouds, pools, and machines. |
+| `settings:read` | See add-ons and the build registry. |
+| `settings:write` | Change add-ons and the build registry. |
+| `users:read` | See dashboard users. |
+| `users:write` | Create, change, and remove dashboard users. |
+
+Know these facts about a token with scopes:
+
+- It works only with the operations of `/api/v1`. For each other route, Geass answers `403`.
+- If a scope is missing, Geass answers `403` with the code `missing_scope`, and the message names the scope.
+- For a project that the token does not reach, Geass answers `404`, the same as for a project that does not exist.
+- A scope that writes does not include the scope that reads. Select both if the program needs both.
+- To deploy a service in the same request that changes it, the token needs `apps:write` and `apps:deploy`.
+- A token that is limited to some environments sends `environment` when it deploys a project or reads its logs. It cannot
+  change the project itself.
+- No token can create, list, or revoke tokens.
+
+You cannot change the scopes of a token. To change them, [rotate the token](#rotate-a-token).
+
 ### What a workspace token can do
 
 - A **Full access** token can do all that a signed-in admin can do, except manage tokens and approve command-line
   sign-ins. It can also open a terminal. So a leaked **Full access** token is as serious as a stolen admin account.
+- A **Selected scopes** token does what its scopes say. See [Tokens with scopes](#tokens-with-scopes).
 - A **Read only, with logs** token reads what an observer reads.
 - A **Read only** token reads what a viewer reads.
 
@@ -274,6 +340,9 @@ incompletely. Create a new token.
 **`403` with `this token cannot access that endpoint`.** A project token called something that is not on its list.
 Use a workspace token, or do the action in the dashboard.
 
+**`403` with the code `missing_scope`.** The token does not have the scope that the message names. Create a token with that
+scope.
+
 **`403` with `viewer role cannot access this`.** The user or token cannot do this action. Use an admin identity.
 
 **`403` with `only project tokens can use this endpoint`.** A workspace token called the token deploy route. Call
@@ -319,6 +388,7 @@ hooks. Wait, and call it again. The `Retry-After` header says how long.
 - [Sign up and sign in](/docs/getting-started/sign-in/)
 - [Command line](/docs/guides/command-line/)
 - [MCP server](/docs/guides/mcp-server/)
+- [Go and TypeScript SDKs](/docs/guides/sdks/)
 - [REST API](/docs/reference/rest-api/)
 - [Security](/docs/operations/security/)
 - [Projects and environments](/docs/guides/projects-and-environments/)

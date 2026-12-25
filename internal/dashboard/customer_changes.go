@@ -93,7 +93,7 @@ func customerLimits(cpu, memory string) (cpuLimit, memoryLimit resource.Quantity
 		into        *resource.Quantity
 	}{
 		{"CPU", cpu, customerLeastCPU, customerMostCPU, &cpuLimit},
-		{"memory", memory, customerLeastMemory, customerMostMemory, &memoryLimit},
+		{customerPartMemory, memory, customerLeastMemory, customerMostMemory, &memoryLimit},
 	} {
 		value, parseErr := resource.ParseQuantity(strings.TrimSpace(limit.value))
 		if parseErr != nil || value.Cmp(limit.least) < 0 || value.Cmp(limit.most) > 0 {
