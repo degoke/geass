@@ -2,7 +2,7 @@
 
 Who Geass is for, what we say to them, and what must be true before we say it. The work is in [todo.md](todo.md).
 
-Last updated: 2026-12-24.
+Last updated: 2026-12-26.
 
 ## The main message
 
@@ -27,13 +27,15 @@ Healthcare, financial services, and others who want their data on servers that t
 - **Why they choose Geass:** the ease of a managed platform, on their own servers. A project can be limited to approved
   servers.
 - **Start with:** smaller clinics and fintech startups. Hospitals and banks come later.
-- **Not ready:** audit records, an outside security audit, and data-protection agreements.
+- **Ready:** audit records, for 90 days. These customers often need years.
+- **Not ready:** an outside security audit, and data-protection agreements.
 
 ### 3. Startups with cloud credits
 
 Startups that have free credits at AWS, Google Cloud, DigitalOcean, and others, and do not know how to use them all.
 
-- **Message A: connect all your clouds, and we run them as one.** Needs the private network between servers.
+- **Message A: connect all your clouds, and we run them as one.** The private network between servers is built. Needs a
+  test between two different clouds.
 - **Message B, possibly stronger: when your credits end, move to another cloud.** Credits always end, so every one of
   these startups has this problem. Needs a tested way to move apps and databases between clouds.
 
