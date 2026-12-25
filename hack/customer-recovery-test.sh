@@ -177,7 +177,7 @@ phase_databases() {
     printf -v "DB_$engine" '%s' "$name"; save "DB_$engine"
     need 1200 "$engine runs" running "$name"
   done
-  NS="$(db "$DB_postgres" '{.status.targetNamespace}')"; save NS
+  NS="$(db "$(name_of postgres)" '{.status.targetNamespace}')"; save NS
 }
 
 phase_backups() {
@@ -196,8 +196,7 @@ phase_backups() {
     C old -n "$NS" create job --from="cronjob/$name-backup" "$name-backup-asked" >/dev/null
     need 600 "the backup of $engine ends" C old -n "$NS" wait --for=condition=complete --timeout=5s "job/$name-backup-asked"
   done
-  sql postgres "$DB_postgres" 'select pg_switch_wal()' >/dev/null
-  BACKED_UP="$(now)"; save BACKED_UP
+  sql postgres "$(name_of postgres)" 'select pg_switch_wal()' >/dev/null
   for engine in $ENGINES; do check_within 900 "$engine is protected" protected "$(name_of "$engine")"; done
 }
 
@@ -289,7 +288,6 @@ phase_destroy() {
   log "the customer's server and its disk are destroyed"
   aws ec2 terminate-instances --instance-ids "$CUSTOMER_ID" >/dev/null
   aws ec2 wait instance-terminated --instance-ids "$CUSTOMER_ID"
-  LOST_AT="$(now)"; save LOST_AT
   check_within 180 "the server is not ready" not node_ready "$CUSTOMER_NODE"
   log "a new server joins"
   docker save "$SECRETS_IMAGE" | gzip | into new sh -c 'cat > /root/secrets-image.tar.gz'

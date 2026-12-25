@@ -160,7 +160,7 @@ phase_down() {
     for id in $(aws ec2 describe-route-tables --filters "Name=vpc-id,Values=$vpc" "Name=tag:Project,Values=$TAG" --query 'RouteTables[].RouteTableId' --output text); do aws ec2 delete-route-table --route-table-id "$id" >/dev/null; done
     aws ec2 delete-vpc --vpc-id "$vpc" >/dev/null
   done
-  local left="" kind
+  local left=""
   left+="$(aws ec2 describe-instances --filters "Name=tag:Project,Values=$TAG" Name=instance-state-name,Values=pending,running,stopping,stopped --query 'Reservations[].Instances[].InstanceId' --output text)"
   left+="$(aws ec2 describe-vpcs --filters "Name=tag:Project,Values=$TAG" --query 'Vpcs[].VpcId' --output text)"
   left+="$(aws ec2 describe-volumes --filters "Name=tag:Project,Values=$TAG" --query 'Volumes[].VolumeId' --output text)"
