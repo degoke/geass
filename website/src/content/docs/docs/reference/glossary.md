@@ -51,7 +51,9 @@ Each entry is a short definition and a link to the page that explains it.
 
 **Connector.** A card in **Settings** → **Connectors** (GitHub, Cloudflare, AWS, or PlanetScale). Connector is the word that the dashboard uses for a connection. See [Cloud connectors](/docs/guides/connectors/).
 
-**Console session.** The audit record of a terminal opened in a service. See [Security](/docs/operations/security/#auditing).
+**Audit log.** The list of who changed what in an organization. See [Audit log](/docs/guides/audit-log/).
+
+**Console session.** A terminal that someone opened in a service. See [Security](/docs/operations/security/#auditing).
 
 ## D
 

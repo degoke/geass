@@ -246,6 +246,7 @@ func (s *Server) triggerWebhookBuilds(ctx context.Context, payload githubWebhook
 			failures = append(failures, fmt.Errorf("%s: %w", app.Name, err))
 			continue
 		}
+		s.auditGitHubBuild(ctx, app)
 		triggered++
 	}
 	return triggered, errors.Join(failures...)

@@ -106,6 +106,8 @@ func (s *Server) v1Router() *http.ServeMux {
 		mux.HandleFunc("GET /api/v1/apps/{name}/logs/stream", s.v1AppLogStream)
 		mux.HandleFunc("GET /api/v1/databases/{name}/connection", s.v1Connection(kindDatabases))
 		mux.HandleFunc("GET /api/v1/logical-databases/{name}/connection", s.v1Connection(kindLogicalDatabases))
+		mux.HandleFunc("GET /api/v1/audit-records", s.v1AuditRecords)
+		mux.HandleFunc("GET /api/v1/audit-records/export", s.v1AuditExport)
 		s.v1Mux = mux
 	})
 	return s.v1Mux

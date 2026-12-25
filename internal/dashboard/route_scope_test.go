@@ -122,6 +122,9 @@ func TestEveryRouteTheV1APIDocumentsIsClassified(t *testing.T) {
 		case "/api/v1/settings/addons", "/api/v1/settings/registry":
 			// What the cluster runs and where its builds push: the platform's administrators'.
 			continue
+		case "/api/v1/audit-records", "/api/v1/audit-records/export":
+			// The log has every organization's changes where one cluster has many (TestOnlyAnAdminReadsTheAuditLog).
+			continue
 		case "/api/v1/users":
 			// The people who sign in with a password are the platform's (TestDashboardUsersAreThePlatformsAlone).
 			continue

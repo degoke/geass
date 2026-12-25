@@ -92,6 +92,7 @@ func (s *Server) handleDashboardSetup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{dashboardLiteralError: "could not create a session"})
 		return
 	}
+	auditSignIn(r.Context(), user.Username)
 	http.SetCookie(w, dashboardSessionCookie(r, session, int(dashboardSessionTTL.Seconds())))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "authenticated": true, "username": user.Username, formRole: dashboardRoleAdmin})
 }

@@ -1632,6 +1632,27 @@ that name in the dashboard. See [Backups and restore](/docs/guides/backups-and-r
 
 **API calls:** the one you give. **Needs:** whatever that endpoint needs.
 
+### `geass audit-log`
+
+Show who changed what in the organization, newest first. See [Audit log](/docs/guides/audit-log/).
+
+| Flag | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `--since` | duration | none | Only records from this long ago to now, for example `24h`. |
+| `--actor` | string | none | Only this person or token: a part of the email or of the name of the token. |
+| `--action` | string | none | Only this action, for example `apps.deploy`, or `apps` for every action on services. |
+| `--result` | string | none | `succeeded`, `failed`, or `refused`. |
+| `--limit` | integer | `50` | How many records to show, from 1 to 500. |
+| `--export` | string | none | Print every record that matches, as `csv` or `jsonl`. |
+
+`--project` limits the records to one project. The command does not use the project of the saved context.
+
+```bash
+geass audit-log --action apps.deploy --result failed
+```
+
+**API calls:** `GET /audit-records`, or `GET /audit-records/export` with `--export`. **Needs:** an admin.
+
 ### `geass openapi`
 
 Prints the OpenAPI 3 description of the API as JSON.

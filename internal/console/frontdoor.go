@@ -30,6 +30,8 @@ type caller struct {
 	person person
 	// apiKey is set for a request with an API key, which the dashboard checks itself.
 	apiKey bool
+	// via is frontdoor.ViaToken for a person who sent an access token.
+	via string
 }
 
 // identify works out who a request to the API is for: a browser session, a command line access token, or an API key.
@@ -45,7 +47,7 @@ func (c *Console) identify(r *http.Request) (caller, error) {
 			return caller{person: person{OrganizationID: org}, apiKey: true}, err
 		}
 		p, err := c.bearerPerson(ctx, token, r.Header.Get(OrganizationHeader))
-		return caller{person: p}, err
+		return caller{person: p, via: frontdoor.ViaToken}, err
 	}
 	p, err := c.signedIn(ctx, r)
 	return caller{person: p}, err
@@ -103,7 +105,7 @@ func (c *Console) forward(w http.ResponseWriter, r *http.Request) {
 	var token string
 	if !who.apiKey {
 		token, err = frontdoor.Sign(frontdoor.Key(c.Config.AuthToken, who.person.OrganizationID), frontdoor.Claims{
-			UserID: who.person.UserID, Email: who.person.Email, Organization: who.person.OrganizationID, Role: who.person.Role,
+			UserID: who.person.UserID, Email: who.person.Email, Organization: who.person.OrganizationID, Role: who.person.Role, Via: who.via,
 		}, c.now())
 		if err != nil {
 			c.fail(w, r, err)

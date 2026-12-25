@@ -50,6 +50,7 @@ func (a *App) mcpCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			api.UserAgent = mcpUserAgent(a.Version)
 			options.Client = api
 			server, err := mcpserver.New(cmd.Context(), options)
 			if err != nil {
@@ -84,6 +85,7 @@ func (a *App) serveMCPOverHTTP(ctx context.Context, geassURL, address string, op
 		}
 		perAgent := options
 		perAgent.Client = a.NewClient(geassURL, token)
+		perAgent.Client.UserAgent = mcpUserAgent(a.Version)
 		server, err := mcpserver.New(r.Context(), perAgent)
 		if err != nil {
 			return nil
