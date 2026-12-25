@@ -135,7 +135,7 @@ These ports are on your servers:
 | 80, 443 | Web traffic to your services | HTTP, HTTPS |
 | 8080 | Sleep when idle, only between your servers, when that add-on is on | HTTP |
 | 10250 | The Geass agent on each server | HTTPS |
-| 8472 | The network between your servers (VXLAN) | UDP |
+| 51820 | The encrypted network between your servers (WireGuard) | UDP |
 
 ## Troubleshooting
 

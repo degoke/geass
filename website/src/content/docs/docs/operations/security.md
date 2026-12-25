@@ -250,15 +250,15 @@ For every service with **HTTPS** on, Geass asks Let's Encrypt for a certificate.
 | 80/tcp, 443/tcp | Your services. Let's Encrypt validates hostnames on 80 | The internet, if you publish services |
 | 22/tcp | SSH, used to connect servers and for your own access | You, and Geass |
 | 10250/tcp | The Geass agent on the server | Your other servers |
-| 8472/udp | The network between your servers (VXLAN) | Your other servers |
+| 51820/udp | The encrypted network between your servers (WireGuard) | The internet. WireGuard does not answer a sender that it does not know |
 
 Geass manages your services without an inbound port on your servers. The Geass agent on each server opens an outbound
 connection to Geass. Logs, terminals, and metrics reach your servers through that connection.
 
 For a machine that Geass creates at a cloud, Geass also makes a firewall at the cloud. This firewall lets in SSH and
 port 10250/tcp only from the addresses that Geass and your servers need. When Geass knows no such address, the firewall
-lets in SSH from anywhere. The machine accepts only the SSH key of your organization. When your servers are at more than
-one site, the AWS firewall also lets in port 8472/udp from anywhere. To limit it, use a security group of your own. See
+lets in SSH from anywhere. The machine accepts only the SSH key of your organization. The firewall also lets in port
+51820/udp from anywhere. To limit it, use a firewall of your own. See
 [Cloud connections for machines](/docs/guides/connectors/clouds/#what-geass-makes-at-the-cloud).
 
 ## Secrets
@@ -537,7 +537,7 @@ Geass keeps its log on Geass machines. You cannot read it in the dashboard yet. 
      [Cloud connections for machines](/docs/guides/connectors/clouds/), and a budget alert at the cloud.
    - Set **Most nodes** of a pool to a number that you can pay for.
    - Keep **Machines no node owns** on **Report** until you have checked what it would delete.
-5. In the firewall of your provider, restrict 10250/tcp and 8472/udp to your server addresses. Open 80 and 443 to
+5. In the firewall of your provider, restrict 10250/tcp to your server addresses. Open 80 and 443 to
    the internet only if you publish services (certificates need 80). Limit 22 to the addresses that you and Geass use.
 6. Keep project network isolation on (the default). Open a project only on purpose.
 7. Encrypt the disks of your servers.

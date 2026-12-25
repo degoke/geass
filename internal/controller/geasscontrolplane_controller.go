@@ -31,6 +31,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
+	"github.com/degoke/geass/pkg/platform"
 	"github.com/degoke/geass/pkg/release"
 )
 
@@ -468,6 +469,13 @@ func controlPlanePodSpec(cp *geassv1alpha1.GeassControlPlane, version, clusterIP
 		"--kube-controller-manager-arg=profiling=false",
 		"--kube-scheduler-arg=profiling=false",
 	)
+	if cp.Spec.ServerNetwork == geassv1alpha1.ServerNetworkWireGuard {
+		// Each server advertises its public address, and the network agent finds a better one where there is one.
+		// Kubelets are then found by name. K3s would use the public address, which servers behind one router share, and logs,
+		// terminals, and metrics would come from the wrong server.
+		args = append(args, "--flannel-backend="+platform.WireGuardBackend, "--flannel-external-ip",
+			"--kube-apiserver-arg=kubelet-preferred-address-types=Hostname,InternalIP,ExternalIP")
+	}
 	for _, san := range sans {
 		args = append(args, "--tls-san="+san)
 	}

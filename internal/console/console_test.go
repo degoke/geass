@@ -13,6 +13,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -290,6 +293,7 @@ func TestTheFirstJoinMakesTheControlPlaneAndWaitsForIt(t *testing.T) {
 	require.Equal(t, testOrg, cp.Labels[LabelOrganization])
 	require.Equal(t, cp.Name+"-api.app.example.com", cp.Spec.APIHost)
 	require.Equal(t, "203.0.113.9", cp.Spec.Address)
+	require.Equal(t, geassv1alpha1.ServerNetworkWireGuard, cp.Spec.ServerNetwork)
 	require.Equal(t, testHost, cp.Spec.Dashboard.Host, "the dashboard is behind the console")
 }
 
@@ -301,7 +305,8 @@ func TestTheJoinScriptIsServedOnceTheClusterRuns(t *testing.T) {
 
 	script := f.do(http.MethodGet, "/join/"+token, "", false).Body.String()
 	require.Contains(t, script, "INSTALL_K3S_VERSION='v1.36.5+k3s1'")
-	require.Contains(t, script, "INSTALL_K3S_EXEC='agent --disable-apiserver-lb'")
+	require.Contains(t, script, "exec='agent --disable-apiserver-lb --node-external-ip=192.0.2.1'")
+	require.Contains(t, script, "ufw allow 51820/udp")
 	require.Contains(t, script, "K3S_TOKEN='K10abc::node:pw'")
 	require.Contains(t, script, "-api.app.example.com:443'")
 
@@ -310,6 +315,17 @@ func TestTheJoinScriptIsServedOnceTheClusterRuns(t *testing.T) {
 	require.Contains(t, again, "exit 1")
 
 	require.Contains(t, f.do(http.MethodGet, "/console/me", "member", false).Body.String(), `"cluster":"ready"`)
+}
+
+func TestTheJoinScriptAdvertisesTheAddressTheRequestCameFrom(t *testing.T) {
+	require.Contains(t, joinScript("v1", "u", "t", true, "198.51.100.4"), "exec='agent --disable-apiserver-lb --node-external-ip=198.51.100.4'")
+	for _, address := range []string{"10.0.0.4", "2001:db8::1", "", "x'; reboot"} {
+		require.Contains(t, joinScript("v1", "u", "t", true, address), "exec='agent --disable-apiserver-lb'", address)
+	}
+	old := joinScript("v1", "u", "t", false, "198.51.100.4")
+	require.NotContains(t, old, "external-ip")
+	require.NotContains(t, old, "51820", "a control plane without the network keeps the old command")
+	require.NoError(t, exec.Command("sh", "-n", "-c", joinScript("v1", "u", "t", true, "198.51.100.4")).Run(), "the script parses")
 }
 
 func TestAnExpiredOrUnknownTokenGetsAScriptThatFails(t *testing.T) {
@@ -671,4 +687,29 @@ func TestTheConsoleUpdatesCustomersAuthSettings(t *testing.T) {
 	secret := &corev1.Secret{}
 	require.NoError(t, f.console.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: ControlPlaneName(testOrg) + "-geass-auth"}, secret))
 	require.Equal(t, "https://geass-auth.new.svc:3000", string(secret.Data[EnvAuthURL]))
+}
+
+func TestAServerJoinsUnderItsOwnName(t *testing.T) {
+	long := strings.Repeat("a", 53) + "-" + strings.Repeat("b", 9)
+	for name, tc := range map[string]struct {
+		files          []string
+		hostname, want string
+	}{
+		"new":               {nil, "ubuntu", "agent --with-node-id|"},
+		"joined with an ID": {[]string{"id", "password"}, "ubuntu", "agent --with-node-id|"},
+		"joined before IDs": {[]string{"password"}, "ubuntu", "agent|"},
+		"a long host name":  {nil, long, "agent --with-node-id|" + long[:53]},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, file := range tc.files {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, file), nil, 0o600))
+			}
+			script := "set -e\nhostname() { echo " + tc.hostname + "; }\nexec=agent\n" +
+				strings.ReplaceAll(ownNameCommand, "/etc/rancher/node", dir) + `printf '%s|%s' "$exec" "$K3S_NODE_NAME"`
+			out, err := exec.Command("sh", "-c", script).Output()
+			require.NoError(t, err)
+			require.Equal(t, tc.want, string(out))
+		})
+	}
 }

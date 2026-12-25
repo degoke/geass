@@ -27,6 +27,14 @@ new version.
 - **Hourly snapshots on management servers.** A management server sends a snapshot of its state to the bucket each hour,
   and keeps 72. Geass reports a problem when the newest copy is more than 3 hours old. On a server that you installed
   before, run `geass etcd-snapshots enable`.
+- **A private network between an organization's servers.** On hosted Geass, WireGuard encrypts the traffic between the
+  servers of a new organization. The servers can be at different clouds, or behind a router in your own building. An
+  agent on each server finds an address that works for each other server, and the page of your servers names two servers
+  that cannot reach each other. Open 51820/udp instead of 8472/udp. A GeassControlPlane has the new field
+  `spec.serverNetwork`.
+- **Servers with the same host name.** The command that adds a server adds a short ID to the name of the server, for example
+  `ubuntu-6c806c46`. Before, a second server with the same host name did not join. Servers that you added before keep their
+  names.
 - **One port for all control planes.** A GeassControlPlane with `spec.apiHost` is served on port 443 by name, with TLS
   SNI. Customer servers join with `--disable-apiserver-lb`, and a relay on each server carries pod traffic to the API
   server.
