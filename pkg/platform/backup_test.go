@@ -114,7 +114,7 @@ func TestDatabaseBackupState(t *testing.T) {
 		{
 			name:        "storage could not be set up",
 			health:      BackupHealth{StorageError: "access denied"},
-			wantState:   geassv1alpha1.BackupStateNeedsStorage,
+			wantState:   geassv1alpha1.BackupStateAtRisk,
 			wantMessage: "Backup storage is not working: access denied",
 		},
 		{
@@ -276,6 +276,44 @@ func TestDumpScheduleIsDailyAndSpreadAcrossTheHour(t *testing.T) {
 	require.Equal(t, strings.Fields(BackupSchedule("x"))[1], strings.Fields(DumpSchedule("x"))[0])
 }
 
+func TestHourlyDumpScheduleRunsEveryHourAtTheMinuteOfTheDailyOne(t *testing.T) {
+	for _, uid := range []string{"a", "b", "c"} {
+		fields := strings.Fields(HourlyDumpSchedule(types.UID(uid)))
+		require.Equal(t, strings.Fields(DumpSchedule(types.UID(uid)))[0], fields[0])
+		require.Equal(t, []string{"*", "*", "*", "*"}, fields[1:])
+	}
+}
+
+// Every copy of the last day is kept, and after that the newest of each day, until the retention ends.
+func TestExpiredDumpKeysThinsHourlyCopiesToOneADay(t *testing.T) {
+	now := time.Date(2026, 10, 20, 12, 30, 0, 0, time.UTC)
+	keys := make([]string, 0, 24*10)
+	for hour := range 24 * 10 {
+		keys = append(keys, "p/s/dumps/"+now.Add(-time.Duration(hour)*time.Hour).Format("20060102T150405Z")+".sql.gz")
+	}
+	expired := map[string]bool{}
+	for _, key := range ExpiredDumpKeys(keys, 7, now) {
+		expired[key] = true
+	}
+	var kept []string
+	for _, key := range keys {
+		if !expired[key] {
+			kept = append(kept, strings.TrimSuffix(strings.TrimPrefix(key, "p/s/dumps/"), ".sql.gz"))
+		}
+	}
+	require.Equal(t, now.Format("20060102T150405Z"), kept[0])
+	require.Equal(t, "20261019T123000Z", kept[24], "every copy of the last 24 hours")
+	require.Equal(t, []string{"20261018T233000Z", "20261017T233000Z", "20261016T233000Z", "20261015T233000Z", "20261014T233000Z", "20261013T233000Z"}, kept[25:])
+
+	// Applying it each hour leaves the same copies as applying it once.
+	require.Empty(t, ExpiredDumpKeys(func() (left []string) {
+		for _, id := range kept {
+			left = append(left, "p/s/dumps/"+id+".sql.gz")
+		}
+		return left
+	}(), 7, now))
+}
+
 func TestDumpObjectNamesRoundTrip(t *testing.T) {
 	at := time.Date(2026, 10, 11, 2, 7, 33, 0, time.UTC)
 	require.Equal(t, "proj/orders-1a2b3c4d/dumps/", DumpObjectPrefix("proj", "orders-1a2b3c4d"))
@@ -310,11 +348,11 @@ func TestDumpRestorePointsListNewestFirstAndIgnoreOtherObjects(t *testing.T) {
 	require.Equal(t, []string{"20261011T020000Z", "20261010T020000Z", "20261009T020000Z"}, []string{points[0].ID, points[1].ID, points[2].ID})
 	require.True(t, points[0].Time.Equal(&metav1.Time{Time: time.Date(2026, 10, 11, 2, 0, 0, 0, time.UTC)}))
 
-	many := make([]string, 0, 150)
-	for day := range 150 {
+	many := make([]string, 0, MaxRestorePoints+50)
+	for day := range MaxRestorePoints + 50 {
 		many = append(many, "p/s/dumps/"+time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC).AddDate(0, 0, day).Format("20060102T150405Z")+".sql.gz")
 	}
-	require.Len(t, DumpRestorePoints(many), 100, "the list is capped like the archive status allows")
+	require.Len(t, DumpRestorePoints(many), MaxRestorePoints, "the list is capped like the archive status allows")
 	require.Empty(t, DumpRestorePoints(nil))
 }
 

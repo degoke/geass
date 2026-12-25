@@ -131,6 +131,16 @@ test-management-rebuild: ## Cut the power of a management server that has a cust
 	$(MAKE) --no-print-directory build-geass docker-build-secrets GEASS_VERSION=v0.0.0-rebuild GEASS_GOARCH=amd64
 	hack/management-rebuild-test.sh
 
+.PHONY: test-customer-recovery
+test-customer-recovery: ## Overload a customer's server, then destroy it and restore each type of database on a new one. It spends money: see hack/customer-recovery-test.sh for the variables it needs.
+	$(MAKE) --no-print-directory build-geass docker-build-secrets GEASS_VERSION=v0.0.0-recovery GEASS_GOARCH=amd64
+	hack/customer-recovery-test.sh
+
+.PHONY: test-server-network-aws
+test-server-network-aws: ## Join five EC2 machines in four places to one organization, and check the encrypted network between them. It spends money: see hack/server-network-aws-test.sh for the variables it needs.
+	$(MAKE) --no-print-directory build-geass docker-build-secrets GEASS_VERSION=v0.0.0-network GEASS_GOARCH=amd64
+	hack/server-network-aws-test.sh
+
 .PHONY: loadtest
 loadtest: ## Measure what the operator costs as a cluster grows. Use: make loadtest LOADTEST_ARGS="-apps 250,500,1000" (see hack/loadtest/main.go).
 	go run ./hack/loadtest $(LOADTEST_ARGS)
@@ -182,10 +192,29 @@ crd-compat: manifests ## Fail when the CRDs would lose or invalidate data stored
 
 # Cutting a release moves the baseline to it, so the next release is held to what this one shipped.
 .PHONY: crd-baseline
-crd-baseline: ## Make a release the compatibility baseline: make crd-baseline REF=v0.2.0
+crd-baseline: ## Make a release the compatibility baseline: make crd-baseline REF=v0.2.0. The API is held to it too.
 	@test -n "$(REF)" || { echo "Usage: make crd-baseline REF=<release tag>"; exit 1; }
 	@git rev-parse --verify --quiet "$(REF)^{commit}" >/dev/null || { echo "$(REF) is not a tag or commit in this clone"; exit 1; }
 	echo "$(REF)" > hack/crd-baseline-ref
+
+# The API has a promise too: a program that was written for a release keeps working with the next one. api-compat holds
+# the description of the API to the same baseline as the CRDs (see pkg/apicompat for the rules, docs/api-stability.md for
+# the promise).
+.PHONY: api-docs
+api-docs: ## Write the description of the API, and the parts of the SDKs that are generated from it.
+	go run ./hack/openapi api/openapi/v1.json
+	go run ./hack/gensdk
+
+.PHONY: api-compat
+api-compat: ## Fail when the API would break programs written for the baseline release. API_BASE_REF=<ref> overrides it.
+	go run ./hack/apicompat $(if $(API_BASE_REF),--base-ref $(API_BASE_REF))
+
+.PHONY: sdk-test
+sdk-test: ## Test the Go and TypeScript SDKs, on their own and against the real API. It needs Node.
+	go run ./hack/gensdk --check
+	cd sdk/go && go vet ./... && go test ./...
+	cd sdk/typescript && npm ci && npm test
+	GEASS_SDK_TEST=1 go test ./internal/dashboard -run 'TestTheSDKs$$' -count=1
 
 ##@ Lint
 

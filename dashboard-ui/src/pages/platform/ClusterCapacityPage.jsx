@@ -296,6 +296,9 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
         ) : null}
       >
         <div className="cp-badge-fit">
+        {(capacity.issues || []).filter((issue) => issue.kind === "network").map((issue) => (
+          <Callout key={issue.message} tone="warning">{issue.message}</Callout>
+        ))}
         <DataTable
           columns={[
             { label: "Node", render: (row) => <span className="cp-node-name">{row.name}</span> },

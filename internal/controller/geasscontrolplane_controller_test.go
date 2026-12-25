@@ -453,7 +453,7 @@ func TestTheGeassCRDsAreAppliedAgainOnlyWhenTheOperatorsReleaseChanges(t *testin
 
 func TestTheCustomersGeassClusterIsNotOverwritten(t *testing.T) {
 	r := controlPlaneReconciler(t, testControlPlane())
-	theirs := customerGeassCluster("https://203.0.113.99:6443")
+	theirs := customerGeassCluster("https://203.0.113.99:6443", false)
 	theirs.Spec.DefaultRegion = "eu"
 	cc := newCustomerCluster(t, r.Scheme, nil, theirs)
 	withCustomerCluster(r, cc)

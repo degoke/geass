@@ -35,7 +35,7 @@ const (
 	roleRestore = "restore"
 
 	backupJobRetries   int32 = 1
-	backupJobDeadline  int64 = 3600
+	backupJobDeadline  int64 = 3 * 3600
 	restoreJobRetries  int32 = 2
 	restoreJobDeadline int64 = 6 * 3600
 
@@ -133,7 +133,7 @@ func (r *GeassDatabaseReconciler) findDumpTarget(ctx context.Context, db *geassv
 
 func dumpInputFor(db *geassv1alpha1.GeassDatabase, archive *geassv1alpha1.GeassBackupArchive, credentialsSecret string, target dumpTarget) dumpJobInput {
 	return dumpJobInput{
-		db: db, target: target, objectBase: backupObjectBaseURL(archive.Spec.Storage.Bucket, archive.Spec.Storage.Region),
+		db: db, target: target, objectBase: backupObjectBaseURL(archive.Spec.Storage),
 		prefix:            platform.DumpObjectPrefix(archive.Spec.Project, archive.Spec.ServerName),
 		credentialsSecret: credentialsSecret,
 	}
@@ -228,7 +228,7 @@ func (r *GeassDatabaseReconciler) maintainDumpBackups(ctx context.Context, db *g
 	return r.reconcileDumpLifecycle(ctx, db, wsNS, plan, target)
 }
 
-// reconcileDumpLifecycle keeps the nightly Job, the first backup, the archive record and the
+// reconcileDumpLifecycle keeps the hourly Job, the first backup, the archive record and the
 // dashboard summary in step with the snapshots that exist. target may be nil only while there is no
 // archive, because without one there is nothing to schedule.
 func (r *GeassDatabaseReconciler) reconcileDumpLifecycle(ctx context.Context, db *geassv1alpha1.GeassDatabase, wsNS string, plan *backupPlan, target *dumpTarget) error {
@@ -288,7 +288,7 @@ func (r *GeassDatabaseReconciler) listSnapshotKeys(ctx context.Context, db *geas
 		return nil, false
 	}
 	archive := plan.archive
-	storage := r.backupStorage(plan.access.accessKey, plan.access.secretKey, plan.access.region)
+	storage := r.backupStorage(*plan.access)
 	keys, err := storage.ListKeys(archive.Spec.Storage.Bucket, platform.DumpObjectPrefix(archive.Spec.Project, archive.Spec.ServerName))
 	if err != nil {
 		logf.FromContext(ctx).Info("Could not list backups", "database", db.Name, "reason", summarizeStorageError(err))
@@ -305,7 +305,7 @@ func (r *GeassDatabaseReconciler) pruneSnapshots(ctx context.Context, db *geassv
 	if len(expired) == 0 {
 		return keys
 	}
-	storage := r.backupStorage(plan.access.accessKey, plan.access.secretKey, plan.access.region)
+	storage := r.backupStorage(*plan.access)
 	removed := make(map[string]bool, len(expired))
 	for _, key := range expired {
 		if err := storage.DeleteObject(plan.archive.Spec.Storage.Bucket, key); err != nil {
@@ -353,14 +353,14 @@ func (r *GeassDatabaseReconciler) latestBackupFailure(ctx context.Context, db *g
 
 func (r *GeassDatabaseReconciler) reconcileDumpSchedule(ctx context.Context, db *geassv1alpha1.GeassDatabase, wsNS string, in dumpJobInput) error {
 	cron := &batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Name: dumpCronJobName(db), Namespace: wsNS}}
-	history, failedHistory, startingDeadline := int32(1), int32(3), int64(3600)
+	history, failedHistory, startingDeadline := int32(1), int32(3), int64(1800)
 	// The schedule is written in UTC, like the Postgres one, whatever zone the host runs in.
 	timeZone := "Etc/UTC"
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, cron, func() error {
 		applyGeassLabels(cron, db, "GeassDatabase")
 		cron.Labels[labelBackupFor] = db.Name
 		cron.Spec = batchv1.CronJobSpec{
-			Schedule: platform.DumpSchedule(db.UID),
+			Schedule: platform.HourlyDumpSchedule(db.UID),
 			TimeZone: &timeZone,
 			// Two dumps of one database at once would only slow both down.
 			ConcurrencyPolicy:          batchv1.ForbidConcurrent,
@@ -378,9 +378,9 @@ func (r *GeassDatabaseReconciler) reconcileDumpSchedule(ctx context.Context, db 
 }
 
 // ensureFirstBackup takes a backup right away, so a database is not unprotected until the first
-// night. The Job is named after the archive and is kept. It is only asked for while there is no
+// hourly run. The Job is named after the archive and is kept. It is only asked for while there is no
 // snapshot at all, and if it failed it is replaced after a while, so one bad moment (a database
-// still starting, a storage hiccup) does not leave the database unprotected until the nightly run.
+// still starting, a storage hiccup) does not leave the database unprotected until the next run.
 func (r *GeassDatabaseReconciler) ensureFirstBackup(ctx context.Context, db *geassv1alpha1.GeassDatabase, wsNS string, archive *geassv1alpha1.GeassBackupArchive, in dumpJobInput) error {
 	name := archive.Name + "-initial"
 	job := &batchv1.Job{}
@@ -441,12 +441,12 @@ func (r *GeassDatabaseReconciler) reconcileDumpRestore(ctx context.Context, db *
 		return "", err
 	}
 
-	accessKey, secretKey, region, err := r.provisionBackupStorage(ctx, archive.Spec.Project, &archive.Spec.Storage)
+	access, err := r.provisionBackupStorage(ctx, archive.Spec.Project, &archive.Spec.Storage)
 	if err != nil {
 		return "", platform.Userf("The backup storage is not available: %s", summarizeStorageError(err))
 	}
 	secretName := db.Name + restoreCredentialsSuffix
-	if err := r.ensureWorkspaceSecret(ctx, db, wsNS, secretName, accessKey, secretKey, region); err != nil {
+	if err := r.ensureWorkspaceSecret(ctx, db, wsNS, secretName, access); err != nil {
 		return "", err
 	}
 	target, _, err := r.dumpTarget(ctx, db, wsNS)
@@ -454,7 +454,7 @@ func (r *GeassDatabaseReconciler) reconcileDumpRestore(ctx context.Context, db *
 		return "", err
 	}
 	in := dumpJobInput{
-		db: db, target: *target, objectBase: backupObjectBaseURL(archive.Spec.Storage.Bucket, region), prefix: prefix,
+		db: db, target: *target, objectBase: backupObjectBaseURL(resolvedStorage(&archive.Spec.Storage, access)), prefix: prefix,
 		credentialsSecret: secretName, restoreKey: prefix + id + "." + platform.DumpFileExtension,
 	}
 	if err := client.IgnoreAlreadyExists(r.Create(ctx, r.newBackupJob(db, wsNS, name, roleRestore, in))); err != nil {
@@ -527,12 +527,8 @@ func (r *GeassDatabaseReconciler) finalizeDumpBackups(ctx context.Context, db *g
 // bucket is best effort: if it cannot be read the archive keeps what it last knew.
 func (r *GeassDatabaseReconciler) retireDumpArchive(ctx context.Context, db *geassv1alpha1.GeassDatabase, archive *geassv1alpha1.GeassBackupArchive) error {
 	secret := &corev1.Secret{}
-	if err := r.Get(ctx, client.ObjectKey{Name: platform.BackupStorageSecretName(archive.Spec.Storage.Bucket), Namespace: platform.SystemNamespace}, secret); err == nil {
-		storage := r.backupStorage(
-			secretValue(secret, platform.BackupSecretKeyAccessKeyID),
-			secretValue(secret, platform.BackupSecretKeySecretAccessKey),
-			secretValue(secret, platform.BackupSecretKeyRegion),
-		)
+	if err := r.Get(ctx, client.ObjectKey{Name: backupStorageSecretName(archive.Spec.Storage, archive.Spec.Storage.Endpoint), Namespace: platform.SystemNamespace}, secret); err == nil {
+		storage := r.backupStorage(backupAccessOf(secret))
 		keys, listErr := storage.ListKeys(archive.Spec.Storage.Bucket, platform.DumpObjectPrefix(archive.Spec.Project, archive.Spec.ServerName))
 		if listErr == nil {
 			observed := dumpObservation(platform.DumpRestorePoints(keys), nil)

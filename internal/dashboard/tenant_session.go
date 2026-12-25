@@ -20,7 +20,18 @@ func (s *Server) tenancyOn(ctx context.Context) bool {
 // tenantOfSession is whose request this is. While organizations are off, everyone who may sign in acts for the platform,
 // as they always did. Once they are on, only the platform's administrators do; everyone else acts for the organization
 // and workspace their session or token is bound to, and a project's token for that one project.
+//
+// A scoped token that is limited to projects never acts for the platform: what is the platform's is no project's.
 func (s *Server) tenantOfSession(r *http.Request, session *dashboardSessionInfo) Tenant {
+	tenant := s.tenantOfCaller(r, session)
+	if record := tokenFromRequest(r); record != nil && record.Limited() {
+		tenant.Everyone, tenant.Platform = tenant.Platform, false
+		tenant.limit = limitOfToken(record)
+	}
+	return tenant
+}
+
+func (s *Server) tenantOfCaller(r *http.Request, session *dashboardSessionInfo) Tenant {
 	ctx := r.Context()
 	if !s.tenancyOn(ctx) {
 		return Tenant{Platform: true}

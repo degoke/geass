@@ -164,7 +164,8 @@ also connect a server from any provider with one command.
 | PostgreSQL, MySQL, MariaDB, and SQLite data | Volumes on your servers, copied to up to three servers when replicated storage is on |
 | Redis data | Memory only. Redis does not save to disk |
 | Buckets on your servers | A volume on your servers |
-| AWS S3 buckets and database backups | Your AWS account |
+| AWS S3 buckets | Your AWS account |
+| Database backups | A bucket that you own, on AWS or another S3-compatible storage |
 | Logs | Volumes on your servers, for 7 days by default |
 | Usage metrics | Geass machines, for 30 days, apart from the metrics of other customers |
 
@@ -172,10 +173,10 @@ See [How Geass works](/docs/overview/how-it-works/#where-your-data-is-kept).
 
 ### Are my databases backed up?
 
-Only if you turn on backups. Backups go to a bucket in your AWS account:
+Only if you select a storage for backups. Backups go to a bucket that you own, on AWS or another S3-compatible storage:
 
 - Geass backs up PostgreSQL continuously, so you can restore to a recent moment.
-- Geass backs up MySQL and SQLite every day.
+- Geass backs up MySQL, SQLite, and MariaDB with one server every hour.
 
 Redis and external databases have no backups in Geass. See [Backups and restore](/docs/guides/backups-and-restore/).
 

@@ -273,7 +273,7 @@ The test used one m7i.large management server and two t3.small customer servers 
 
 The test found one bug, which is fixed: the operator applied the stub CRDs that controller-gen writes for other projects' kinds. It now applies only the files `geass.geass.dev_*.yaml`.
 
-The customer's servers must reach each other on the K3s ports, for example UDP 8472 for flannel. Without this, Traefik on one server cannot reach a pod on another server.
+The customer's servers must reach each other on the K3s ports, for example UDP 8472 for flannel. Without this, Traefik on one server cannot reach a pod on another server. New organizations use WireGuard on UDP 51820 instead. See [Network between the servers](#network-between-the-servers-2026-12-24).
 
 The test did not check these items:
 
@@ -393,11 +393,32 @@ Limits:
 - Sealed secrets are also environment variables. An init container copies `geass-secrets` from the agent's image into an emptyDir. The app starts as `geass-secrets exec -- <command>`, which sets each file in `/secrets` as a variable and runs the command. The operator reads the image's ENTRYPOINT and CMD from its registry with the service's pull secret, unless the service sets **Command**. A sealed secret replaces any other variable of the same name.
 - Customer servers pull the secrets agent from `ghcr.io/degoke/geass-secrets`, a public image of the agent alone. The host takes its tag from the operator image. `--secrets-agent-image` sets another image, such as a mirror.
 
+### Memory kept for the system
+
+K3s keeps no memory for the operating system, and it stops no pod when memory runs out. Geass sets both, in `/etc/rancher/k3s/config.yaml.d/45-geass-reserve.yaml` on each server. `pkg/platform/nodereserve.go` has the sizes and the script.
+
+| Setting | Value |
+| --- | --- |
+| `system-reserved` memory, on a worker | 500 MiB and 3/32 of the server, up to 2,560 MiB |
+| `system-reserved` memory, on a control plane server | The same, and 1/8 of the server, from 512 MiB to 2 GiB |
+| `system-reserved` CPU | 100m |
+| `eviction-hard` `memory.available` | 5% of the server, from 100 MiB to 250 MiB |
+| `eviction-hard` disks | 5%, as in K3s. The kubelet turns off each signal that the setting does not name |
+| `eviction-pressure-transition-period` | 1 minute. After the server stops a pod, no pod can start on it for this time |
+
+- **Why these sizes.** `system-reserved` also caps what all pods together can use. The cap protects the server only when the system uses less than what is kept. Then the pods reach their cap before the server is out of memory. In tests on 24 and 25 December 2026, an app leaked 20 MB each second on a server with 4 GB. With 383 MiB kept, the server stopped for 5 minutes, and no pod was stopped. With 639 MiB, one run of three failed, and in another run only 74 MB was left when the pod was stopped. With 859 MiB, six runs of six passed. The system of that server needs about 850 MiB with four databases. A management server with 8 GB used 1,590 MiB for its system.
+- **New servers.** The join script, the SSH steps, and the installer write the file before K3s starts. They do nothing on a server that has K3s.
+- **Connected servers.** A controller in the customer's operator runs a privileged Job on each worker. The Job writes the file, and systemd restarts `k3s-agent`. Containers continue to run. If the kubelet is not healthy after two minutes, the script removes the file and restarts K3s again.
+- **Control plane servers.** `geass upgrade` does the same on the server that it runs on.
+- **Order.** The controller changes one server at a time. It waits while a server is not ready, a volume has lost a copy, or K3s is being upgraded.
+- **Full servers.** A kubelet that restarts refuses pods that no longer fit. So Geass does not change a server whose workloads reserve too much. The annotation `geass.dev/memory-reserve-off` on the node gives the reason, and the **Usage** page shows it. Geass looks again every 30 minutes.
+- **Own settings.** Geass does not change a server whose K3s configuration already sets `system-reserved` or `eviction-hard`. To try a server again, remove the annotation `geass.dev/memory-reserve-tried`.
+
 ### Fleet alerts
 
 The management server runs `geass-fleet-alerts`: vmalert, which reads `geass-metrics`, and Alertmanager. The host operator sends the state of each control plane to `geass-metrics` every 30 seconds: `geass_control_plane_ready`, `geass_control_plane_backups_on`, `geass_control_plane_secrets_encrypted`, and `geass_control_plane_backup_age_seconds`. It finds the age by listing the datastore copies in the bucket every 5 minutes.
 
-The DaemonSet `geass-customer-disk` sends how full each customer's disk is: `geass_control_plane_disk_used_bytes` and `geass_control_plane_disk_limit_bytes`. It also sends `geass_customer_disk_used_bytes` and `geass_customer_disk_size_bytes` for the disk that all customers share. It runs without root, because `statfs` of a folder with an XFS project quota gives the quota as the size. To raise a customer's limit, see "Limits on each control plane".
+The DaemonSet `geass-customer-disk` sends how full each customer's disk is: `geass_control_plane_disk_used_bytes` and `geass_control_plane_disk_limit_bytes`. It also sends `geass_customer_disk_used_bytes` and `geass_customer_disk_size_bytes` for the disk that all customers share, and `geass_host_memory_available_bytes` and `geass_host_memory_total_bytes` for the server's memory. It runs without root, because `statfs` of a folder with an XFS project quota gives the quota as the size. To raise a customer's limit, see "Limits on each control plane".
 
 | Alert | When |
 | --- | --- |
@@ -410,13 +431,62 @@ The DaemonSet `geass-customer-disk` sends how full each customer's disk is: `gea
 | `GeassFleetCustomerDiskFilling` | A customer's disk is more than 80% full for 10 minutes |
 | `GeassFleetCustomerDiskAlmostFull` | A customer's disk is more than 90% full for 2 minutes |
 | `GeassFleetAllCustomersDiskFilling` | The disk that all customers share is more than 80% full for 10 minutes |
+| `GeassFleetHostMemoryLow` | The management server has less than 15% of its memory free for 10 minutes |
+| `GeassFleetHostMemoryAlmostOut` | The management server has less than 8% of its memory free for 2 minutes |
 | `GeassFleetDiskReporterSilent` | No server reported the use of customers' disks for 10 minutes |
 | `GeassFleetSecretsNotEncrypted` | A customer's Secrets are not rewritten with the key after 1 hour |
 | `GeassFleetCustomerProblem` | A customer's deploy, backup, server, or cluster problem lasts 15 minutes |
 | `GeassFleetOperatorBacklog` | A customer's operator has more than 100 items waiting for 15 minutes |
+| `GeassFleetAuditRecordsLost` | An operator or the console could not store an audit record in the last hour |
+| `GeassFleetAuditRecordsWaiting` | Audit records wait to be stored for 15 minutes |
 | `GeassFleetOperatorMemoryHigh` | A customer's operator uses more than 400 MiB for 15 minutes |
 
 To send the alerts to Slack, put the webhook in a file, and run the installer with `GEASS_ALERTS_SLACK_WEBHOOK_FILE=<file>`, at install or with `--upgrade`. Without a webhook, the alerts stay in Alertmanager (port 9093 of the Service `geass-fleet-alerts`).
+
+### Customers page (2026-12-24)
+
+The management server's own dashboard has a **Customers** page at `/customers`. `GET /api/customers` (`internal/dashboard/customers.go`) puts these sources together:
+
+| Source | What it gives |
+|---|---|
+| `POST /internal/customers` of `geass-auth` | The name, the owner, the number of people, and the date of sign-up |
+| The GeassControlPlanes in `geass-customers` | Whether the control plane is ready, and the Geass version |
+| VictoriaMetrics | The servers, the disk, and the backups |
+| The fleet's Alertmanager | The alerts |
+| The metrics-server of K3s | The memory of each customer's pods and of the server |
+
+- When a source does not answer, the page names what is missing and shows the rest. Without the alerts, no customer is
+  shown as healthy.
+- The dashboard finds the sources from the Secret `console` in `geass-control-planes`. A customer's dashboard runs the same
+  image, so it never reads this Secret. A customer could make one in their own cluster, with an address of their choice.
+- Only administrators of the platform can read the page. The answer has no tokens and no keys.
+- The network policy of `geass-auth` lets the dashboard's pod in. The roles in
+  `config/control-plane-host/dashboard.yaml` let it read the memory.
+
+**Pause.** `POST /api/customers/<control plane>/pause` sets `spec.paused` of the GeassControlPlane, and `resume` clears it.
+The control plane host then scales the customer's operator and K3s server to zero, and keeps the volume, the
+certificates, and the join token.
+
+| During a pause | What occurs |
+|---|---|
+| Apps and databases on the customer's servers | They keep running |
+| Deploys, the dashboard, the command line, and webhooks | They stop. The console says that the organization is paused |
+| New servers | The console gives no join command |
+| Scheduled backups and other scheduled jobs | They do not start |
+| A customer's server that restarts | Its apps do not start again until you resume the customer |
+| Fleet alerts | None, because the fleet reporter sends only `geass_control_plane_paused` |
+| A move of the management server | It does not wait for a paused control plane |
+
+An upgrade during a pause waits. The control plane gets the new release when you resume it.
+
+A test on 2026-12-24 with K3s v1.35.5 stopped the K3s server for 7 minutes. The app answered all 40 requests, and its pod did
+not restart after the resume. In a second test, the customer's server restarted during the pause. The app was down until the
+resume, and it answered again 17 seconds later.
+
+**Limits.** `POST /api/customers/<control plane>/limits` sets the memory limit (1 to 64 GiB) and the CPU limit (0.5 to 16)
+in `spec.resources`. The K3s server restarts with the new limits. Limits that are the same as the defaults are not
+stored, so a later release can change the defaults. The page does not change the disk limit. For the disk limit, see
+"Limits on each control plane".
 
 ### Customer alerts
 
@@ -433,6 +503,7 @@ Each customer's operator finds what is wrong in that customer's cluster every 30
 | Builds, deploys, services, backups, servers, cluster problems | What the operator already finds for `geass_problem` |
 | Crash loops | The status of the pods |
 | Storage filling | The kubelet of each server, through the API server. For other disks, the Metrics add-on |
+| Low memory | The kubelet of each server, through the API server |
 | Volume that lost copies | The Longhorn volumes |
 | Read-only disk | The Metrics add-on, because only its node exporter knows |
 
@@ -885,6 +956,79 @@ What is left:
 - The customer's operator has no network policy for outgoing connections.
 - The test did not cover a real management server, Traefik, a bucket, or a shared PostgreSQL.
 
+## Network between the servers (2026-12-24)
+
+Each organization has one private network. The console sets `spec.serverNetwork: WireGuard` on each new
+GeassControlPlane. The K3s server then runs with `--flannel-backend=wireguard-native --flannel-external-ip`, and the join
+command gives the server `--node-external-ip` with the address that its request came from. The control plane does not
+join this network. It reaches the servers through the agent tunnels.
+
+Flannel gives each server one address for all other servers. That does not work for two servers behind one router, because
+they have the same public address. The DaemonSet `geass-network` (`pkg/servernet`, in the image of the secrets agent)
+changes the endpoint of a peer that does not answer:
+
+1. The private address first, when the two servers are likely at one site. They are when they have the same public
+   address, or private addresses in one /20.
+2. The public address.
+3. The endpoints that other servers use for the peer. These come from the ConfigMap `geass-server-network`, where each
+   agent writes a report.
+4. The private address, for all other servers.
+
+A wrong address is safe, because WireGuard accepts a peer by its key. The dashboard reads the same reports to name the
+servers that cannot reach each other.
+
+The join command runs K3s with `--with-node-id`, because K3s refuses a second server with a name that is taken. A server that
+joined without an ID keeps its name, because its volumes are bound to the name.
+
+An existing control plane keeps the VXLAN network. To change it, set the field and join each server again.
+
+### Test
+
+`hack/server-network-test.sh` runs the agent's logic on real WireGuard interfaces in one container. It has a cloud server,
+two servers behind an office router, and one behind a clinic router that changes the source port. The clinic server has
+the private address of an office server.
+
+| Check | Result |
+|---|---|
+| Office server to the other office server, without the agent | No connection |
+| Office server to the clinic server, without the agent | No connection |
+| Servers behind one router, with the agent | Connected in 3 s, on their private addresses |
+| Office server to the clinic server, with the agent | Connected in 33 s |
+
+### Test on real servers (2026-12-24)
+
+`make test-server-network-aws` joins five EC2 machines to one organization with the console's command. Two are in separate
+VPCs with public addresses, as two clouds. Two are behind an office router. One is behind a clinic router that changes the
+source port, and has the private address of an office server. All AWS resources were deleted after the test.
+
+| Check | Result |
+|---|---|
+| Pods on each server reach pods on each other server (20 directions) | All connected, 52 s after the test pods started |
+| The two office servers | They use their private addresses |
+| Download of 20 MB between servers | 811 to 1,258 Mbit/s |
+| A marked request between the clouds | Readable in the tunnel, and not in what leaves the server |
+| Service names, logs, terminals, and metrics on each server | They work |
+| Restart of an office server | All directions work 28 s after its pod runs again |
+| UDP blocked between the two clouds | The dashboard names the two servers |
+| UDP open again | Connected in 9 s. The warning went away in 17 s |
+| Memory of the agent | 9 MB on each server |
+
+The test found two problems. Both are fixed:
+
+| Problem | Fix |
+|---|---|
+| Flannel took the packet size of AWS's network, 9001 bytes. The packets were cut in pieces on the way, and the office got 1.3 MB/s | The agent limits the MTU of `flannel-wg` to 1380 |
+| K3s found kubelets by public address, which the office servers share. Logs, terminals, and metrics of one server came from the other | The API server finds kubelets by name |
+
+The second fix ran on the control plane as a change by hand. A unit test checks that the operator makes the same setting.
+
+The test did not check these items:
+
+- Two different cloud providers. The account can use one region only.
+- Real routers of offices and mobile networks. Two routers that each use a new port for each destination cannot connect
+  without a forwarded port.
+- The test script from start to end in one run. It ran in parts, with corrections between them.
+
 ## Next steps
 
 1. Check sign-up mail through ZeptoMail with a real SMTP token.
@@ -1019,3 +1163,29 @@ Decided: a role that the customer makes with a CloudFormation stack, and one ser
 - **Geass's own IAM user** needs only `sts:AssumeRole` on `arn:aws:iam::*:role/geass-*`. The stack is named `geass`, so CloudFormation names the role `geass-GeassRole-…`.
 - **Local Zones (2026-12-21).** The EC2 setting `zone` places a machine in an Availability Zone or a Local Zone (`pkg/compute/aws/zone.go`): Geass turns on the zone group, finds or makes a tagged `/20` subnet there in the default VPC, and uses `gp2` in a Local Zone. The console offers Lagos (`af-south-1-los-1a`), with the sizes that the AWS price list shows for it. geass-auth calls STS at `sts.us-east-1.amazonaws.com`, because credentials from the global endpoint do not work in a region that an account turns on, such as `af-south-1`. Not verified on AWS: the goke account does not have `af-south-1` turned on, so the facts about Lagos come from the AWS price list.
 - **Turning on the Region (2026-12-21).** `POST /auth/aws/check` takes the Region. For an opt-in Region it reads `account:GetRegionOptStatus` with the customer's role and calls `account:EnableRegion` if the Region is off, then answers `region: "enabling"` until AWS reports it on. The console polls every 15 s while it starts the cluster. The role template allows both calls only with `account:TargetRegion` `af-south-1`. A refusal (an old stack, or an organization policy) answers 400 with a link to AWS Regions. Checked on AWS: the signed Account call reaches AWS and a refusal parses as `AccessDeniedException` (the goke organization refuses the call itself, so turning a Region on is not verified).
+
+## Audit records (2026-12-24)
+
+The audit log says who changed what in an organization. The table `geass_audit` in the PostgreSQL of `geass-auth` holds it.
+
+| Choice | Reason |
+| --- | --- |
+| PostgreSQL of `geass-auth` | It is durable, it has backups, and all replicas use it. Customers and their servers cannot reach it. Each operator already has a credential there for its own organization. Kubernetes objects would fill the memory of a small control plane, and a metrics store is not for records. |
+| One middleware (`withAudit` in `internal/dashboard/audit.go`) | Every request passes it, so a new route is recorded without a call in its handler. `auditRoutes` only gives the action its name. Tests read the dispatchers in the code, and fail for a route without a name. |
+| Names, never values | The middleware keeps the names of the form fields, and only names that Geass knows. It reads the value of a field only when the value names a resource, such as `name`. |
+| 90 days, and 50,000 records for each organization | 100,000 test records used 53 MB with the indexes. So 200 full organizations use about 5.5 GB of the 10 GiB volume. |
+
+The dashboard and the console send records in the background (`pkg/audit`), in batches, and send again until `geass-auth` takes them. Each record has an ID, so a record that is sent twice is stored one time. These rules limit the loss of records:
+
+- A process holds at most 5,000 records. A record above that limit goes to the log of the process, and counts in `geass_audit_records_lost_total`.
+- The next record that is stored after a loss is `audit.records-lost`, with the count.
+- When a process stops, it waits up to 5 seconds to send its records. It writes the rest to its log.
+- When a process is killed, the records in its memory are lost without a trace. While `geass-auth` answers, that is less than one second of records.
+
+Triggers refuse every change of a record, and refuse a deletion that the pruning of `geass-auth` did not make. They stop mistakes. They do not stop a person who owns the database.
+
+`geass-auth` records sign-ins and changes to people itself (`auth/src/audit.js`). If it cannot store one of these records, it writes the record to its log, and no alert fires. It does not record a wrong authenticator code, a failed Google or GitHub sign-in, or a request that the rate limit stops.
+
+A request has no ID in Geass, so a record has none either.
+
+Update `geass-auth` before the operators and the console. An older `geass-auth` has no audit routes, so records wait in memory until it is updated.

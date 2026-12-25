@@ -67,6 +67,8 @@ type ClusterSpec struct {
 	// EnableSuperuserAccess makes CNPG create the postgres login's secret (<cluster>-superuser). The
 	// application's own login is only the owner of its database and cannot create others.
 	EnableSuperuserAccess *bool `json:"enableSuperuserAccess,omitempty"`
+	// Env is set on the instances, and on the jobs that restore them.
+	Env []corev1.EnvVar `json:"env,omitempty"`
 }
 
 // AffinityConfiguration is the part of CNPG's pod placement that Geass sets: the nodes instances are

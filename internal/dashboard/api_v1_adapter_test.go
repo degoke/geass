@@ -162,15 +162,15 @@ func TestAProjectTokenKeepsItsLimitsOnV1(t *testing.T) {
 
 func TestBodyConversionFollowsTheFormConventions(t *testing.T) {
 	form, err := v1BodyToForm("application/json", []byte(`{
-		"name": "api", "port": 8080, "ratio": 0.5, "metrics": true, "waitForCI": false, "missing": null,
+		"name": "api", "port": 8080, "ratio": 0.5, "metrics": true, "public": false, "waitForCI": false, "missing": null,
 		"environments": ["production", "staging"], "configJSON": {"A": "1"}
 	}`))
 
 	require.NoError(t, err)
 	require.Equal(t, url.Values{
 		"name": {"api"}, "port": {"8080"}, "ratio": {"0.5"}, "metrics": {"on"},
-		"environments": {"production", "staging"}, "configJSON": {`{"A":"1"}`},
-	}, form, "true is a checked box, false and null are absent, a list repeats, and an object travels as its text")
+		"environments": {"production", "staging"}, "configJSON": {`{"A":"1"}`}, "waitForCI": {"false"},
+	}, form, "true is a checked box, null is absent, and so is false unless the field tells no from nothing said, a list repeats, and an object travels as its text")
 
 	_, err = v1BodyToForm("application/json", []byte(`{"x": [[1]]}`))
 	require.Error(t, err)

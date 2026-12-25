@@ -90,7 +90,8 @@ func (r *GeassControlPlaneReconciler) bootstrapCustomerCluster(ctx context.Conte
 	}); err != nil {
 		return fmt.Errorf("store the join token in the customer's cluster: %w", err)
 	}
-	cluster := customerGeassCluster(cp.Status.Endpoint)
+	wireGuard := cp.Spec.ServerNetwork == geassv1alpha1.ServerNetworkWireGuard
+	cluster := customerGeassCluster(cp.Status.Endpoint, wireGuard)
 	if err := c.Create(ctx, cluster); err != nil && !apierrors.IsAlreadyExists(err) {
 		if meta.IsNoMatchError(err) {
 			return errCustomerCRDsNotReady
@@ -106,10 +107,14 @@ func (r *GeassControlPlaneReconciler) bootstrapCustomerCluster(ctx context.Conte
 	if cp.Status.OperatorImage == r.OperatorImage {
 		return nil
 	}
-	for _, obj := range secretsNodeObjects(r.secretsAgentImage()) {
+	agents := secretsNodeObjects(r.secretsAgentImage())
+	if wireGuard {
+		agents = append(agents, serverNetworkObjects(r.secretsAgentImage())...)
+	}
+	for _, obj := range agents {
 		if err := c.Apply(ctx, client.ApplyConfigurationFromUnstructured(mustUnstructured(obj)),
 			client.FieldOwner(controlPlaneFieldOwner), client.ForceOwnership); err != nil {
-			return fmt.Errorf("run the secrets agent on the customer's servers: %w", err)
+			return fmt.Errorf("run %s on the customer's servers: %w", obj.GetName(), err)
 		}
 	}
 	if cp.Spec.APIHost != "" {
@@ -124,7 +129,7 @@ func (r *GeassControlPlaneReconciler) bootstrapCustomerCluster(ctx context.Conte
 }
 
 // customerGeassCluster is the cluster object for a customer. The customer may change it later, so it is only created.
-func customerGeassCluster(endpoint string) *geassv1alpha1.GeassCluster {
+func customerGeassCluster(endpoint string, wireGuard bool) *geassv1alpha1.GeassCluster {
 	off := false
 	return &geassv1alpha1.GeassCluster{
 		ObjectMeta: metav1.ObjectMeta{
@@ -140,6 +145,7 @@ func customerGeassCluster(endpoint string) *geassv1alpha1.GeassCluster {
 			Version:        "v1",
 			ServerURL:      endpoint,
 			TokenSecretRef: corev1.SecretReference{Name: customerTokenSecret, Namespace: platform.SystemNamespace},
+			Network:        geassv1alpha1.GeassClusterNetworkSpec{MultiSite: wireGuard},
 			Addons: geassv1alpha1.GeassClusterAddonsSpec{
 				Monitoring: geassv1alpha1.GeassClusterMonitoringAddon{Enabled: &off},
 			},
@@ -297,7 +303,7 @@ func controlPlaneTenant(cp *geassv1alpha1.GeassControlPlane) string {
 func CustomerAuthSecretName(controlPlane string) string { return controlPlane + "-geass-auth" }
 
 // CustomersNamespace is where a management server keeps customers' control planes.
-const CustomersNamespace = "geass-customers"
+const CustomersNamespace = platform.CustomersNamespace
 
 // authSettingsAnnotation is a hash of the operator's geass-auth settings on its pod template.
 const authSettingsAnnotation = "geass.dev/auth-settings"

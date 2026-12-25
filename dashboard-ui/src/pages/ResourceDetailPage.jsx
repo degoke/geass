@@ -10,7 +10,7 @@ import { canMutate, databaseVersion } from "@/lib/dashboard";
 import { alertUser, alertError } from "@/lib/notify";
 import { outOfMemoryNotice, pendingChangeCopy, provisionFailed, resourceStatus, retryProvisionPathForKind, usesDeployWorkflow, userFacingReadyMessage } from "@/lib/services";
 import { sizeSummary } from "@/lib/capacity";
-import { backupSpec, isSnapshotDatabase, supportsBackups } from "@/lib/backups";
+import { backupSpec, isSnapshotDatabase, notBackedUpNote, supportsBackups } from "@/lib/backups";
 import { functionSourceLabel } from "@/lib/functions";
 import { CodePanel } from "@/components/CodePanel";
 import { DatabaseBackups } from "@/components/DatabaseBackups";
@@ -116,8 +116,9 @@ export function ResourceDetailPage({ project, data, kind, name, reload, embedded
       : []),
     ...(kind === "databases" && item.spec?.storageSize ? [{ label: "Storage", value: String(item.spec.storageSize) }] : []),
     ...(hasBackups
-      ? [{ label: "Backups", value: backupSpec(item).enabled ? (isSnapshotDatabase(item) ? "Daily copy" : "Continuous, restore to any moment") : "Off" }]
+      ? [{ label: "Backups", value: backupSpec(item).enabled ? (isSnapshotDatabase(item) ? "Hourly copy" : "Continuous, restore to any moment") : "Off" }]
       : []),
+    ...(notBackedUpNote(kind, item) ? [{ label: "Backups", value: notBackedUpNote(kind, item) }] : []),
     { label: "Endpoint", value: endpoint },
   ];
 

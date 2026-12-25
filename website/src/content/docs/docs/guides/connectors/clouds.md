@@ -139,9 +139,9 @@ geass sizes --connection hetzner --region fsn1 --min-vcpus 2 --min-memory 4 --li
 The list shows the cheapest size first. When the cloud gives no price, the smallest size is first. Each size shows its
 processors, memory, disk, architecture, and price for an hour in the currency of the cloud.
 
-Each server keeps about 250m CPU and 700 MiB of memory for the system. A size under 2 vCPU and 4 GiB leaves little
-for your services. A server of one architecture (`amd64` or `arm64`) runs only images built for that
-architecture.
+A server with 4 GiB keeps about 250m CPU and 1.1 GiB of memory for the system. A larger server keeps more. A size under
+2 vCPU and 4 GiB leaves little for your services. A server of one architecture (`amd64` or `arm64`) runs only images
+built for that architecture.
 
 ## Amazon EC2
 

@@ -30,6 +30,8 @@ type caller struct {
 	person person
 	// apiKey is set for a request with an API key, which the dashboard checks itself.
 	apiKey bool
+	// via is frontdoor.ViaToken for a person who sent an access token.
+	via string
 }
 
 // identify works out who a request to the API is for: a browser session, a command line access token, or an API key.
@@ -45,7 +47,7 @@ func (c *Console) identify(r *http.Request) (caller, error) {
 			return caller{person: person{OrganizationID: org}, apiKey: true}, err
 		}
 		p, err := c.bearerPerson(ctx, token, r.Header.Get(OrganizationHeader))
-		return caller{person: p}, err
+		return caller{person: p, via: frontdoor.ViaToken}, err
 	}
 	p, err := c.signedIn(ctx, r)
 	return caller{person: p}, err
@@ -96,14 +98,14 @@ func (c *Console) forward(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, r, err)
 		return
 	}
-	if cp == nil || !controlPlaneReady(cp) {
-		writeError(w, http.StatusConflict, "the organization has no running cluster")
+	if clusterState(cp) != clusterReady {
+		writeError(w, http.StatusConflict, notRunning(cp))
 		return
 	}
 	var token string
 	if !who.apiKey {
 		token, err = frontdoor.Sign(frontdoor.Key(c.Config.AuthToken, who.person.OrganizationID), frontdoor.Claims{
-			UserID: who.person.UserID, Email: who.person.Email, Organization: who.person.OrganizationID, Role: who.person.Role,
+			UserID: who.person.UserID, Email: who.person.Email, Organization: who.person.OrganizationID, Role: who.person.Role, Via: who.via,
 		}, c.now())
 		if err != nil {
 			c.fail(w, r, err)
@@ -192,19 +194,14 @@ func (c *Console) me(w http.ResponseWriter, r *http.Request) {
 			logf.FromContext(ctx).Error(err, "Could not make the command line client")
 		}
 	}
-	cluster := "none"
+	cluster := clusterNone
 	if p.OrganizationID != "" {
 		cp, err := c.controlPlane(ctx, p.OrganizationID)
 		if err != nil {
 			c.fail(w, r, err)
 			return
 		}
-		switch {
-		case cp != nil && controlPlaneReady(cp):
-			cluster = "ready"
-		case cp != nil:
-			cluster = "starting"
-		}
+		cluster = clusterState(cp)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{

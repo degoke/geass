@@ -60,13 +60,13 @@ func TestOnlyTheConsoleIsLetInToTheSignUpService(t *testing.T) {
 	require.Equal(t, map[string]any{"geass.dev/kind": "GeassApp", "geass.dev/name": "geass-auth"},
 		spec["podSelector"].(map[string]any)["matchLabels"], "the labels a service's pods carry (geassResourceLabels)")
 	from := spec["ingress"].([]any)[0].(map[string]any)["from"].([]any)
-	require.Len(t, from, 2, "the console, and customers' operators")
+	require.Len(t, from, 3, "the console, the management server's dashboard, and customers' operators")
 	for _, p := range from {
 		peer := p.(map[string]any)
 		require.Contains(t, peer, "namespaceSelector", "each peer is a namespace and its pods together")
 		require.Contains(t, peer, "podSelector")
 	}
-	operators := from[1].(map[string]any)["podSelector"].(map[string]any)["matchLabels"]
+	operators := from[2].(map[string]any)["podSelector"].(map[string]any)["matchLabels"]
 	require.Equal(t, map[string]any{"app.kubernetes.io/name": "geass-operator"}, operators, "not the customers' K3s servers")
 }
 

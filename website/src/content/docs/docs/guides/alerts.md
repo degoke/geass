@@ -1,6 +1,6 @@
 ---
 title: "Alerts"
-description: "Get a Slack message or an email when a build or deploy fails, a service is down, backups fail, a service keeps crashing, storage fills, or a server stops."
+description: "Get a Slack message or an email when a deploy or a backup fails, a service is down, storage or memory fills, or a server stops."
 ---
 
 Geass can tell you when something goes wrong, so that you do not have to watch the dashboard. You set up one or more **channels**. A channel is a Slack channel or a list of email addresses. You select which alerts each channel gets. Geass then sends a message when a problem starts, and another message when the problem ends.
@@ -14,8 +14,10 @@ Alerts are under **Settings** → **Alerts**. Only a signed-in admin can see or 
 | **Build failed** | A build of the current settings of a service fails. A new failed build is a new alert. | None |
 | **Deploy failed** | Geass gave up on a deploy of a service, function, database, or bucket. That is, it failed five times in a row, failed for three minutes, or failed for a reason that a retry cannot fix. The alert ends when the deploy succeeds. | None |
 | **Service down** | A deployed service has no replica that is ready. A sleeping service does not count. A service that already has a **Deploy failed** alert does not count. | 5 minutes |
-| **Backups failing** | The backups of a database fail, so you might not be able to recover its recent changes. See [Backups and restore](/docs/guides/backups-and-restore/). | None |
+| **Backups failing** | The backups of a database fail, so you might not be able to recover its recent changes. Or the storage for its backups stopped working. See [Backups and restore](/docs/guides/backups-and-restore/). | 5 minutes |
+| **No backup storage** | A database has backups on, but no storage is selected for them. Geass does not back up the database until you select storage. | 1 hour |
 | **Node not ready** | A server does not answer, or Geass could not set it up. A server that Geass is upgrading does not count. | 5 minutes |
+| **Low memory** | A server has less than 10% of its memory free. If the memory runs out, the services that use more than they reserve restart first. | 10 minutes |
 | **Crash loop** | A service keeps crashing and restarting. | 15 minutes |
 | **Storage filling** | A volume of a project is more than 85% full (warning, after 10 minutes) or 95% full (critical, after 5 minutes). Or a volume of Geass is more than 90% full (10 minutes). Or the disk of a server is more than 90% full (15 minutes). | As listed |
 | **Storage failing** | The disk of a server became read-only (critical, after 2 minutes). Or a replicated volume lost a copy of its data (warning, after 30 minutes), or every copy (critical, after 5 minutes). See [Disk failures](/docs/operations/disaster-recovery/#disk-failures). | As listed |
@@ -26,7 +28,7 @@ Geass checks every 30 seconds. So an alert arrives about one minute after its wa
 A message is **critical** for these problems:
 
 - A failed deploy or a down service in a production environment.
-- Failed backups.
+- Failed backups, or backup storage that stopped working.
 - A server that is not ready.
 - A project volume that is almost full.
 - A disk that became read-only, or a volume that lost every copy.

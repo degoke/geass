@@ -25,6 +25,8 @@ import (
 const (
 	NodeSystemCPUMillis   = 250
 	NodeSystemMemoryBytes = 700 << 20
+	// nodeDaemonSetMemoryBytes is what the DaemonSets reserve on a node, beside what the node keeps (NodeReserveFor).
+	nodeDaemonSetMemoryBytes = 64 << 20
 )
 
 // Defaults of an autoscaling pool.
@@ -162,11 +164,18 @@ func Unschedulable(pod *corev1.Pod) (since time.Time, ok bool) {
 	return time.Time{}, false
 }
 
+// What the scheduler says of a node that a pod's volume is not on. Kubernetes changed the words: K3s v1.36 has the second.
+const (
+	volumeElsewhereOld = "volume node affinity conflict"
+	volumeElsewhere    = "didn't match PersistentVolume's node affinity"
+)
+
 // unfixableByANode are the parts of the scheduler's reason for a pod that no new node can remove: the pod's volume is
 // bound to a place that a new node is not in, or it has no volume to bind. A pod refused for these stays Pending
 // however many nodes are added, so adding them only costs money.
 var unfixableByANode = []string{
-	"volume node affinity conflict",
+	volumeElsewhereOld,
+	volumeElsewhere,
 	"unbound immediate PersistentVolumeClaims",
 	"persistentvolumeclaim",
 }
@@ -382,7 +391,8 @@ func TemplateFor(labels map[string]string, taints []corev1.Taint, allocatable co
 	}
 	if template.CPUMillis == 0 || template.MemoryBytes == 0 {
 		template.CPUMillis = max(vcpus*1000-NodeSystemCPUMillis, 0)
-		template.MemoryBytes = max(memoryMiB<<20-NodeSystemMemoryBytes, 0)
+		kept := max(NodeSystemMemoryBytes, NodeReserveFor(memoryMiB<<20, false).Bytes()+nodeDaemonSetMemoryBytes)
+		template.MemoryBytes = max(memoryMiB<<20-kept, 0)
 	}
 	return template
 }

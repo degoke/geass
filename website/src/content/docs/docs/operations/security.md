@@ -174,8 +174,8 @@ can read might contain sensitive text.
   agent that deploys a single environment. Give an `admin` token only when you accept that the agent can create services
   and change anything that the tools expose. Deletion needs `--allow-delete`.
 
-Nothing records which agent called which tool. The Geass log shows the method, path, and status of each API request,
-not the caller. Geass updates the `Last used` time of the token in **Settings** → **Tokens** at most one time every 10
+The [audit log](/docs/guides/audit-log/) records each change that an agent makes, with the token and the action. It does not
+record most reads. Geass updates the `Last used` time of the token in **Settings** → **Tokens** at most one time every 10
 minutes. Give each agent its own token, so that you can revoke one token without the others.
 
 An agent with an admin token can also run [server pools](/docs/guides/node-pools/). The agent can do these things:
@@ -250,15 +250,15 @@ For every service with **HTTPS** on, Geass asks Let's Encrypt for a certificate.
 | 80/tcp, 443/tcp | Your services. Let's Encrypt validates hostnames on 80 | The internet, if you publish services |
 | 22/tcp | SSH, used to connect servers and for your own access | You, and Geass |
 | 10250/tcp | The Geass agent on the server | Your other servers |
-| 8472/udp | The network between your servers (VXLAN) | Your other servers |
+| 51820/udp | The encrypted network between your servers (WireGuard) | The internet. WireGuard does not answer a sender that it does not know |
 
 Geass manages your services without an inbound port on your servers. The Geass agent on each server opens an outbound
 connection to Geass. Logs, terminals, and metrics reach your servers through that connection.
 
 For a machine that Geass creates at a cloud, Geass also makes a firewall at the cloud. This firewall lets in SSH and
 port 10250/tcp only from the addresses that Geass and your servers need. When Geass knows no such address, the firewall
-lets in SSH from anywhere. The machine accepts only the SSH key of your organization. When your servers are at more than
-one site, the AWS firewall also lets in port 8472/udp from anywhere. To limit it, use a security group of your own. See
+lets in SSH from anywhere. The machine accepts only the SSH key of your organization. The firewall also lets in port
+51820/udp from anywhere. To limit it, use a firewall of your own. See
 [Cloud connections for machines](/docs/guides/connectors/clouds/#what-geass-makes-at-the-cloud).
 
 ## Secrets
@@ -499,25 +499,19 @@ connects. The command from the console also gives the token to your server. A ma
 
 ## Auditing
 
-Geass keeps its log on Geass machines. You cannot read it in the dashboard yet. It holds these records:
+The [audit log](/docs/guides/audit-log/) shows an admin who changed what in the organization, when, from where, and with what result.
+It covers the dashboard, the REST API, the command line, and AI agents. Know these limits:
 
-- **Terminals.** When someone opens a terminal in a service, Geass creates a console session record. It records who
-  opened the terminal (`token:<name>` for a token), which replica of the service and container, the command, and a timeout of five minutes. The
-  Geass log also records when each terminal opens and closes. Nothing records what was typed.
-- **SQL console.** An admin can run a statement in a database from the dashboard (`POST /api/databases/{db}/query`). Geass
-  runs the statement inside the database. Geass keeps no record of the statement, and the Geass log holds only the request
-  path. Thus, nothing records the statements.
-- **Tokens.** When someone creates or revokes a token, Geass writes a line to the Geass log. Geass also writes a line
-  when an admin approves a command-line sign-in (`Approved a command-line sign-in`, with the token ID, role, client name,
-  and approver). Geass does not log a refusal.
-- **Revealed connection details.** `GET /api/v1/databases/{name}/connection?reveal=true` returns the password and
-  connection string of a database to a workspace admin. It writes `Connection details revealed` with the kind, name, and
-  caller.
-- **Agents and the command line.** Nothing records which command or MCP tool was used. The name and `Last used` time of
-  the token are the only record of who called. Thus, give each person, script, and agent its own token.
-- **Requests.** Geass logs every dashboard request (method, path, status, duration), but not the caller or the
-  body. The logged path is the path that the client sent, so `/api/v1/...` calls appear with that path. Geass does not
-  keep a general audit trail of changes.
+- **Terminals.** The audit log records who opened a terminal, in which service, and for how long. Nothing records what was
+  typed.
+- **SQL console.** The audit log records that an admin ran a statement in a database from the dashboard. It does not
+  record the text, because a statement can contain personal data or passwords.
+- **Values.** A record has the names of the fields that a request sent, and never their values.
+- **Reads.** The audit log records when someone reveals the connection details of a database. It does not record other reads.
+- **Agents and the command line.** The audit log records the token and the action. Give each person, script, and agent its
+  own token, so that you can tell them apart.
+- **Time.** Geass keeps the records for 90 days, on Geass machines. To keep them longer, export them.
+- **Certification.** No independent party has audited the audit log.
 
 ## Hardening checklist
 
@@ -537,7 +531,7 @@ Geass keeps its log on Geass machines. You cannot read it in the dashboard yet. 
      [Cloud connections for machines](/docs/guides/connectors/clouds/), and a budget alert at the cloud.
    - Set **Most nodes** of a pool to a number that you can pay for.
    - Keep **Machines no node owns** on **Report** until you have checked what it would delete.
-5. In the firewall of your provider, restrict 10250/tcp and 8472/udp to your server addresses. Open 80 and 443 to
+5. In the firewall of your provider, restrict 10250/tcp to your server addresses. Open 80 and 443 to
    the internet only if you publish services (certificates need 80). Limit 22 to the addresses that you and Geass use.
 6. Keep project network isolation on (the default). Open a project only on purpose.
 7. Encrypt the disks of your servers.
@@ -547,7 +541,8 @@ Geass keeps its log on Geass machines. You cannot read it in the dashboard yet. 
 11. Run `geass mcp --listen` only on `127.0.0.1`, or behind TLS and a firewall.
 12. Put sensitive values in secrets, not in plain configuration, because observer tokens and agents can read plain
     configuration.
-13. Watch the logs of your servers and your services.
+13. Watch the logs of your servers and your services. Read the [audit log](/docs/guides/audit-log/), and export it if you must keep
+    it for more than 90 days.
 
 ## What stays your responsibility
 

@@ -48,11 +48,11 @@ type recoveryStorage interface {
 	GetObject(bucket, key string, limit int64) ([]byte, error)
 }
 
-func (s *Server) recoveryStorage(accessKey, secretKey, region string) recoveryStorage {
+func (s *Server) recoveryStorage(key storageKey) recoveryStorage {
 	if s.newRecoveryStorage != nil {
-		return s.newRecoveryStorage(accessKey, secretKey, region)
+		return s.newRecoveryStorage(key)
 	}
-	return &cloud.AWSClient{AccessKey: accessKey, SecretKey: secretKey, Region: region}
+	return key.client()
 }
 
 // recoveredDatabase is one database whose backups were found.
@@ -84,7 +84,14 @@ type recoveryReport struct {
 }
 
 type recoveryInput struct {
-	Bucket, Region, AccessKey, SecretKey string
+	Bucket string
+	storageKey
+}
+
+func (in recoveryInput) storage(connection string) geassv1alpha1.GeassBackupStorage {
+	return geassv1alpha1.GeassBackupStorage{
+		ConnectionRef: corev1.LocalObjectReference{Name: connection}, Bucket: in.Bucket, Region: in.Region, Endpoint: in.Endpoint,
+	}
 }
 
 var projectFolderName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
@@ -97,15 +104,30 @@ func (s *Server) handleBackupsRecover(w http.ResponseWriter, r *http.Request) {
 	}
 	fail := func(message string) { redirectProbe(w, r, recoverBackupsPath, dashboardLiteralError, message) }
 	input := recoveryInput{
-		Bucket: strings.TrimSpace(r.FormValue("bucket")), Region: strings.TrimSpace(r.FormValue("region")),
-		AccessKey: strings.TrimSpace(r.FormValue("accessKey")), SecretKey: strings.TrimSpace(r.FormValue("secretKey")),
+		Bucket: strings.TrimSpace(r.FormValue("bucket")),
+		storageKey: storageKey{
+			AccessKey: strings.TrimSpace(r.FormValue("accessKey")), SecretKey: strings.TrimSpace(r.FormValue("secretKey")),
+			Region: strings.TrimSpace(r.FormValue("region")),
+		},
+	}
+	if typed := strings.TrimSpace(r.FormValue("endpoint")); typed != "" {
+		endpoint, err := platform.NormalizeS3Endpoint(typed)
+		if err == nil {
+			err = checkStorageAddress(r.Context(), endpoint)
+		}
+		if err != nil {
+			redirectFormUserError(w, r, recoverBackupsPath, err)
+			return
+		}
+		input.Endpoint = endpoint
+		input.Region = firstNonEmptyString(input.Region, platform.S3EndpointRegion(endpoint))
 	}
 	if err := platform.ValidBucketName(input.Bucket); err != nil {
 		fail(err.Error())
 		return
 	}
 	if input.AccessKey == "" || input.SecretKey == "" {
-		fail("enter the AWS access key ID and secret access key that Geass used for backups: it makes a restricted user for the bucket from it, as it does for every project")
+		fail("enter the access key ID and secret access key that Geass used for backups")
 		return
 	}
 	report, err := s.recoverBackups(r.Context(), input)
@@ -126,7 +148,7 @@ func (s *Server) handleBackupsRecover(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) recoverBackups(ctx context.Context, input recoveryInput) (*recoveryReport, error) {
-	storage := s.recoveryStorage(input.AccessKey, input.SecretKey, input.Region)
+	storage := s.recoveryStorage(input.storageKey)
 	projects, err := storage.ListFolders(input.Bucket, "")
 	if err != nil {
 		return nil, platform.UserError("The bucket could not be read with that key: " + summarizeRecoveryError(err))
@@ -355,7 +377,7 @@ func (s *Server) ensureRecoveredProject(ctx context.Context, name, displayName s
 	return true, nil
 }
 
-// ensureRecoveredConnection makes the AWS connection that a recovered project's backups are read with, from the key it was given,
+// ensureRecoveredConnection makes the connection that a recovered project's backups are read with, from the key it was given,
 // and puts the key in the connection's Secret again if it was made before.
 func (s *Server) ensureRecoveredConnection(ctx context.Context, project string, input recoveryInput) (string, error) {
 	name := recoveredConnectionPrefix + project
@@ -380,11 +402,15 @@ func (s *Server) ensureRecoveredConnection(ctx context.Context, project string, 
 			return "", err
 		}
 	}
+	provider := geassv1alpha1.CloudProviderAWS
+	if input.Endpoint != "" {
+		provider = geassv1alpha1.CloudProviderS3
+	}
 	connection := &geassv1alpha1.GeassCloudConnection{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: systemNamespace},
 		Spec: geassv1alpha1.GeassCloudConnectionSpec{
-			Provider: geassv1alpha1.CloudProviderAWS, SecretRef: corev1.LocalObjectReference{Name: secret.Name},
-			Project: project, Region: input.Region,
+			Provider: provider, SecretRef: corev1.LocalObjectReference{Name: secret.Name},
+			Project: project, Region: input.Region, Endpoint: input.Endpoint,
 		},
 	}
 	if err := s.Client.Create(ctx, connection); err != nil && !apierrors.IsAlreadyExists(err) {
@@ -400,9 +426,8 @@ func (s *Server) useRecoveredBucketForNewBackups(ctx context.Context, project, c
 		if p.Spec.BackupStorage != nil {
 			return nil
 		}
-		p.Spec.BackupStorage = &geassv1alpha1.GeassBackupStorage{
-			ConnectionRef: corev1.LocalObjectReference{Name: connection}, Bucket: input.Bucket, Region: input.Region,
-		}
+		storage := input.storage(connection)
+		p.Spec.BackupStorage = &storage
 		return nil
 	})
 }
@@ -443,7 +468,7 @@ func (s *Server) ensureRecoveredArchive(ctx context.Context, manifest platform.A
 		Spec: geassv1alpha1.GeassBackupArchiveSpec{
 			Project: manifest.Project, Environment: manifest.Environment, Database: manifest.Database,
 			DatabaseUID: "recovered-" + manifest.ServerName, ServerName: manifest.ServerName,
-			Storage:       geassv1alpha1.GeassBackupStorage{ConnectionRef: corev1.LocalObjectReference{Name: connection}, Bucket: input.Bucket, Region: input.Region},
+			Storage:       input.storage(connection),
 			RetentionDays: manifest.RetentionDays, Source: manifest.Source, DeleteAfter: &offeredUntil,
 		},
 	}

@@ -47,15 +47,16 @@ spec:
                   that have backups turned on report that they need storage.
                 properties:
                   bucket:
-                    description: Bucket is the S3 bucket that holds backups. Geass
-                      creates it when it does not exist.
+                    description: |-
+                      Bucket is the bucket that holds backups. Geass creates it on AWS when it does not exist. On another storage it
+                      has to exist.
                     maxLength: 63
                     minLength: 3
                     pattern: ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$
                     type: string
                   connectionRef:
-                    description: ConnectionRef is the AWS GeassCloudConnection that
-                      owns the bucket.
+                    description: 'ConnectionRef is the GeassCloudConnection that reaches
+                      the bucket: one of provider AWS or S3.'
                     properties:
                       name:
                         default: ""
@@ -68,9 +69,16 @@ spec:
                         type: string
                     type: object
                     x-kubernetes-map-type: atomic
+                  endpoint:
+                    description: |-
+                      Endpoint is the https address of an S3-compatible storage. It is empty for AWS, and defaults to the
+                      connection's endpoint.
+                    maxLength: 300
+                    pattern: ^https://[A-Za-z0-9.:\[\]-]+$
+                    type: string
                   region:
-                    description: Region is the bucket's AWS region. It defaults to
-                      the connection's region.
+                    description: Region is the bucket's region. It defaults to the
+                      connection's region.
                     type: string
                 required:
                 - bucket

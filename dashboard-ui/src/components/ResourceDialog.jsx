@@ -8,6 +8,7 @@ import { validateContainerImageReference } from "@/lib/container-image";
 import { FUNCTION_RUNTIMES } from "@/lib/functions";
 import { alertUser, alertError, notifyTemplateAdded } from "@/lib/notify";
 import { availableConnections } from "@/lib/project-resources";
+import { projectBackupStorage } from "@/lib/backups";
 import { projectRegion, sharedServerRegion } from "@/lib/placement";
 import { Button, Muted } from "@/components/geass-ui";
 
@@ -302,7 +303,7 @@ export function ResourceDialog({ project, environment, data }) {
         { key: "postgres", label: "PostgreSQL", engine: "Postgres", placement: "InCluster" },
         { key: "mysql", label: "MySQL", engine: "MySQL", placement: "InCluster" },
         { key: "mariadb", label: "MariaDB", engine: "MariaDB", placement: "InCluster" },
-        { key: "redis", label: "Redis", engine: "Redis", placement: "InCluster" },
+        { key: "redis", label: "Redis", engine: "Redis", placement: "InCluster", description: "Not backed up" },
         { key: "sqlite", label: "SQLite", engine: "SQLite", placement: "InCluster" },
         {
           key: "planetscale", label: "PlanetScale", engine: "MySQL", placement: "External", provider: "PlanetScale",
@@ -523,6 +524,12 @@ export function ResourceDialog({ project, environment, data }) {
           })}
         </div>
       )}
+      {step === "server" && project && !projectBackupStorage(data, project) ? (
+        <p className="rw-palette-hint">
+          <Info size={14} aria-hidden /> Not backed up until you{" "}
+          <Link to={`/projects/${project}/settings`} search={{ environment, view: "backups" }} className="rw-settings-text-btn" onClick={() => setOpen(false)}>choose backup storage</Link>
+        </p>
+      ) : null}
       <span className="rw-palette-scope"><Search size={11} aria-hidden /> Adding to {environment}</span>
     </Modal>
   );

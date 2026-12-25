@@ -30,6 +30,7 @@ data:
         expr: |
           max by (geass_tenant) (max_over_time(process_resident_memory_bytes{job="geass-operator"}[6h]))
             unless max by (geass_tenant) (max_over_time(process_resident_memory_bytes{job="geass-operator"}[5m]))
+            unless max by (geass_tenant) (max_over_time(geass_control_plane_paused[5m])) == 1
         for: 5m
         labels: {severity: critical}
         annotations:
@@ -77,6 +78,20 @@ data:
         labels: {severity: critical}
         annotations:
           summary: "The disk of all customers on {{ $labels.node }} is {{ $value | humanizePercentage }} full."
+      - alert: GeassFleetHostMemoryLow
+        expr: |
+          max by (node) (geass_host_memory_available_bytes) / max by (node) (geass_host_memory_total_bytes) < 0.15
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "The server {{ $labels.node }} has {{ $value | humanizePercentage }} of its memory free."
+      - alert: GeassFleetHostMemoryAlmostOut
+        expr: |
+          max by (node) (geass_host_memory_available_bytes) / max by (node) (geass_host_memory_total_bytes) < 0.08
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "The server {{ $labels.node }} has {{ $value | humanizePercentage }} of its memory free. When it runs out, control planes of customers restart. Add memory."
       - alert: GeassFleetDiskReporterSilent
         expr: absent_over_time(geass_customer_disk_reporter_up[10m])
         for: 5m
@@ -102,6 +117,17 @@ data:
         labels: {severity: warning}
         annotations:
           summary: "The Geass operator of {{ $labels.geass_tenant }} has {{ $value }} items waiting."
+      - alert: GeassFleetAuditRecordsLost
+        expr: sum by (geass_tenant) (increase(geass_audit_records_lost_total[1h])) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} audit records of {{ $labels.geass_tenant }} were not stored. They are in the log of the operator or the console."
+      - alert: GeassFleetAuditRecordsWaiting
+        expr: max by (geass_tenant) (geass_audit_records_waiting) > 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} audit records of {{ $labels.geass_tenant }} wait to be stored in geass-auth."
       - alert: GeassFleetOperatorMemoryHigh
         expr: max by (geass_tenant) (process_resident_memory_bytes{job="geass-operator"}) > 400 * 1024 * 1024
         for: 15m

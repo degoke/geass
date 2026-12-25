@@ -49,12 +49,13 @@ type GeassBuildReconciler struct {
 
 	retries reportRetries
 	reports reportDispatcher
+	started buildsStarted
 }
 
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geassbuilds,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geassbuilds/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=nodes;pods,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=pods/log,verbs=get
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geassobjectstores,verbs=get;list;watch
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geassplatformconfigs,verbs=get
@@ -179,6 +180,16 @@ func (r *GeassBuildReconciler) reconcileBuild(ctx context.Context, req ctrl.Requ
 			return ctrl.Result{}, err
 		}
 		sandbox.Apply(&job.Spec.Template.Spec)
+		wait, err := r.limitBuild(ctx, job, jobPlacement)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if err := r.recordBuildQueued(ctx, build, wait); err != nil {
+			return ctrl.Result{}, err
+		}
+		if wait {
+			return ctrl.Result{RequeueAfter: buildQueueRecheck}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildPending, nil, nil)
+		}
 		// A project of an organization builds in the organization's own namespace, with copies of what the build needs.
 		// Its Job is then in another namespace than the build, which cannot own it.
 		namespace, org, err := r.buildNamespaceFor(ctx, build)
@@ -200,6 +211,7 @@ func (r *GeassBuildReconciler) reconcileBuild(ctx context.Context, req ctrl.Requ
 		if err := r.Create(ctx, job); err != nil {
 			return ctrl.Result{}, err
 		}
+		r.started.add(job)
 		now := metav1.Now()
 		return ctrl.Result{}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildRunning, &now, nil)
 	} else if err != nil {
@@ -215,7 +227,7 @@ func (r *GeassBuildReconciler) reconcileBuild(ctx context.Context, req ctrl.Requ
 	} else if job.Status.Failed > 0 {
 		phase = geassv1alpha1.GeassBuildFailed
 		completed = ptr(metav1.Now())
-		failure = errors.New(kanikoJobFailedReason)
+		failure = r.buildFailure(ctx, build, job)
 	}
 	if completed != nil && build.Spec.LogStoreRef != nil {
 		if ref := r.archiveBuildLog(ctx, build); ref != "" {

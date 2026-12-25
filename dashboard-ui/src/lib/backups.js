@@ -14,8 +14,16 @@ export function supportsBackups(item) {
   return !item.spec.engine || BACKED_UP_ENGINES.includes(item.spec.engine);
 }
 
+/** What to say about data that Geass runs and does not back up, or "" when it is backed up or runs elsewhere. */
+export function notBackedUpNote(kind, item) {
+  if (item?.spec?.placement === "External") return "";
+  if (kind === "databases" && item?.spec?.engine === "Redis") return "Redis is not backed up.";
+  if (kind === "object-stores" && item?.spec?.engine !== "S3") return "This bucket is not backed up.";
+  return "";
+}
+
 /**
- * MySQL and SQLite are backed up by a full copy every day, so they can only be restored to when a copy was taken, and
+ * MySQL and SQLite are backed up by a full copy every hour, so they can only be restored to when a copy was taken, and
  * so is a MariaDB database that runs as one server. Postgres archives every change, and so does a MariaDB database with
  * high availability, so those can be restored to any moment.
  */
@@ -83,6 +91,25 @@ export function backupStateBadge(state) {
     default:
       return { label: "Unknown", tone: "neutral" };
   }
+}
+
+const GB = 1024 ** 3;
+const R2_HOST = /\.r2\.cloudflarestorage\.com(:\d+)?$/;
+
+/** List price of a GB for a month, in US dollars, where it is known: standard storage on AWS and on Cloudflare R2. */
+function storagePrice(storage) {
+  if (!storage) return null;
+  if (!storage.endpoint) return 0.023;
+  return R2_HOST.test(storage.endpoint) ? 0.015 : null;
+}
+
+/** "About $1.20 a month", or "" when the size or the price is not known. */
+export function backupCost(archive, storage = archive?.spec?.storage) {
+  const size = archive?.status?.sizeBytes;
+  const price = storagePrice(storage);
+  if (size == null || price == null || !storage.bucket) return "";
+  const cost = (Number(size) / GB) * price;
+  return cost < 0.01 ? "Less than $0.01 a month" : `About $${cost.toFixed(2)} a month`;
 }
 
 export function projectBackupStorage(data, projectName) {
@@ -175,4 +202,16 @@ export function restorePoints(archive) {
 /** Whether an archive has anything to restore from. */
 export function canRestoreFrom(archive) {
   return Boolean(archive) && (restorePoints(archive).length > 0 || Boolean(archive.status?.lastBackupTime));
+}
+
+/** What deleting a database does to its data, depending on whether it is backed up. */
+export function deleteBackupNote(item) {
+  const state = backupSpec(item).enabled ? item.status?.backup?.state : "";
+  if (state === "Protected" || state === "Starting") {
+    return "Geass takes a final backup first and keeps it for 7 days (Project settings → Backups).";
+  }
+  if (state === "AtRisk") {
+    return "Backups of this database do not work now. Deleting it can permanently destroy its newest data.";
+  }
+  return "This database has no backups. Deleting it permanently destroys its data.";
 }

@@ -156,7 +156,7 @@ func TestMySQLBackupsAreScheduledAndTheFirstOneStartsAtOnce(t *testing.T) {
 	require.Empty(t, outcome.waiting)
 
 	cron := env.cronJob()
-	require.Equal(t, platform.DumpSchedule(testDBUID), cron.Spec.Schedule)
+	require.Equal(t, platform.HourlyDumpSchedule(testDBUID), cron.Spec.Schedule)
 	require.NotNil(t, cron.Spec.TimeZone)
 	require.Equal(t, "Etc/UTC", *cron.Spec.TimeZone, "the schedule is written in UTC, whatever zone the control plane runs in")
 	require.Equal(t, batchv1.ForbidConcurrent, cron.Spec.ConcurrencyPolicy, "two dumps of one database must never overlap")

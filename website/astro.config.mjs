@@ -95,13 +95,14 @@ export default defineConfig({
             "docs/guides/connectors/github",
             "docs/guides/connectors/cloudflare",
             "docs/guides/connectors/aws",
+            "docs/guides/connectors/s3",
             "docs/guides/connectors/planetscale",
             "docs/guides/connectors/clouds",
           ],
         },
         {
           label: "People and automation",
-          items: ["docs/guides/users-and-tokens", "docs/guides/command-line", "docs/guides/mcp-server"],
+          items: ["docs/guides/users-and-tokens", "docs/guides/audit-log", "docs/guides/command-line", "docs/guides/mcp-server", "docs/guides/sdks"],
         },
         {
           label: "Servers",

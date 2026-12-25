@@ -186,8 +186,10 @@ func TestNodePoolAutoscalingOnK3s(t *testing.T) {
 	memory := base.Status.Allocatable.Memory().Value()
 	t.Logf("the server node offers %dm CPU and %d MiB", cpu, memory>>20)
 
+	// A machine that offers what the server node does, after what a new server keeps for its system.
+	kept := max(int64(platform.NodeSystemMemoryBytes), platform.NodeReserveFor(memory+memory/8, false).Bytes()+128<<20)
 	cloud := computefake.New()
-	cloud.SizeList = []compute.Size{{ID: "test", VCPUs: int((cpu + platform.NodeSystemCPUMillis + 999) / 1000), MemoryMiB: (memory + platform.NodeSystemMemoryBytes) >> 20, HourlyPrice: 0.01, Currency: "USD"}}
+	cloud.SizeList = []compute.Size{{ID: "test", VCPUs: int((cpu + platform.NodeSystemCPUMillis + 999) / 1000), MemoryMiB: (memory + kept) >> 20, HourlyPrice: 0.01, Currency: "USD"}}
 	factory := poolFactory{provider: containerCloud{Provider: cloud, t: t}}
 	agents := &containerAgents{t: t, image: "rancher/k3s:v1.31.5-k3s1", byHost: map[string]string{}}
 	clock := &offsetClock{}

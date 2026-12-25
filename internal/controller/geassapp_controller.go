@@ -941,6 +941,8 @@ func (r *GeassAppReconciler) resolveGitImage(ctx context.Context, app *geassv1al
 			message = refused
 		} else if wait := buildSandboxWait(build); wait != "" {
 			message = wait
+		} else if wait := buildQueueWait(build); wait != "" {
+			message = wait
 		}
 		result, err = r.setNotReady(ctx, app, message)
 		return result, true, err

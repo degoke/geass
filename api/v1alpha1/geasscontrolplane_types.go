@@ -61,10 +61,28 @@ type GeassControlPlaneSpec struct {
 	// +optional
 	Resources corev1.ResourceRequirements `json:"resources,omitzero"`
 
+	// serverNetwork is the private network between the customer's servers. With WireGuard, their traffic is encrypted, and
+	// the servers can be in different clouds or buildings. Without it, the servers must share a private network, and
+	// the traffic is not encrypted. A change restarts the K3s server, and each of the customer's servers must join again.
+	// +kubebuilder:validation:Enum=WireGuard
+	// +optional
+	ServerNetwork GeassServerNetwork `json:"serverNetwork,omitempty"`
+
 	// dashboard gives the customer's dashboard a Service, which the console sends the organization's requests to.
 	// +optional
 	Dashboard *GeassControlPlaneDashboard `json:"dashboard,omitempty"`
+
+	// paused stops the K3s server and the customer's Geass operator, and keeps their data. What already runs on the
+	// customer's servers keeps running. Nothing can be deployed or changed until the control plane is started again.
+	// +optional
+	Paused bool `json:"paused,omitempty"`
 }
+
+// GeassServerNetwork is a private network between a customer's servers.
+type GeassServerNetwork string
+
+// ServerNetworkWireGuard is the WireGuard network of K3s.
+const ServerNetworkWireGuard GeassServerNetwork = "WireGuard"
 
 // GeassControlPlaneDashboard is the customer's dashboard behind the console.
 type GeassControlPlaneDashboard struct {

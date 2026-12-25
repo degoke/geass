@@ -16,6 +16,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
+	"github.com/degoke/geass/pkg/audit"
 )
 
 const (
@@ -66,6 +67,10 @@ func (f *FleetReporter) Report(ctx context.Context) error {
 	}
 	var body bytes.Buffer
 	body.WriteString("geass_fleet_reporter_up 1\n")
+	// The console's own: a customer's operator sends its audit metrics itself.
+	lost, waiting := audit.Unstored()
+	fmt.Fprintf(&body, "geass_audit_records_lost_total{%s=\"console\"} %d\ngeass_audit_records_waiting{%s=\"console\"} %d\n",
+		metricsTenantLabel, lost, metricsTenantLabel, waiting)
 	for i := range planes.Items {
 		cp := &planes.Items[i]
 		if !cp.DeletionTimestamp.IsZero() {
@@ -74,6 +79,11 @@ func (f *FleetReporter) Report(ctx context.Context) error {
 		tenant := fmt.Sprintf("%s=%q", metricsTenantLabel, controlPlaneTenant(cp))
 		gauge := func(name string, value float64) {
 			fmt.Fprintf(&body, "%s{%s} %g\n", name, tenant, value)
+		}
+		gauge("geass_control_plane_paused", boolValue(cp.Spec.Paused))
+		if cp.Spec.Paused {
+			// Nothing of it runs, on purpose, so the alerts have nothing to say about it.
+			continue
 		}
 		gauge("geass_control_plane_ready", boolValue(meta.IsStatusConditionTrue(cp.Status.Conditions, controlPlaneReady)))
 		if cp.Spec.Datastore != nil {

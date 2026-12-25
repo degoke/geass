@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -117,9 +118,9 @@ func (c *hostedCustomer) run(t *testing.T, wait time.Duration) {
 	}
 }
 
-func failedDeploy(resource string) problem {
-	return problem{Key: "deploy.failed/service/" + resource, Kind: geassv1alpha1.AlertDeployFailed, Severity: alerts.SeverityCritical,
-		Project: "p1", ProjectName: "Payments", Environment: "production", Resource: resource, ResourceKind: "service", Path: "/projects/p1/apps/" + resource}
+func failedDeploy(name string) problem {
+	return problem{Key: "deploy.failed/service/" + name, Kind: geassv1alpha1.AlertDeployFailed, Severity: alerts.SeverityCritical,
+		Project: "p1", ProjectName: "Payments", Environment: "production", Resource: name, ResourceKind: "service", Path: "/projects/p1/apps/" + name}
 }
 
 func hostedNode(name string) *corev1.Node {
@@ -269,6 +270,21 @@ func TestTheKubeletSaysHowFullDisksAndVolumesAre(t *testing.T) {
 	require.False(t, seen.unknown(alerts.Alert{Rule: alertNodeDisk, Node: "removed"}), "a server that was removed has no disk")
 }
 
+func TestTheKubeletSaysWhenAServerIsNearlyOutOfMemory(t *testing.T) {
+	sized := func(name string) *corev1.Node {
+		node := hostedNode(name)
+		node.Status.Capacity = corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("1000")}
+		return node
+	}
+	customer := newHostedCustomer(t, newSlackStandIn(t), "/acme", sized("low"), sized("roomy"), hostedNode("unsized"))
+	customer.kubelets["low"] = `{"node":{"memory":{"availableBytes":99}}}`
+	customer.kubelets["roomy"] = `{"node":{"memory":{"availableBytes":100}}}`
+	customer.kubelets["unsized"] = `{"node":{"memory":{"availableBytes":1}}}`
+
+	found, _ := customer.found(t)
+	require.Equal(t, []string{"GeassNodeMemoryLow low"}, found)
+}
+
 func TestLonghornSaysWhichVolumesLostCopies(t *testing.T) {
 	volume := func(name, robustness, namespace, claim string) client.Object {
 		object := &unstructured.Unstructured{Object: map[string]any{"status": map[string]any{
@@ -313,7 +329,7 @@ func TestTheMetricsAddOnAddsWhatOnlyItsNodeExporterKnows(t *testing.T) {
 
 func TestEveryAlertRuleHasAHostedCounterpart(t *testing.T) {
 	hosted := append(slices.Collect(maps.Values(problemAlerts)), alertPodCrashing, alertSystemPodCrashing, alertVolumeFilling,
-		alertVolumeFull, alertSystemVolume, alertNodeDisk, alertNodeReadOnly, alertVolumeDegraded, alertVolumeLost,
+		alertVolumeFull, alertSystemVolume, alertNodeDisk, alertNodeMemory, alertNodeReadOnly, alertVolumeDegraded, alertVolumeLost,
 		alertSystemDegraded, alertSystemLost)
 	all := allAlertRules()
 	rules := make([]string, 0, len(all))

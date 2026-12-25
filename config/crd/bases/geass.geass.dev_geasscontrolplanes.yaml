@@ -123,6 +123,11 @@ spec:
                   type: string
                 type: array
                 x-kubernetes-list-type: set
+              paused:
+                description: |-
+                  paused stops the K3s server and the customer's Geass operator, and keeps their data. What already runs on the
+                  customer's servers keeps running. Nothing can be deployed or changed until the control plane is started again.
+                type: boolean
               port:
                 description: |-
                   port is the node port of the management cluster that serves this control plane at address. Unset means a free
@@ -191,6 +196,14 @@ spec:
                       More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                     type: object
                 type: object
+              serverNetwork:
+                description: |-
+                  serverNetwork is the private network between the customer's servers. With WireGuard, their traffic is encrypted, and
+                  the servers can be in different clouds or buildings. Without it, the servers must share a private network, and
+                  the traffic is not encrypted. A change restarts the K3s server, and each of the customer's servers must join again.
+                enum:
+                - WireGuard
+                type: string
               storage:
                 description: storage is the server's volume.
                 properties:

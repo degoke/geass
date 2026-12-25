@@ -3,7 +3,7 @@ import { Group, Modal, Text } from "@mantine/core";
 import { AlertTriangle, Trash2 } from "lucide-react";
 import { action, resourceDisplayName, resourceName } from "@/lib/api";
 import { alertUser, alertError } from "@/lib/notify";
-import { backupSpec, supportsBackups } from "@/lib/backups";
+import { deleteBackupNote, supportsBackups } from "@/lib/backups";
 import { isResourceDeleting } from "@/lib/services";
 import { Button, Field, Input } from "@/components/geass-ui";
 import { ResourceSettingsBlock, ResourceSettingsSection } from "@/layout/ResourceSettingsLayout";
@@ -15,16 +15,6 @@ const KIND_LABEL = {
   "logical-databases": "logical database",
   databases: "database",
 };
-
-const BACKED_UP_STATES = ["Protected", "AtRisk", "Starting"];
-
-/** What deleting a Postgres database does to its data, depending on whether it is backed up. */
-function deleteBackupNote(item) {
-  if (backupSpec(item).enabled && BACKED_UP_STATES.includes(item.status?.backup?.state)) {
-    return "Geass takes a final backup first and keeps it for 7 days (Project settings → Backups).";
-  }
-  return "This database has no backups. Deleting it permanently destroys its data.";
-}
 
 export function ResourceDangerSection({ item, kind, name, project, reload, navigate, onClose }) {
   const [confirmDelete, setConfirmDelete] = useState("");

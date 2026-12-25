@@ -26,7 +26,12 @@ func TestTheCustomerDiskReporterSendsEachVolumesUseAndLimit(t *testing.T) {
 		sent = string(raw)
 	}))
 	defer store.Close()
-	r := &CustomerDiskReporter{Dir: dir, Node: "mgmt-1", Store: store.URL, Usage: func(path string) (diskUsage, error) {
+	meminfo := filepath.Join(t.TempDir(), "meminfo")
+	require.NoError(t, os.WriteFile(meminfo, []byte("MemTotal:           2000 kB\nMemFree:             100 kB\nMemAvailable:        500 kB\n"), 0o600))
+	const memory = `geass_host_memory_available_bytes{node="mgmt-1"} 512000
+geass_host_memory_total_bytes{node="mgmt-1"} 2048000
+`
+	r := &CustomerDiskReporter{Dir: dir, Node: "mgmt-1", Store: store.URL, Meminfo: meminfo, Usage: func(path string) (diskUsage, error) {
 		switch filepath.Base(path) {
 		case full:
 			return diskUsage{used: 90, size: 100, xfs: true}, nil
@@ -37,7 +42,7 @@ func TestTheCustomerDiskReporterSendsEachVolumesUseAndLimit(t *testing.T) {
 	}}
 
 	require.NoError(t, r.Report(context.Background()))
-	require.Equal(t, `geass_customer_disk_reporter_up{node="mgmt-1"} 1
+	require.Equal(t, memory+`geass_customer_disk_reporter_up{node="mgmt-1"} 1
 geass_customer_disk_used_bytes{node="mgmt-1"} 500
 geass_customer_disk_size_bytes{node="mgmt-1"} 1000
 geass_control_plane_disk_used_bytes{geass_tenant="geass-customers/c-acme"} 90
@@ -46,7 +51,7 @@ geass_control_plane_disk_limit_bytes{geass_tenant="geass-customers/c-acme"} 100
 
 	sent, disk.xfs = "", false
 	require.ErrorIs(t, r.Report(context.Background()), errNoCustomerDisk)
-	require.Empty(t, sent, "the machine's own disk is not reported as the customers' disk")
+	require.Equal(t, memory, sent, "the machine's own disk is not reported as the customers' disk")
 }
 
 func TestAVolumesFolderNamesItsControlPlane(t *testing.T) {

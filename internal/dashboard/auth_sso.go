@@ -935,6 +935,7 @@ func (s *Server) finishSSO(w http.ResponseWriter, r *http.Request, attempt ssoAt
 		ssoFailure(w, r, purposeLogin, ssoUnavailable)
 		return
 	}
+	auditSignIn(r.Context(), identity.Email)
 	http.SetCookie(w, dashboardSessionCookie(r, token, int(ttl.Seconds())))
 	s.rememberRefresh(r.Context(), attempt.settings, attempt.auth.sessionKey, identity, now.Add(ttl), identity.Key, "")
 	logger.Info("Signed a person in through the identity provider", "user", identity.Email, "access", identity.Role)

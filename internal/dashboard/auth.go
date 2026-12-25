@@ -97,6 +97,8 @@ type dashboardSessionInfo struct {
 	// Identity names a person who signed in through an identity provider (their stable key there), and is empty for
 	// a local user. It is what the tokens they make are tied to.
 	Identity string `json:"-"`
+	// viaToken is whether the console let the person in by an access token, as the command line has, and not a browser.
+	viaToken bool
 	// PlatformAdmin is whether the session acts for the platform as a whole and not for an organization: its
 	// password administrators, install-wide tokens, and anyone the provider names as one. While organizations are off
 	// everyone acts for the platform, whatever this says.
@@ -124,6 +126,7 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 		// organization may. The handler then runs for the tenant that comes out of it, or, for a path that is public,
 		// as the dashboard's own work, which is what it has always been.
 		r = r.WithContext(asSystem(r.Context()))
+		auditRequest(r)
 		if s.Hosted && refusedWhenHosted(r.URL.Path) {
 			writeJSON(w, http.StatusNotFound, map[string]string{dashboardLiteralError: errHostedSignIn})
 			return
@@ -158,7 +161,11 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 					return
 				}
 				r = r.WithContext(context.WithValue(r.Context(), apiTokenContextKey{}, record))
+				auditToken(r.Context(), record, programChannel(r))
 				if record.Scope == apitokens.ScopeProject && !s.allowProjectToken(w, r, record) {
+					return
+				}
+				if (record.Scoped() || record.Limited()) && !s.allowScopedToken(w, r, record) {
 					return
 				}
 			}
@@ -167,6 +174,7 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 		if session != nil {
 			// What the handlers below ask again is answered from here, not by reading the users Secret once more.
 			r = r.WithContext(context.WithValue(r.Context(), sessionContextKey{}, session))
+			auditSession(r, session)
 		}
 		if session == nil {
 			if isJSONRequest(r) || strings.HasPrefix(r.URL.Path, "/api/") {
@@ -187,6 +195,7 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 			return
 		}
 		r = r.WithContext(withTenant(r.Context(), tenant))
+		s.auditResource(r)
 		// A stream or a terminal that stays open is checked against its credentials again from time to time.
 		r, stop := s.guardStream(r)
 		defer stop()
@@ -228,7 +237,7 @@ func dashboardSensitiveRead(path string) bool {
 		return true
 	case strings.HasPrefix(path, "/api/projects/") && (strings.HasSuffix(path, "/logs") || strings.HasSuffix(path, "/logs/stream") || strings.HasSuffix(path, "/logs/history")):
 		return true
-	case path == "/api/settings/github", path == "/api/settings/auth", path == "/api/settings/alerts", path == "/api/templates", path == "/api/tokens", path == "/api/users", path == "/api/planetscale/cluster-sizes":
+	case path == "/api/settings/github", path == "/api/settings/auth", path == "/api/settings/alerts", path == "/api/templates", path == "/api/tokens", path == "/api/tokens/scopes", path == "/api/users", path == "/api/planetscale/cluster-sizes":
 		return true
 	default:
 		return false
@@ -308,6 +317,9 @@ func (s *Server) handleDashboardLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if user == nil || !passwordOK {
 		s.noteLoginSourceFailure(source)
+		if user != nil {
+			auditSignIn(r.Context(), user.Username)
+		}
 		if err := s.recordLoginFailure(r, user, source); err != nil {
 			redirectFormError(w, r, "/", dashboardAuthUnavailable)
 			return
@@ -328,6 +340,7 @@ func (s *Server) handleDashboardLogin(w http.ResponseWriter, r *http.Request) {
 		redirectFormError(w, r, "/", "could not create a session")
 		return
 	}
+	auditSignIn(r.Context(), user.Username)
 	http.SetCookie(w, dashboardSessionCookie(r, token, int(dashboardSessionTTL.Seconds())))
 	if isJSONRequest(r) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "authenticated": true, "username": user.Username, "role": role, "canMutate": role == dashboardRoleAdmin})
@@ -341,6 +354,7 @@ func (s *Server) handleDashboardLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if session := s.currentSession(r); session != nil {
+		auditSession(r, session)
 		var err error
 		if session.Identity != "" {
 			err = s.revokeSSOIdentity(r.Context(), session.Identity)

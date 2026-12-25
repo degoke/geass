@@ -81,6 +81,20 @@ test("an organization's keys are made by owners and admins, and work only for th
   assert.equal((await keys("list", other.id, {})).data.keys.length, 0);
 });
 
+test("the scopes of a key are kept as its permissions", { skip: !databaseURL }, async () => {
+  const sam = await person("sam");
+  const org = (await post("/organization/create", { name: "Scopes", slug: "scopes" }, sam.cookie)).data;
+  const permissions = { apps: ["read", "deploy"], templates: ["deploy"] };
+  const made = await keys("create", org.id, { configId: "workspace", name: "app", metadata: { scoped: "true" }, permissions, actorEmail: "sam@keys.test" });
+  assert.equal(made.status, 200, JSON.stringify(made.data));
+  assert.deepEqual(made.data.record.permissions, permissions);
+  assert.deepEqual((await keys("verify", org.id, { key: made.data.key })).data.key.permissions, permissions);
+  assert.deepEqual((await keys("list", org.id, {})).data.keys[0].permissions, permissions);
+
+  const plain = await keys("create", org.id, { configId: "workspace", name: "ci", actorEmail: "sam@keys.test" });
+  assert.equal(plain.data.record.permissions, null);
+});
+
 test("a member cannot make keys, and a person's keys go when they leave or are removed", { skip: !databaseURL }, async () => {
   const owner = await person("olu");
   const org = (await post("/organization/create", { name: "Shop", slug: "shop" }, owner.cookie)).data;

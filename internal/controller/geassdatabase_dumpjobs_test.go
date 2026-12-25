@@ -194,7 +194,7 @@ func TestNoJobEverCarriesACredentialInItsSpec(t *testing.T) {
 func TestTheScratchSpaceOfABackupOrRestorePodIsBounded(t *testing.T) {
 	size := resource.MustParse("5Gi")
 	withSize := func(in *dumpJobInput) { in.db.Spec.StorageSize = &size }
-	limit := resource.MustParse("10Gi")
+	limit := resource.MustParse("10752Mi")
 
 	for name, in := range map[string]dumpJobInput{
 		"backup":  dumpInput(geassv1alpha1.DatabaseEngineMySQL, withSize),
@@ -203,7 +203,7 @@ func TestTheScratchSpaceOfABackupOrRestorePodIsBounded(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			pod := dumpPodSpec(in)
 			require.NotNil(t, pod.Volumes[0].EmptyDir.SizeLimit, "an unbounded copy could fill the node's disk")
-			require.True(t, pod.Volumes[0].EmptyDir.SizeLimit.Equal(limit), "twice the database's size, got %s", pod.Volumes[0].EmptyDir.SizeLimit)
+			require.True(t, pod.Volumes[0].EmptyDir.SizeLimit.Equal(limit), "twice the database's size and one part of an upload, got %s", pod.Volumes[0].EmptyDir.SizeLimit)
 			for _, container := range append(append([]corev1.Container{}, pod.InitContainers...), pod.Containers...) {
 				stored := container.Resources.Limits[corev1.ResourceEphemeralStorage]
 				require.True(t, stored.Equal(limit), "%s must be limited so the pod fails alone", container.Name)

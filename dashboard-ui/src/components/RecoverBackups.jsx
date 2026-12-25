@@ -7,7 +7,7 @@ import { alertError } from "@/lib/notify";
 import { AppLink } from "@/components/AppLink";
 import { Badge, Button, DataTable, Field, FormStack, Input, Muted, PageSection } from "@/components/geass-ui";
 
-const emptyForm = { bucket: "", region: "", accessKey: "", secretKey: "" };
+const emptyForm = { bucket: "", endpoint: "", region: "", accessKey: "", secretKey: "" };
 
 /** What a found database says about itself, in the words the page uses. */
 export function recoveredRow(entry) {
@@ -63,14 +63,17 @@ export function RecoverBackups({ mutable }) {
           <Field label="Bucket">
             <Input value={form.bucket} onChange={set("bucket")} required aria-label="Bucket" spellCheck={false} />
           </Field>
+          <Field label="Storage address" description="Leave empty for AWS.">
+            <Input value={form.endpoint} onChange={set("endpoint")} aria-label="Storage address" placeholder="https://s3.example.com" spellCheck={false} />
+          </Field>
           <Field label="Region">
             <Input value={form.region} onChange={set("region")} aria-label="Region" placeholder="eu-north-1" spellCheck={false} />
           </Field>
-          <Field label="AWS access key ID" description="The key Geass used for backups.">
-            <Input value={form.accessKey} onChange={set("accessKey")} required aria-label="AWS access key ID" autoComplete="off" spellCheck={false} />
+          <Field label="Access key ID" description="The key Geass used for backups.">
+            <Input value={form.accessKey} onChange={set("accessKey")} required aria-label="Access key ID" autoComplete="off" spellCheck={false} />
           </Field>
-          <Field label="AWS secret access key">
-            <Input type="password" value={form.secretKey} onChange={set("secretKey")} required aria-label="AWS secret access key" autoComplete="new-password" spellCheck={false} />
+          <Field label="Secret access key">
+            <Input type="password" value={form.secretKey} onChange={set("secretKey")} required aria-label="Secret access key" autoComplete="new-password" spellCheck={false} />
           </Field>
           <Muted size="sm">
             Missing projects are created again. Nothing in the bucket is changed or deleted.
