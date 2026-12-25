@@ -94,7 +94,7 @@ Under `/api/v1`, send writes as JSON. The older routes under `/api` read form fi
 ### Tokens with scopes
 
 A token with scopes can do only what you select. Use it for a program that creates or manages resources, for example with
-an [SDK](/docs/guides/sdks/). If the program leaks the token, the scopes limit the harm.
+the [Go SDK](/docs/guides/sdks/). If the program leaks the token, the scopes limit the harm.
 
 First, set which projects the token reaches:
 
@@ -388,7 +388,7 @@ hooks. Wait, and call it again. The `Retry-After` header says how long.
 - [Sign up and sign in](/docs/getting-started/sign-in/)
 - [Command line](/docs/guides/command-line/)
 - [MCP server](/docs/guides/mcp-server/)
-- [Go and TypeScript SDKs](/docs/guides/sdks/)
+- [Go SDK](/docs/guides/sdks/)
 - [REST API](/docs/reference/rest-api/)
 - [Security](/docs/operations/security/)
 - [Projects and environments](/docs/guides/projects-and-environments/)
