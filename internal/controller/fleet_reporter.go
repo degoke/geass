@@ -16,6 +16,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
+	"github.com/degoke/geass/pkg/audit"
 )
 
 const (
@@ -66,6 +67,10 @@ func (f *FleetReporter) Report(ctx context.Context) error {
 	}
 	var body bytes.Buffer
 	body.WriteString("geass_fleet_reporter_up 1\n")
+	// The console's own: a customer's operator sends its audit metrics itself.
+	lost, waiting := audit.Unstored()
+	fmt.Fprintf(&body, "geass_audit_records_lost_total{%s=\"console\"} %d\ngeass_audit_records_waiting{%s=\"console\"} %d\n",
+		metricsTenantLabel, lost, metricsTenantLabel, waiting)
 	for i := range planes.Items {
 		cp := &planes.Items[i]
 		if !cp.DeletionTimestamp.IsZero() {

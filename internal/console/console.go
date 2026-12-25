@@ -31,6 +31,7 @@ import (
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	"github.com/degoke/geass/internal/controller"
+	"github.com/degoke/geass/pkg/audit"
 	"github.com/degoke/geass/pkg/frontdoor"
 	"github.com/degoke/geass/pkg/release"
 )
@@ -151,6 +152,8 @@ type Console struct {
 	DashboardURL func(controlPlane string) string
 	// UI serves the dashboard's pages. Nil means the build embedded in the dashboard.
 	UI http.Handler
+	// Audit takes the records of who changed what. Nil records nothing.
+	Audit *audit.Recorder
 
 	cache     authCache
 	cliMu     sync.Mutex
@@ -211,9 +214,9 @@ func (c *Console) Handler() (http.Handler, error) {
 	mux.Handle(authPrefix, refuseEncodedPaths(c.forgetAfterChange(proxy)))
 	mux.HandleFunc("GET "+joinPrefix+"{token}", c.join)
 	mux.HandleFunc("GET /console/me", c.me)
-	mux.HandleFunc("POST /console/join-tokens", c.newToken)
-	mux.HandleFunc("POST /console/cluster", c.startCluster)
-	mux.HandleFunc("POST /console/delete-organization", c.deleteOrganization)
+	for _, change := range c.changes() {
+		mux.HandleFunc("POST "+change.path, c.recorded(change))
+	}
 	mux.HandleFunc("POST /api/v1/auth/device", c.deviceProvider)
 	forward := refuseEncodedPaths(http.HandlerFunc(c.forward))
 	for _, prefix := range forwardedPrefixes {

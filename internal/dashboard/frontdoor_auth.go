@@ -8,6 +8,9 @@ import (
 	"github.com/degoke/geass/pkg/frontdoor"
 )
 
+// geassAuthIdentity starts the identity of a person who signed in at the console.
+const geassAuthIdentity = "geass-auth:"
+
 // behindFrontDoor is whether the console serves this dashboard. The management server then sets its address.
 func (s *Server) behindFrontDoor() bool {
 	return s.frontDoorKey != "" || os.Getenv(frontdoor.EnvKey) != ""
@@ -38,6 +41,6 @@ func (s *Server) frontDoorSession(r *http.Request) (session *dashboardSessionInf
 	}
 	return &dashboardSessionInfo{
 		Username: claims.Email, Role: role, CanMutate: role == dashboardRoleAdmin, CanReadSensitive: role == dashboardRoleAdmin,
-		Identity: "geass-auth:" + claims.UserID,
+		Identity: geassAuthIdentity + claims.UserID, viaToken: claims.Via == frontdoor.ViaToken,
 	}, true
 }

@@ -69,6 +69,7 @@ export const SETTINGS_LINKS = [
   { id: "alerts", label: "Alerts", to: "/settings/alerts", tenant: true, active: (path) => path.startsWith("/settings/alerts") },
   { id: "addons", label: "Add-ons", to: "/settings/addons", active: (path) => path.startsWith("/settings/addons") },
   { id: "secrets", label: "Secrets key", to: "/settings/secrets", tenant: true, hostedOnly: true, active: (path) => path.startsWith("/settings/secrets") },
+  { id: "audit", label: "Audit log", to: "/settings/audit-log", hostedOnly: true, active: (path) => path.startsWith("/settings/audit-log") },
   { id: "registry", label: "Registry", to: "/settings/registry", tenant: true, active: (path) => path.startsWith("/settings/registry") },
   { id: "object", label: "Object storage", to: "/object-storage", active: (path) => path.startsWith("/object-storage") },
   { id: "databases", label: "Databases", to: "/shared-databases", active: (path) => path.startsWith("/shared-databases") },

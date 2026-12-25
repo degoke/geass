@@ -116,6 +116,17 @@ data:
         labels: {severity: warning}
         annotations:
           summary: "The Geass operator of {{ $labels.geass_tenant }} has {{ $value }} items waiting."
+      - alert: GeassFleetAuditRecordsLost
+        expr: sum by (geass_tenant) (increase(geass_audit_records_lost_total[1h])) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} audit records of {{ $labels.geass_tenant }} were not stored. They are in the log of the operator or the console."
+      - alert: GeassFleetAuditRecordsWaiting
+        expr: max by (geass_tenant) (geass_audit_records_waiting) > 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} audit records of {{ $labels.geass_tenant }} wait to be stored in geass-auth."
       - alert: GeassFleetOperatorMemoryHigh
         expr: max by (geass_tenant) (process_resident_memory_bytes{job="geass-operator"}) > 400 * 1024 * 1024
         for: 15m

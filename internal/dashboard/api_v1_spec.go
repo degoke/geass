@@ -102,6 +102,9 @@ var v1Operations = []v1Operation{
 	{http.MethodDelete, "/users/{name}", "Remove a user and sign them out. The last admin cannot be removed", accessAdmin, tagAuth, nil, false},
 	{http.MethodPost, "/users/sign-out-all", "End every dashboard session, of every user and of everyone who signed in through an identity provider, yours included. API tokens keep working", accessAdmin, tagAuth, nil, false},
 
+	{http.MethodGet, "/audit-records", "Who changed what, newest first: {items, cursor}. The query says which: from and to (times such as 2026-01-31T15:04:05Z), actor (a part of the email or the token's name), action (apps.deploy, or apps for every action on apps), project, result (succeeded, failed or refused), limit (1 to 500, 100 if not sent), and cursor (from the last page, for the next). No value that anyone sent is in a record. An admin only", accessAdmin, tagService, nil, false},
+	{http.MethodGet, "/audit-records/export", "Every audit record that the filters match, as a file. The query takes format, csv (if not sent) or jsonl, and the same filters as the list. An admin only", accessAdmin, tagService, nil, false},
+
 	// ---- projects ----
 	{http.MethodGet, "/projects", "List projects", accessViewer, kindProjects, nil, false},
 	{http.MethodPost, "/projects", "Create a project", accessAdmin, kindProjects, []v1Field{{formRegion, jsonString, "The region it runs in", false}}, false},
@@ -408,6 +411,9 @@ func operationObject(operation v1Operation) map[string]any {
 		"operationId": operationID(operation),
 		"x-access":    operation.Access,
 		"responses":   responses(operation),
+	}
+	if action := auditNameOfOperation(operation); action != "" {
+		object["x-audit-action"] = action
 	}
 	matches := pathParameter.FindAllStringSubmatch(operation.Path, -1)
 	parameters := make([]map[string]any, 0, len(matches))

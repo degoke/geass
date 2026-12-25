@@ -34,6 +34,9 @@ func freeAddress(t *testing.T) string {
 
 func TestTheMCPServerOverHTTPServesEachAgentTheToolsItsTokenAllows(t *testing.T) {
 	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.UserAgent(), "geass-mcp/") {
+			t.Errorf("the audit log cannot tell that an agent asked: %q", r.UserAgent())
+		}
 		if r.URL.Path != "/api/v1/me" {
 			reply(w, 404, map[string]string{"error": "not found", "code": "not_found"})
 			return

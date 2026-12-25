@@ -315,6 +315,7 @@ hooks. Wait, and call it again. The `Retry-After` header says how long.
 
 ## Related
 
+- [Audit log](/docs/guides/audit-log/)
 - [Sign up and sign in](/docs/getting-started/sign-in/)
 - [Command line](/docs/guides/command-line/)
 - [MCP server](/docs/guides/mcp-server/)

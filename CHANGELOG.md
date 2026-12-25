@@ -29,6 +29,11 @@ new version.
   Cloudflare R2, it also shows an estimate of the cost for each month.
 - **Clear words about what is not backed up.** Geass says so for Redis and for shared database servers. When you add a
   database to a project that has no backup storage, a link opens the setting.
+- **Audit log.** On hosted Geass, **Settings** > **Audit log** shows an admin who changed what, when, from where, and with
+  what result. It covers the dashboard, the API, the command line, AI agents, sign-ins, and people. Filter it, or export it
+  as CSV. A record never has a value that someone sent. Geass keeps the records for 90 days. The command `geass audit-log`
+  and the operations `/api/v1/audit-records` read it too. A cluster without hosted sign-in writes the records to the
+  operator's log.
 - **Management servers for hosted Geass.** `geass install --management` installs the control plane host. The host runs
   each customer's K3s server as a pod, and each customer's Geass operator beside it.
 - **Move a management server.** `geass move export` stops a management server and packs its state in one file.

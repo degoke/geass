@@ -18,6 +18,7 @@ import (
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	"github.com/degoke/geass/internal/controller"
+	"github.com/degoke/geass/pkg/audit"
 	"github.com/degoke/geass/pkg/platform"
 )
 
@@ -52,6 +53,10 @@ type Server struct {
 	mu      sync.Mutex
 	config  Config
 	handler http.Handler
+
+	// audit outlives a change of settings, with the records that wait.
+	audit      *audit.Recorder
+	auditStore auditStore
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -106,10 +111,15 @@ func (s *Server) current(ctx context.Context) (http.Handler, error) {
 	if s.handler != nil && s.config == config {
 		return s.handler, nil
 	}
-	h, err := (&Console{Client: s.Client, Config: config}).Handler()
+	if s.audit == nil {
+		s.audit = &audit.Recorder{Store: &s.auditStore, Log: logf.Log.WithName("audit")}
+	}
+	c := &Console{Client: s.Client, Config: config, Audit: s.audit}
+	h, err := c.Handler()
 	if err != nil {
 		return nil, err
 	}
+	s.auditStore.console.Store(c)
 	s.config, s.handler = config, h
 	return h, nil
 }
@@ -124,9 +134,20 @@ func (s *Server) Start(ctx context.Context) error {
 	case <-ctx.Done():
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		return srv.Shutdown(shutdown)
+		err := srv.Shutdown(shutdown)
+		s.closeAudit()
+		return err
 	case err := <-errs:
 		return err
+	}
+}
+
+func (s *Server) closeAudit() {
+	s.mu.Lock()
+	recorder := s.audit
+	s.mu.Unlock()
+	if recorder != nil {
+		recorder.Close(auditShutdown)
 	}
 }
 

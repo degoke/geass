@@ -144,11 +144,16 @@ func (k remoteKey) record() apitokens.Record {
 }
 
 func (t *remoteTokens) call(ctx context.Context, route string, body, out any) (int, error) {
+	return t.callPath(ctx, "/internal/api-keys/"+route, body, out)
+}
+
+// callPath asks one of geass-auth's internal routes, for this organization.
+func (t *remoteTokens) callPath(ctx context.Context, path string, body, out any) (int, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return 0, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.url+"/internal/api-keys/"+route, bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.url+path, bytes.NewReader(raw))
 	if err != nil {
 		return 0, err
 	}
