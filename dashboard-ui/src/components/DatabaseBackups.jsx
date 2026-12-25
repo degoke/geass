@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { History } from "lucide-react";
 import { action, list, resourceName } from "@/lib/api";
 import { alertUser, alertError } from "@/lib/notify";
 import { formatRelativeTime, settingsSavedMessage } from "@/lib/services";
+import { formatBytes } from "@/lib/usage";
 import {
   archiveForDatabase,
+  backupCost,
   backupSpec,
   backupStateBadge,
   canRestoreFrom,
@@ -105,12 +108,22 @@ export function DatabaseBackups({ item, name, data, reload }) {
             ) : (
               <Muted size="sm">Backups start after you deploy this database.</Muted>
             )}
+            {status?.state === "AtRisk" && project ? (
+              <p className="rw-backup-line">
+                <Link to={`/projects/${resourceName(project)}/settings`} search={{ environment: item.spec?.environment, view: "backups" }} className="rw-settings-text-btn">Check backup storage</Link>
+              </p>
+            ) : null}
             {lastBackup ? <p className="rw-backup-line">Last backup {formatWhen(lastBackup)}</p> : null}
             {since && snapshot ? <p className="rw-backup-line">Oldest backup {formatWhen(since)}</p> : null}
             {since && !snapshot ? <p className="rw-backup-line">You can restore to any moment since {formatWhen(since)}</p> : null}
+            {archive?.status?.sizeBytes != null ? (
+              <p className="rw-backup-line">
+                Backup size {[formatBytes(archive.status.sizeBytes), backupCost(archive, archive.spec?.storage?.bucket ? archive.spec.storage : storage)].filter(Boolean).join(" · ")}
+              </p>
+            ) : null}
             {snapshot ? (
               <p className="rw-backup-line">
-                Backed up once a day. Changes since the last backup are not restored.
+                Backed up every hour. Changes since the last backup are not restored.
               </p>
             ) : null}
           </SettingsPanel>
@@ -130,7 +143,7 @@ export function DatabaseBackups({ item, name, data, reload }) {
             />
           </SettingsPanel>
           <SettingsPanel className="rw-resource-settings-panel-spaced">
-            <Field label="Keep backups for" description="Longer periods use more storage in your AWS account.">
+            <Field label="Keep backups for" description="Longer periods use more storage.">
               <Select value={days} disabled={!enabled} onChange={(event) => setDays(event.currentTarget.value)} aria-label="Keep backups for">
                 {retentionOptions(days).map((choice) => (
                   <option key={choice} value={String(choice)}>{retentionLabel(choice)}</option>

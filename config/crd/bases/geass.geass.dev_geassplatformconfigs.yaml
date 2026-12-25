@@ -76,6 +76,8 @@ spec:
                             - workload.crashlooping
                             - storage.filling
                             - storage.failing
+                            - node.memory
+                            - backup.missing
                             type: string
                           type: array
                         id:

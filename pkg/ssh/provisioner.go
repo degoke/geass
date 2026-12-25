@@ -147,6 +147,7 @@ func rootSteps(in ProvisionInput) []provisionStep {
 		steps = append(steps, provisionStep{name: "write-k3s-config", cmd: in.Config.writeConfigCommand()})
 	}
 	return append(steps,
+		provisionStep{name: "reserve-memory", cmd: platform.NewNodeReserveScript(false), optional: true},
 		provisionStep{name: "install-k3s", cmd: installK3sCommand(in)},
 		provisionStep{name: "enable-k3s", cmd: "systemctl enable k3s-agent && systemctl start k3s-agent"},
 	)

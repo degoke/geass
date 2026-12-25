@@ -248,12 +248,22 @@ func (e *problemEvaluation) servicesDown() {
 func (e *problemEvaluation) backups() {
 	for i := range e.snapshot.Databases {
 		db := &e.snapshot.Databases[i]
-		if quiet(db.ObjectMeta) || db.Status.Backup == nil || db.Status.Backup.State != geassv1alpha1.BackupStateAtRisk {
+		if quiet(db.ObjectMeta) || db.Status.Backup == nil {
+			continue
+		}
+		var kind string
+		var severity alerts.Severity
+		switch db.Status.Backup.State {
+		case geassv1alpha1.BackupStateAtRisk:
+			kind, severity = geassv1alpha1.AlertBackupFailed, alerts.SeverityCritical
+		case geassv1alpha1.BackupStateNeedsStorage:
+			kind, severity = geassv1alpha1.AlertBackupMissing, alerts.SeverityWarning
+		default:
 			continue
 		}
 		e.add(e.scoped(problem{
-			Key:  problemKey(geassv1alpha1.AlertBackupFailed, db.Name),
-			Kind: geassv1alpha1.AlertBackupFailed, Severity: alerts.SeverityCritical,
+			Key:  problemKey(kind, db.Name),
+			Kind: kind, Severity: severity,
 			Resource: platform.ResourceDisplayName(db.ObjectMeta), ResourceKind: "database",
 			Path: projectResourcePath(db.Spec.Project, "databases", db.Name),
 		}, db.Spec.Project, string(db.Spec.Environment)))

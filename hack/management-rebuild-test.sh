@@ -154,7 +154,10 @@ phase_after() {
   check_within 180 "the person is still signed in at the console" session_works
   check "and can sign in again" signs_in ada@example.com /root/ada-again
   check "the person who signed up after the snapshot is known" knows "$m" bob@example.com
-  check "the control plane from after the snapshot is not back" not K "$m" -n geass-customers get geasscontrolplanes "$LATE"
+  # The rebuild takes the newest snapshot, which is the hourly one when the run went past the hour. Then this one is back too.
+  if K "$m" -n geass-customers get geasscontrolplanes "$LATE" >/dev/null 2>&1; then
+    check "the control plane from after the test's snapshot is back, because an hourly snapshot is newer" test "$((LOST_AT / 3600 * 3600))" -gt "$SNAPSHOT_AT"
+  else ok "the control plane from after the snapshot is not back"; fi
   check "but its copy is still in the bucket" has_copy "$LATE-$LATE_UID"
 
   log "what is lost"

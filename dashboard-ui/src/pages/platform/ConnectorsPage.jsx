@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Cloud, CloudCog, Database, GitBranch } from "lucide-react";
+import { Archive, Cloud, CloudCog, Database, GitBranch } from "lucide-react";
 import { list } from "@/lib/api";
 import { canMutate, isHosted } from "@/lib/dashboard";
 import { isDataConnection } from "@/lib/compute";
@@ -28,6 +28,7 @@ export function ConnectorsPage({ data, reload, githubInfo, cloudflareInfo }) {
   const cloudflareStatus = !cloudflareConnected ? "disconnected" : cloudflareReady ? "connected" : "pending";
   const githubStatus = githubConnected ? "connected" : "disconnected";
   const awsStatus = providerConnectionStatus(projectConnections, "AWS");
+  const s3Status = providerConnectionStatus(projectConnections, "S3");
   const planetScaleStatus = providerConnectionStatus(projectConnections, "PlanetScale");
 
   return (
@@ -72,6 +73,14 @@ export function ConnectorsPage({ data, reload, githubInfo, cloudflareInfo }) {
             onConfigure={() => setActive("aws")}
           />
           <ConnectorCard
+            icon={Archive}
+            name="S3-compatible storage"
+            status={s3Status}
+            description="Backups on Cloudflare R2, Backblaze B2 and others."
+            actionLabel={s3Status === "disconnected" ? "Configure" : "Manage"}
+            onConfigure={() => setActive("s3")}
+          />
+          <ConnectorCard
             icon={Database}
             name="PlanetScale"
             status={planetScaleStatus}
@@ -92,6 +101,10 @@ export function ConnectorsPage({ data, reload, githubInfo, cloudflareInfo }) {
 
       <SettingsSheet opened={active === "aws"} onClose={() => setActive(null)} title="AWS">
         <CloudConnectionConnectorPanel data={data} reload={reload} provider="AWS" inSheet />
+      </SettingsSheet>
+
+      <SettingsSheet opened={active === "s3"} onClose={() => setActive(null)} title="S3-compatible storage">
+        <CloudConnectionConnectorPanel data={data} reload={reload} provider="S3" inSheet />
       </SettingsSheet>
 
       <SettingsSheet opened={active === "planetscale"} onClose={() => setActive(null)} title="PlanetScale">

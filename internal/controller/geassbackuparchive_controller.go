@@ -31,6 +31,8 @@ const (
 	archivePasswordRetry = time.Minute
 	// archivePurgedCondition is False while backups past their deadline could not be removed.
 	archivePurgedCondition = "Purged"
+	// archiveMeasureInterval is how often the size of an archive's backups is measured. Listing a bucket costs money.
+	archiveMeasureInterval = 6 * time.Hour
 	// archivePurgeRetryInterval is how long to wait before trying to remove backups again.
 	archivePurgeRetryInterval = 15 * time.Minute
 )
@@ -63,7 +65,7 @@ func (r *GeassBackupArchiveReconciler) Reconcile(ctx context.Context, req ctrl.R
 	// Backups that are about to be deleted do not need one.
 	var manifestRetry time.Duration
 	if archive.Spec.DeleteAfter == nil || time.Until(archive.Spec.DeleteAfter.Time) > 0 {
-		manifestRetry = r.ensureManifest(ctx, &archive)
+		manifestRetry = shortestRequeue(r.ensureManifest(ctx, &archive), r.measure(ctx, &archive))
 	}
 
 	if archive.Spec.DeleteAfter == nil {
@@ -81,6 +83,40 @@ func (r *GeassBackupArchiveReconciler) Reconcile(ctx context.Context, req ctrl.R
 		return ctrl.Result{RequeueAfter: shortestRequeue(remaining, manifestRetry)}, nil
 	}
 	return r.purge(ctx, &archive)
+}
+
+// measure records how much storage an archive's backups use. It returns when to measure again.
+func (r *GeassBackupArchiveReconciler) measure(ctx context.Context, archive *geassv1alpha1.GeassBackupArchive) time.Duration {
+	if archive.Status.LastBackupTime == nil {
+		return 0 // the first backup writes the status, which is an event
+	}
+	if last := archive.Status.SizeMeasuredAt; last != nil {
+		if left := archiveMeasureInterval - time.Since(last.Time); left > 0 {
+			return left
+		}
+	}
+	log := logf.FromContext(ctx)
+	connection, err := resolveBackupConnection(ctx, r.Client, archive.Spec.Project, archive.Spec.Storage)
+	if err != nil {
+		return archiveMeasureInterval // the database says that its storage is not working
+	}
+	objects, err := r.backupStorage(*connection).ListObjects(archive.Spec.Storage.Bucket, platform.BackupObjectPrefix(archive.Spec.Project, archive.Spec.ServerName))
+	if err != nil {
+		log.Info("Could not measure backups", "archive", archive.Name, "reason", summarizeStorageError(err))
+		return archiveManifestRetry
+	}
+	var size int64
+	for i := range objects {
+		size += objects[i].Size
+	}
+	patch := client.MergeFrom(archive.DeepCopy())
+	now := metav1.Now()
+	archive.Status.SizeBytes, archive.Status.SizeMeasuredAt = &size, &now
+	if err := r.Status().Patch(ctx, archive, patch); err != nil {
+		log.Info("Could not record the size of backups", "archive", archive.Name, "reason", err.Error())
+		return archiveManifestRetry
+	}
+	return archiveMeasureInterval
 }
 
 // databaseIsGone reports whether the database that owns an archive no longer exists. A database
@@ -107,11 +143,11 @@ func (r *GeassBackupArchiveReconciler) purge(ctx context.Context, archive *geass
 		logf.FromContext(ctx).Info("Stopped offering recovered backups, and left them in the bucket", "archive", archive.Name, "database", archive.Spec.Database)
 		return ctrl.Result{}, client.IgnoreNotFound(r.Delete(ctx, archive))
 	}
-	connection, err := resolveAWSConnection(ctx, r.Client, archive.Spec.Project, archive.Spec.Storage.ConnectionRef.Name, archive.Spec.Storage.Region)
+	connection, err := resolveBackupConnection(ctx, r.Client, archive.Spec.Project, archive.Spec.Storage)
 	if err != nil {
 		return r.purgeFailed(ctx, archive, "ConnectionUnavailable", summarizeStorageError(err))
 	}
-	storage := r.backupStorage(connection.accessKey, connection.secretKey, connection.region)
+	storage := r.backupStorage(*connection)
 	prefix := platform.BackupObjectPrefix(archive.Spec.Project, archive.Spec.ServerName)
 	if err := storage.DeletePrefix(archive.Spec.Storage.Bucket, prefix); err != nil {
 		return r.purgeFailed(ctx, archive, "PurgeFailed", summarizeStorageError(err))
@@ -132,11 +168,11 @@ func (r *GeassBackupArchiveReconciler) purgeFailed(ctx context.Context, archive 
 	return ctrl.Result{RequeueAfter: archivePurgeRetryInterval}, nil
 }
 
-func (r *GeassBackupArchiveReconciler) backupStorage(accessKey, secretKey, region string) backupStorageAPI {
+func (r *GeassBackupArchiveReconciler) backupStorage(access backupAccess) backupStorageAPI {
 	if r.newBackupStorage != nil {
-		return r.newBackupStorage(accessKey, secretKey, region)
+		return r.newBackupStorage(access)
 	}
-	return awsBackupStorageFactory(r.HTTP)(accessKey, secretKey, region)
+	return awsBackupStorageFactory(r.HTTP)(access)
 }
 
 // archivesForDatabase maps a database event to the archives it owns, so an archive notices when
@@ -199,12 +235,12 @@ func (r *GeassBackupArchiveReconciler) ensureManifest(ctx context.Context, archi
 		return 0
 	}
 	log := logf.FromContext(ctx)
-	connection, err := resolveAWSConnection(ctx, r.Client, archive.Spec.Project, archive.Spec.Storage.ConnectionRef.Name, archive.Spec.Storage.Region)
+	connection, err := resolveBackupConnection(ctx, r.Client, archive.Spec.Project, archive.Spec.Storage)
 	if err != nil {
 		log.Info("Could not write the record of an archive's backups", "archive", archive.Name, "reason", summarizeStorageError(err))
 		return archiveManifestRetry
 	}
-	storage := r.backupStorage(connection.accessKey, connection.secretKey, connection.region)
+	storage := r.backupStorage(*connection)
 	if err := storage.PutObject(archive.Spec.Storage.Bucket, platform.ArchiveManifestKey(archive.Spec.Project, archive.Spec.ServerName), raw); err != nil {
 		log.Info("Could not write the record of an archive's backups", "archive", archive.Name, "reason", summarizeStorageError(err))
 		return archiveManifestRetry

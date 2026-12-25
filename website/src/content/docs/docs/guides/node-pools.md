@@ -27,7 +27,7 @@ Hetzner Cloud drivers were tested only against a simulation of the cloud API. Se
   that cost.
 - The new machines must reach Geass and your other servers. Geass opens some network paths
   for you. See [How a machine joins](#how-a-machine-joins).
-- Select a size that is worth the cost. Each server keeps about a quarter of a CPU and 700 MiB of memory for itself. A machine
+- Select a size that is worth the cost. Each server keeps about a quarter of a CPU and 0.7 to 1.3 GiB of memory for itself. A machine
   smaller than 2 vCPU and 4 GiB leaves little room for your services.
 
 A new machine takes minutes to start. A pool helps with load that lasts, not with a spike of a few seconds.

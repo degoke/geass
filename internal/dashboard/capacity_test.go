@@ -174,3 +174,9 @@ func TestClusterCapacityDoesNotWarnForServicesThatReserveAllTheyMayUse(t *testin
 		require.NotContains(t, issue.Message, "use up to")
 	}
 }
+
+func TestClusterCapacitySaysWhichServerKeepsNoMemoryForItself(t *testing.T) {
+	node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "server-1", Annotations: map[string]string{platform.AnnotationNodeReserveOff: "it is full"}}}
+	capacity := (&Server{Client: newFakeClient(node)}).clusterCapacity(t.Context())
+	require.Contains(t, capacity.Issues, capacityIssue{Severity: "warning", Message: "Server server-1 keeps no memory for its operating system: it is full"})
+}

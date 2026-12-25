@@ -11,7 +11,7 @@ Geass protects the data on your servers in two layers:
 | Layer | Protects against | On by default? |
 | --- | --- | --- |
 | **Copies on your servers**: replicated volumes and highly available databases | The loss of a server | Geass turns on replicated storage when you connect a second server. Highly available databases are [your choice](/docs/operations/high-availability/) |
-| **Database backups** in your S3 bucket | The loss of the data of a database, or of the servers that it ran on | On for new Postgres databases. See [Backups and restore](/docs/guides/backups-and-restore/) |
+| **Database backups** in your bucket | The loss of the data of a database, or of the servers that it ran on | On for new Postgres databases. See [Backups and restore](/docs/guides/backups-and-restore/) |
 
 Copies on your servers do not help against a mistake, or against a lost disk that every copy shares.
 
@@ -35,7 +35,7 @@ The backups of each database are in a folder with the name of its project. **Bes
 To recover the databases, do these steps:
 
 1. In the organization where you want the databases, open **Settings** → **Usage**, and select **Recover databases from a bucket**.
-2. Enter the bucket, its region, and the AWS key that Geass used for backups. Geass uses that key to make a restricted user for the bucket, as it does for every project.
+2. Enter the bucket, its region, and the key that Geass used for backups. If the bucket is not on AWS, also enter the **Storage address**. On AWS, Geass uses the key to make a restricted user for the bucket.
 
 Geass then does these things:
 

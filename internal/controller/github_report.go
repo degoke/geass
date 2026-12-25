@@ -203,7 +203,7 @@ func buildCommitStatus(build *geassv1alpha1.GeassBuild) (state, description stri
 		reason := strings.TrimSpace(build.Status.FailureReason)
 		// The code is what failed when the build did, or the CI checks that had to pass first. Anything else (no
 		// registry to push to, GitHub or the cluster not answering) is Geass or its setup, which GitHub calls an error.
-		if build.Status.CIState == "failure" || reason == kanikoJobFailedReason {
+		if build.Status.CIState == "failure" || reason == kanikoJobFailedReason || strings.HasPrefix(reason, buildOutOfMemory) {
 			if reason == kanikoJobFailedReason {
 				reason = "The build failed"
 			}

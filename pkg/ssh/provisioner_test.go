@@ -1,8 +1,11 @@
 package ssh
 
 import (
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/degoke/geass/pkg/platform"
 )
@@ -57,4 +60,14 @@ func TestTheInstallCommandQuotesEveryValueThatCameFromOutsideTheOperator(t *test
 			t.Errorf("install command should contain %s:\n%s", want, install)
 		}
 	}
+}
+
+func TestAServerKeepsMemoryForItsSystemFromItsFirstStart(t *testing.T) {
+	in := ProvisionInput{K3sVersion: "v1.30.0", ServerURL: "https://server:6443", Token: "t", NodeName: "n", User: "root"}
+	steps := provisionSteps(in)
+	names := stepNames(steps)
+	reserve := slices.Index(names, "reserve-memory")
+	require.Equal(t, "install-k3s", names[reserve+1], "K3s reads the file when it starts")
+	require.True(t, steps[reserve].optional, "a server without the reserve works")
+	require.NotContains(t, stepNames(upgradeSteps(in)), "reserve-memory", "a server that runs pods is checked first, by the operator")
 }

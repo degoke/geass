@@ -19,7 +19,7 @@ function databaseSource(item) {
   if (item.spec?.placement === "External") return item.spec?.provider || "External";
   const parts = [];
   if (databaseHasVolume(item.spec?.engine) && item.spec?.storageSize) parts.push(storageLabel(item.spec.storageSize));
-  if (supportsBackups(item) && backupSpec(item).enabled) parts.push(isSnapshotDatabase(item) ? "daily backup" : "continuous backup");
+  if (supportsBackups(item) && backupSpec(item).enabled) parts.push(isSnapshotDatabase(item) ? "hourly backup" : "continuous backup");
   return parts.join(" · ") || item.spec?.engine || "Managed";
 }
 

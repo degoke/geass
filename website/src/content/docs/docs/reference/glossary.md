@@ -23,7 +23,7 @@ Each entry is a short definition and a link to the page that explains it.
 
 **Backup archive.** The record of the backups of one database. The record outlives the database for 7 days, so the database can still be restored. See [Backups and restore](/docs/guides/backups-and-restore/).
 
-**Backup storage.** The AWS bucket where the databases of a project keep their backups. Geass reaches this bucket through an AWS connection. See [Backups and restore](/docs/guides/backups-and-restore/).
+**Backup storage.** The bucket where the databases of a project keep their backups. Geass reaches this bucket through an AWS connection or a connection to an S3-compatible storage. See [Backups and restore](/docs/guides/backups-and-restore/).
 
 **Base environment.** The environment that Geass copies for each pull request. See [Pull request environments](/docs/guides/pull-request-environments/).
 

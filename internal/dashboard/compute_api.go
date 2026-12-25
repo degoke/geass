@@ -89,6 +89,7 @@ type v1Connection struct {
 	Project    string     `json:"project,omitempty"`
 	Org        string     `json:"org,omitempty"`
 	Region     string     `json:"region,omitempty"`
+	Endpoint   string     `json:"endpoint,omitempty"`
 	Available  bool       `json:"available"`
 	Account    string     `json:"account,omitempty"`
 	Message    string     `json:"message,omitempty"`
@@ -103,7 +104,7 @@ type v1Connection struct {
 
 func connectionView(c *geassv1alpha1.GeassCloudConnection) v1Connection {
 	view := v1Connection{
-		Name: c.Name, Provider: string(c.Spec.Provider), Project: c.Spec.Project, Org: c.Spec.Org, Region: c.Spec.Region,
+		Name: c.Name, Provider: string(c.Spec.Provider), Project: c.Spec.Project, Org: c.Spec.Org, Region: c.Spec.Region, Endpoint: c.Spec.Endpoint,
 		Available: c.Status.Available, Account: c.Status.Account, Message: c.Status.Message, Warnings: c.Status.Warnings,
 		CreatedAt: c.CreationTimestamp.Time, Purposes: []string{},
 	}

@@ -247,9 +247,24 @@ func TestBackupsAtRiskAreAProblem(t *testing.T) {
 	require.Equal(t, alerts.SeverityCritical, problems[0].Severity)
 	require.Equal(t, "database", problems[0].ResourceKind)
 
-	for _, state := range []geassv1alpha1.GeassDatabaseBackupState{geassv1alpha1.BackupStateProtected, geassv1alpha1.BackupStateStarting, geassv1alpha1.BackupStateNeedsStorage} {
+	for _, state := range []geassv1alpha1.GeassDatabaseBackupState{geassv1alpha1.BackupStateProtected, geassv1alpha1.BackupStateStarting} {
 		require.Empty(t, evaluateProblems(snapshotOf(func(s *alertSnapshot) { s.Databases = []geassv1alpha1.GeassDatabase{db(state)} })), string(state))
 	}
+}
+
+func TestBackupsThatAreOnWithNoStorageAreAWarningOfTheirOwn(t *testing.T) {
+	problems := evaluateProblems(snapshotOf(func(s *alertSnapshot) {
+		s.Databases = []geassv1alpha1.GeassDatabase{
+			{
+				ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: platform.SystemNamespace},
+				Spec:       geassv1alpha1.GeassDatabaseSpec{Project: "morning-beach", Environment: "production"},
+				Status:     geassv1alpha1.GeassDatabaseStatus{Backup: &geassv1alpha1.GeassDatabaseBackupStatus{State: geassv1alpha1.BackupStateNeedsStorage}},
+			},
+			{ObjectMeta: metav1.ObjectMeta{Name: "backups-off", Namespace: platform.SystemNamespace}},
+		}
+	}))
+	require.Equal(t, []string{"backup.missing/db"}, problemKeys(problems))
+	require.Equal(t, alerts.SeverityWarning, problems[0].Severity)
 }
 
 func kubeNode(name string, ready corev1.ConditionStatus) corev1.Node {

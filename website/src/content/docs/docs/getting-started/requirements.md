@@ -26,6 +26,18 @@ Geass adds some parts to each server. They connect the server to Geass, receive 
 On a server with 2 GB of memory, these parts and two small Postgres servers use about 800 MB. The server is then full
 for new services, because each database reserves 512 MB. To run more databases, use a server with 4 GB or more.
 
+Geass also keeps some memory and a small part of the CPU of each server for its operating system. Your services cannot
+use this memory, so the server continues to answer when your services are busy. The amount depends on the size of the
+server:
+
+| Memory of the server | Memory that Geass keeps |
+| --- | --- |
+| 2 GB | About 800 MB |
+| 4 GB | About 1.1 GB |
+| 8 GB | About 1.6 GB |
+| 16 GB | About 2.3 GB |
+| 32 GB or more | About 2.9 GB |
+
 By default, a new service reserves 0.1 CPU and 128 MB of memory. A new database reserves 0.25 CPU and 512 MB. If a new
 service does not fit on your servers, Geass does not start it. The service shows a message that tells you to add
 capacity. To see the free capacity, open **Usage** in the left rail. See

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -73,6 +74,8 @@ func TestAClusterWithoutATailnetIsJoinedExactlyAsBefore(t *testing.T) {
 	} {
 		var want []goldenStep
 		require.NoError(t, json.Unmarshal(golden[name], &want), name)
+		// Every server keeps memory for its system since then, with or without a mesh.
+		got = slices.DeleteFunc(got, func(step goldenStep) bool { return step.Name == "reserve-memory" })
 		require.Equal(t, want, got, "%s changed: a cluster that does not use a Tailscale mesh must be joined as it was", name)
 	}
 	var multiConfig, singleConfig string
@@ -116,7 +119,7 @@ func TestATailnetJoinBringsTheNodeOntoTheTailnetBeforeItChecksTheControlPlane(t 
 	names := stepNames(steps)
 
 	require.Equal(t, []string{
-		"check-curl", "install-iscsi", "install-tailscale", "join-tailnet", "check-cluster-reachable", "write-k3s-config", "install-k3s", "enable-k3s",
+		"check-curl", "install-iscsi", "install-tailscale", "join-tailnet", "check-cluster-reachable", "write-k3s-config", "reserve-memory", "install-k3s", "enable-k3s",
 	}, names, "the control plane is on the tailnet, so it can only be reached once the node is")
 	require.NotContains(t, names, "check-wireguard", "Tailscale does not use the WireGuard kernel module")
 	require.NotContains(t, names, "open-overlay-port", "a tailnet needs no port opened for the cluster")

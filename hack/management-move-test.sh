@@ -17,6 +17,9 @@
 #
 #   AWS_PROFILE=<profile> AWS_REGION=<region> MOVE_AWS_ACCOUNT=<account id> make test-management-move
 #
+# The machines end themselves after 4 hours (MOVE_HOURS), in case this computer sleeps or loses its network before it can
+# delete them. The rest costs almost nothing, and `hack/management-move-test.sh down` deletes it.
+#
 # With MOVE_KEEP=1 the resources stay. `hack/management-move-test.sh down` deletes them. Phases run alone when they are named:
 #   hack/management-move-test.sh up install customer undo move back finish down
 set -euo pipefail
@@ -28,7 +31,7 @@ SECRETS_IMAGE="${SECRETS_IMAGE:-geass-secrets:v0.0.0-move}"
 export AWS_PROFILE AWS_REGION AWS_PAGER=""
 TAG="${MOVE_TAG:-geass-move-test}"
 DIR="${MOVE_DIR:-$HOME/.$TAG}"
-DOMAIN="geass.test"
+DOMAIN="${MOVE_DOMAIN:-geass.test}"
 CONSOLE="console.${DOMAIN}"
 BUCKET="${TAG}-${MOVE_AWS_ACCOUNT}"
 
@@ -96,14 +99,18 @@ phase_up() {
   servers="$(group servers)"; client="$(group client)"
   open "$servers" 80 --cidr 0.0.0.0/0; open "$servers" 443 --cidr 0.0.0.0/0; open "$servers" 22 --cidr "$me"; open "$servers" 22 --source-group "$servers"
   open "$client" 22 --cidr "$me"; open "$client" 1025 --source-group "$servers"
+  # A computer that goes to sleep in the middle deletes nothing, so each machine ends itself. A cron job survives a restart.
+  local end=""
+  [ -n "${MOVE_KEEP:-}" ] || end="$(printf '#!/bin/sh\necho '"'"'* * * * * root [ "$(date +\%%s)" -lt %s ] || /usr/sbin/poweroff'"'"' > /etc/cron.d/end-of-test\n' "$(($(date +%s) + ${MOVE_HOURS:-4} * 3600))")"
   launch() { # launch NAME TYPE GROUP GB
     aws ec2 run-instances --image-id "$ami" --instance-type "$2" --key-name "$TAG" --security-group-ids "$3" \
+      --instance-initiated-shutdown-behavior terminate --user-data "$end" \
       --metadata-options HttpTokens=required,HttpPutResponseHopLimit=1 \
       --block-device-mappings "DeviceName=/dev/sda1,Ebs={VolumeSize=$4,VolumeType=gp3,Encrypted=true,DeleteOnTermination=true}" \
       --tag-specifications "$(tags instance "$1")" "$(tags volume "$1")" --query 'Instances[0].InstanceId' --output text
   }
-  OLD_ID="$(launch old t3.large "$servers" 40)"; NEW_ID="$(launch new t3.large "$servers" 40)"
-  CUSTOMER_ID="$(launch customer t3.small "$servers" 30)"; CLIENT_ID="$(launch client t3.micro "$client" 10)"
+  OLD_ID="$(launch old t3.large "$servers" 40)"; NEW_ID="$(launch new "${MOVE_NEW_TYPE:-t3.large}" "$servers" 40)"
+  CUSTOMER_ID="$(launch customer "${MOVE_CUSTOMER_TYPE:-t3.small}" "$servers" 30)"; CLIENT_ID="$(launch client t3.micro "$client" 10)"
   aws ec2 wait instance-running --instance-ids "$OLD_ID" "$NEW_ID" "$CUSTOMER_ID" "$CLIENT_ID"
   address() { aws ec2 describe-instances --instance-ids "$1" --query "Reservations[0].Instances[0].$2" --output text; }
   OLD_IP="$(address "$OLD_ID" PublicIpAddress)"; NEW_IP="$(address "$NEW_ID" PublicIpAddress)"

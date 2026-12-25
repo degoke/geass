@@ -185,12 +185,12 @@ To move the data of a database, restore its backups on the target:
 
 1. **On the source**, make sure that the database has backups on and that a backup finished. The `data` field of the
    export tells you when. Postgres, and MariaDB with high availability, can restore to any recent moment. MySQL, SQLite,
-   and a single-server MariaDB back up once a day. For these engines, stop the writes and wait for a backup first. See
+   and a single-server MariaDB back up once an hour. For these engines, stop the writes and wait for a backup first. See
    [Backups and restore](/docs/guides/backups-and-restore/).
 2. **On the target**, an admin imports the project with `keepProjectId=true`. Geass restores backups only into
    the project with the same ID.
 3. **On the target**, an admin uses **Recover databases from a bucket**, under **Settings** → **Usage**. Enter the backup bucket
-   from the `data` field, its region, and the AWS key that Geass used for backups. See
+   from the `data` field, its region, and the key that Geass used for backups. See
    [Disaster recovery](/docs/operations/disaster-recovery/#recover-databases-from-a-bucket).
 4. **Restore** each database into a new database. See
    [Restore to a new database](/docs/guides/backups-and-restore/#restore-to-a-new-database). A restore makes a new

@@ -77,6 +77,20 @@ data:
         labels: {severity: critical}
         annotations:
           summary: "The disk of all customers on {{ $labels.node }} is {{ $value | humanizePercentage }} full."
+      - alert: GeassFleetHostMemoryLow
+        expr: |
+          max by (node) (geass_host_memory_available_bytes) / max by (node) (geass_host_memory_total_bytes) < 0.15
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "The server {{ $labels.node }} has {{ $value | humanizePercentage }} of its memory free."
+      - alert: GeassFleetHostMemoryAlmostOut
+        expr: |
+          max by (node) (geass_host_memory_available_bytes) / max by (node) (geass_host_memory_total_bytes) < 0.08
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "The server {{ $labels.node }} has {{ $value | humanizePercentage }} of its memory free. When it runs out, control planes of customers restart. Add memory."
       - alert: GeassFleetDiskReporterSilent
         expr: absent_over_time(geass_customer_disk_reporter_up[10m])
         for: 5m

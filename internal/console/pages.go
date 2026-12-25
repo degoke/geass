@@ -187,6 +187,7 @@ func joinScript(version, url, token string) string {
 	return "#!/bin/sh\nset -e\n" +
 		"command -v curl >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y curl)\n" +
 		"(\n" + platform.NodePrerequisitesScript + "\n) || true\n" +
+		"(\n" + platform.NewNodeReserveScript(false) + ") || echo 'geass: could not keep memory for the system.' >&2\n" +
 		"curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=" + quote(version) +
 		" INSTALL_K3S_EXEC='agent --disable-apiserver-lb' K3S_URL=" + quote(url) + " K3S_TOKEN=" + quote(token) + " sh -\n" +
 		"echo 'geass: done. The server shows up in the console within a minute.'\n"

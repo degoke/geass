@@ -41,3 +41,15 @@ func TestNodeTooSmallMessageAsksToScaleUp(t *testing.T) {
 	require.Contains(t, message, "Scale up")
 	require.Contains(t, message, "100m")
 }
+
+func TestAWorkloadThatWaitsForRoomIsNotGivenUpOn(t *testing.T) {
+	est := EstimateFromResources("MariaDB database", DefaultDatabaseResources(), 1)
+	for _, message := range []string{
+		InsufficientCapacityMessage(est, "0", "2539712Ki"), InsufficientCapacityInPlacementMessage(est, "the eu region", "0", "0"),
+		NodeTooSmallMessage(est), NodeTooSmallInPlacementMessage(est, "the eu region"), UnknownCapacityMessage(est),
+		NoNodesInPlacementMessage(est, "the eu region"), ReservedNodesMessage(est, "", 1), ReservedNodesMessage(est, "the eu region", 2),
+	} {
+		require.False(t, ReconcileFailureShouldCount(message), message)
+		require.False(t, ReconcileFailureIsPermanent(message), message)
+	}
+}

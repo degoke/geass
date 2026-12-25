@@ -75,7 +75,9 @@ type Server struct {
 	reports sync.WaitGroup
 
 	// newRecoveryStorage reads a bucket for backups to recover; nil reads it with the AWS client. Tests substitute it.
-	newRecoveryStorage func(accessKey, secretKey, region string) recoveryStorage
+	newRecoveryStorage func(key storageKey) recoveryStorage
+	// newStorageProbe tries a storage before it is chosen for backups; nil connects to it. Tests substitute it.
+	newStorageProbe func(key storageKey) storageProbe
 
 	// consoleExec attaches interactive terminals; nil uses the Kubernetes exec API (tests replace it).
 	consoleExec consoleExecFunc
@@ -1021,11 +1023,12 @@ func (s *Server) handleCloudConnectionCreate(w http.ResponseWriter, r *http.Requ
 		provider = geassv1alpha1.CloudProviderAWS
 	}
 	secretData := map[string]string{}
+	region, endpoint := strings.TrimSpace(r.FormValue("region")), ""
 	switch provider {
 	case geassv1alpha1.CloudProviderAWS:
 		secretData[platform.SecretKeyAccessKeyID] = strings.TrimSpace(r.FormValue("accessKeyId"))
 		secretData[platform.SecretKeySecretAccessKey] = r.FormValue("secretAccessKey")
-		secretData[platform.SecretKeyRegion] = strings.TrimSpace(r.FormValue("region"))
+		secretData[platform.SecretKeyRegion] = region
 		if secretData[platform.SecretKeyAccessKeyID] == "" || secretData[platform.SecretKeySecretAccessKey] == "" {
 			redirectFormError(w, r, fallback, "AWS access key and secret key are required")
 			return
@@ -1037,8 +1040,24 @@ func (s *Server) handleCloudConnectionCreate(w http.ResponseWriter, r *http.Requ
 			redirectFormError(w, r, fallback, "PlanetScale token and organization are required")
 			return
 		}
+	case geassv1alpha1.CloudProviderS3:
+		var err error
+		if endpoint, err = platform.NormalizeS3Endpoint(r.FormValue("endpoint")); err == nil {
+			err = checkStorageAddress(r.Context(), endpoint)
+		}
+		if err != nil {
+			redirectFormUserError(w, r, fallback, err)
+			return
+		}
+		secretData[platform.SecretKeyAccessKeyID] = strings.TrimSpace(r.FormValue("accessKeyId"))
+		secretData[platform.SecretKeySecretAccessKey] = strings.TrimSpace(r.FormValue("secretAccessKey"))
+		if secretData[platform.SecretKeyAccessKeyID] == "" || secretData[platform.SecretKeySecretAccessKey] == "" {
+			redirectFormError(w, r, fallback, "access key and secret key are required")
+			return
+		}
+		region = firstNonEmptyString(region, platform.S3EndpointRegion(endpoint))
 	default:
-		redirectFormError(w, r, fallback, "provider must be AWS or PlanetScale")
+		redirectFormError(w, r, fallback, "provider must be AWS, S3 or PlanetScale")
 		return
 	}
 	scopedProject := strings.TrimSpace(r.FormValue("project"))
@@ -1067,7 +1086,8 @@ func (s *Server) handleCloudConnectionCreate(w http.ResponseWriter, r *http.Requ
 			SecretRef:    corev1.LocalObjectReference{Name: secret.Name},
 			Project:      scopedProject,
 			Org:          orgScope,
-			Region:       strings.TrimSpace(r.FormValue("region")),
+			Region:       region,
+			Endpoint:     endpoint,
 			Organization: strings.TrimSpace(r.FormValue("organization")),
 		},
 	}
