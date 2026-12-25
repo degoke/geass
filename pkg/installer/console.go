@@ -357,7 +357,8 @@ func authManifests(host string, backups *EtcdSnapshotsDestination) (string, erro
 	return secretManifests(objects...)
 }
 
-// consolePolicy lets the control plane host's pods, where the console runs, and customers' operators reach geass-auth.
+// consolePolicy lets the control plane host's pods, where the console runs, the management server's dashboard, and
+// customers' operators reach geass-auth.
 // The project's own isolation policy keeps out the rest of the cluster, customers' K3s servers included.
 func consolePolicy() map[string]any {
 	return map[string]any{
@@ -371,6 +372,11 @@ func consolePolicy() map[string]any {
 					map[string]any{
 						"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": controlPlaneHostNamespace}},
 						"podSelector":       map[string]any{"matchLabels": map[string]any{"app.kubernetes.io/component": "control-plane-host"}},
+					},
+					// The management server's dashboard lists the customers.
+					map[string]any{
+						"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": platform.SystemNamespace}},
+						"podSelector":       map[string]any{"matchLabels": map[string]any{"control-plane": "controller-manager"}},
 					},
 					// Customers' operators check and make their organization's API keys. Their K3s servers stay out.
 					map[string]any{

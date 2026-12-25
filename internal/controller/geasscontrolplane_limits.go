@@ -22,15 +22,6 @@ import (
 // Customers share the management server, and a customer who is root on a server can become an admin of their own control
 // plane. So each K3s server has limits, and reaches only what it needs on the management server's network.
 
-// controlPlaneResources are the K3s server's requests and limits. The largest server measured, with every add-on, used
-// 772 MiB (docs/hosted-architecture.md).
-func controlPlaneResources(cp *geassv1alpha1.GeassControlPlane) corev1.ResourceRequirements {
-	if len(cp.Spec.Resources.Requests) > 0 || len(cp.Spec.Resources.Limits) > 0 {
-		return cp.Spec.Resources
-	}
-	return requirements("100m", "512Mi", "1", "1536Mi")
-}
-
 func requirements(cpu, memory, maxCPU, maxMemory string) corev1.ResourceRequirements {
 	return corev1.ResourceRequirements{
 		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(cpu), corev1.ResourceMemory: resource.MustParse(memory)},

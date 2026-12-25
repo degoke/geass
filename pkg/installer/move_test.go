@@ -484,6 +484,13 @@ func TestTheNewAddressGoesEverywhereTheOldOneWas(t *testing.T) {
 	require.True(t, host.ran("patch", geassClusterCRD, `{"spec":{"serverURL":"https://10.0.0.5:6443"}}`))
 }
 
+func TestAMoveDoesNotWaitForAPausedControlPlane(t *testing.T) {
+	paused := strings.Replace(movablePlane, `"spec":{`, `"spec":{"paused":true,`, 1)
+	paused = strings.Replace(paused, `"status":"True"`, `"status":"False"`, 1)
+	useHost(t, &fakeHost{answer: func(fakeCall) ([]byte, error) { return []byte(paused), nil }})
+	require.NoError(t, (&MoveReady{Timeout: 5 * time.Millisecond}).Run())
+}
+
 func TestAReadyConditionFromBeforeTheMoveDoesNotCount(t *testing.T) {
 	stale := strings.Replace(movablePlane, `"generation":2`, `"generation":3`, 1)
 	looked := 0

@@ -76,6 +76,34 @@ tests:
               title: Storage failing
               summary: 'data-orders-0 (Shop / production)'
               description: 'This volume has lost a copy of its data and has not got it back. It still works, but losing another copy loses the data. Bring the node that held the copy back, or add a node for it.'
+  # A node with less than 10% of its memory free is named by its name, once it has been so for 10 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'node_memory_MemAvailable_bytes{instance="10.0.0.5:9100"}'
+        values: '20x3 9x30'
+      - series: 'node_memory_MemTotal_bytes{instance="10.0.0.5:9100"}'
+        values: '100x33'
+      - series: 'node_uname_info{instance="10.0.0.5:9100",nodename="worker-2"}'
+        values: '1x33'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GeassNodeMemoryLow
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: GeassNodeMemoryLow
+        exp_alerts:
+          - exp_labels:
+              geass_kind: node.memory
+              severity: warning
+              resource_kind: node
+              instance: '10.0.0.5:9100'
+              nodename: worker-2
+              resource: worker-2
+              path: /cluster
+            exp_annotations:
+              title: Low memory
+              summary: 'worker-2'
+              description: "Less than 10% of this node's memory is free. If it runs out, the services that use more than they reserve restart first. Move a service to another node, lower what services use, or add a node."
   # A node whose disk went read-only is named by its name, and a read-only boot partition is nothing.
   - interval: 1m
     input_series:

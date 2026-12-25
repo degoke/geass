@@ -15,6 +15,34 @@ new version.
 
 ### Added
 
+- **Servers keep memory for their operating system.** Each server keeps the memory that its system needs (about 1.1 GB
+  of 4 GB), and stops a service before all of the memory is used. A busy service can no longer make a server stop
+  answering. Geass changes the servers that you already connected one at a time, and only when their workloads still
+  fit. The **Usage** page names each server that it cannot change.
+- **Low memory alert.** Geass sends a warning when a server has less than 10% of its memory free for 10 minutes. The Geass
+  team gets alerts for the management server.
+- **No backup storage alert.** Geass sends a warning when a database has backups on, but has no backup storage for one hour.
+- **Backups in any S3-compatible storage.** **Settings** → **Connectors** has a new card, **S3-compatible storage**. Use it
+  to keep backups in Cloudflare R2, Backblaze B2, or other storage that has a public HTTPS address. Geass writes, reads,
+  and deletes a test file before it saves the storage. It shows a warning when the storage is on one of your own servers.
+- **The size and cost of backups.** The **Backups** tab of a database shows the size of its backups. For Amazon S3 and
+  Cloudflare R2, it also shows an estimate of the cost for each month.
+- **Clear words about what is not backed up.** Geass says so for Redis and for shared database servers. When you add a
+  database to a project that has no backup storage, a link opens the setting.
+- **Audit log.** On hosted Geass, **Settings** > **Audit log** shows an admin who changed what, when, from where, and with
+  what result. It covers the dashboard, the API, the command line, AI agents, sign-ins, and people. Filter it, or export it
+  as CSV. A record never has a value that someone sent. Geass keeps the records for 90 days. The command `geass audit-log`
+  and the operations `/api/v1/audit-records` read it too. A cluster without hosted sign-in writes the records to the
+  operator's log.
+- **API tokens with scopes.** In **Settings** > **Tokens**, select **Selected scopes** to limit a token to what a program
+  needs, for example `templates:deploy`. You can also limit the token to projects, to environments, or to the projects that
+  it creates. Tokens that you made before work as they did.
+- **A Go SDK.** `github.com/degoke/geass-go` manages projects, services, databases, buckets, and templates from your own
+  program.
+- **A stable REST API.** The OpenAPI document describes each field of each answer. A patch release does not break the API.
+  Before 1.0, a break comes only in a new minor release, and this file says what breaks.
+- **More operations in the REST API.** You can change and deploy a bucket, save and delete a template, and send more settings
+  of a service, such as its probes and TLS.
 - **Management servers for hosted Geass.** `geass install --management` installs the control plane host. The host runs
   each customer's K3s server as a pod, and each customer's Geass operator beside it.
 - **Move a management server.** `geass move export` stops a management server and packs its state in one file.
@@ -27,6 +55,14 @@ new version.
 - **Hourly snapshots on management servers.** A management server sends a snapshot of its state to the bucket each hour,
   and keeps 72. Geass reports a problem when the newest copy is more than 3 hours old. On a server that you installed
   before, run `geass etcd-snapshots enable`.
+- **A private network between an organization's servers.** On hosted Geass, WireGuard encrypts the traffic between the
+  servers of a new organization. The servers can be at different clouds, or behind a router in your own building. An
+  agent on each server finds an address that works for each other server, and the page of your servers names two servers
+  that cannot reach each other. Open 51820/udp instead of 8472/udp. A GeassControlPlane has the new field
+  `spec.serverNetwork`.
+- **Servers with the same host name.** The command that adds a server adds a short ID to the name of the server, for example
+  `ubuntu-6c806c46`. Before, a second server with the same host name did not join. Servers that you added before keep their
+  names.
 - **One port for all control planes.** A GeassControlPlane with `spec.apiHost` is served on port 443 by name, with TLS
   SNI. Customer servers join with `--disable-apiserver-lb`, and a relay on each server carries pod traffic to the API
   server.
@@ -46,6 +82,12 @@ new version.
 - **A disk limit for each customer.** A management server keeps customers' datastores on a disk of their own, with a quota
   for each customer. The installer reserves half of the free space for it, and needs at least 8 GiB free.
   Fleet alerts tell the Geass team when a customer's disk is more than 80% full, and again at 90%.
+- **A Customers page on management servers.** The dashboard of a management server lists each customer, with the owner, the
+  status, the servers, the memory, the last backup, and the alerts. Only its administrators can open the page. On a
+  server that you installed before, run the new installer with `--upgrade`.
+- **Pause a customer, and change their limits.** An administrator of a management server can pause a customer on the
+  **Customers** page. The customer's apps keep running, but the customer cannot deploy or open the dashboard. The page also
+  sets how much memory and CPU of the management server each customer can use.
 - **Fleet alerts.** The management server watches every customer's control plane, operator, and datastore backups,
   and alerts the Geass team in Slack. Set the webhook with `GEASS_ALERTS_SLACK_WEBHOOK_FILE`.
 - **API keys and `geass login` on Better Auth.** On Geass, API keys and deploy hooks are Better Auth API keys of the
@@ -109,6 +151,14 @@ new version.
 
 ### Changed
 
+- **Builds have limits.** A build can use up to half of the memory and CPU of your largest server, from 1 to 4 GiB and from
+  1 to 4 CPUs. Each server runs one build, and a large server can run more. Other builds wait, and the service shows the
+  reason.
+- **Hourly backups for MySQL, MariaDB, and SQLite.** Geass made one copy each day. Now it makes one each hour, keeps the
+  last 24, and then keeps one for each day. Replicated MariaDB keeps its continuous backups.
+- **`spec` and `status` in the REST API have fixed fields.** Before, they held the internal settings of a resource. If a
+  script reads a field that is gone, use the fields in `GET /api/v1/openapi.json`. To delete a project, `confirmName` can now
+  also be the ID of the project.
 - **Support is by email.** The **Support** link in the dashboard opens a message to `support@rungeass.com`. It opened the GitHub
   issues of the Geass repository, which is now private.
 - **The documentation uses plain words.** It says what you can do with your servers, apps, and databases, and it describes
@@ -149,6 +199,14 @@ new version.
 
 ### Fixed
 
+- **A build that runs out of memory says so.** The reason gives the limit and what to do. Before, it was "kaniko Job failed".
+- **Backup storage that stops working sends an alert.** The database shows **At risk**, and the **Backups failing** alert
+  arrives after 5 minutes. Before, there was no alert.
+- **A restore waits for room.** When a server was lost, its databases still counted as work on the new server. A restore
+  could then fail after 30 seconds with "Provisioning failed after repeated errors". Now they do not count, and work that
+  needs more room waits for it.
+- **Backups larger than 5 GB.** Geass sends a large copy of MySQL, MariaDB, or SQLite in parts. Before, storage refused a
+  copy that was larger than 5 GB.
 - **Alerts work on hosted Geass.** A customer could add a channel in **Settings** → **Alerts**, but no alert arrived.
   Now each customer's operator sends the alerts of that customer, with no add-on on their servers. Only the alert for a
   read-only disk, and the check of disks that are not the system disk, need the **Metrics** add-on. **Send test** answers

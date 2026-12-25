@@ -780,6 +780,9 @@ const (
 	// CloudProviderWebhook creates machines through HTTP endpoints the user runs, for a provider Geass has no
 	// driver for.
 	CloudProviderWebhook GeassCloudProvider = "Webhook"
+	// CloudProviderS3 is any storage that speaks the S3 protocol, such as Cloudflare R2 or Backblaze B2. It is for
+	// backups.
+	CloudProviderS3 GeassCloudProvider = "S3"
 )
 
 // GeassCloudPurpose is what a connection is used for.
@@ -796,7 +799,7 @@ const (
 
 type GeassCloudConnectionSpec struct {
 	// Provider is the external cloud or database vendor.
-	// +kubebuilder:validation:Enum=AWS;PlanetScale;DigitalOcean;Hetzner;Webhook
+	// +kubebuilder:validation:Enum=AWS;PlanetScale;DigitalOcean;Hetzner;Webhook;S3
 	Provider GeassCloudProvider `json:"provider"`
 	// SecretRef stores provider credentials. Secret values are never copied into status.
 	SecretRef corev1.LocalObjectReference `json:"secretRef"`
@@ -810,9 +813,14 @@ type GeassCloudConnectionSpec struct {
 	// +kubebuilder:validation:MaxLength=63
 	// +optional
 	Org string `json:"org,omitempty"`
-	// Region is the default AWS region for this connection.
+	// Region is the default region for this connection.
 	// +optional
 	Region string `json:"region,omitempty"`
+	// Endpoint is the https address of an S3-compatible storage. Only a connection of provider S3 has one.
+	// +kubebuilder:validation:MaxLength=300
+	// +kubebuilder:validation:Pattern=`^https://[A-Za-z0-9.:\[\]-]+$`
+	// +optional
+	Endpoint string `json:"endpoint,omitempty"`
 	// Organization is the PlanetScale organization slug.
 	// +optional
 	Organization string `json:"organization,omitempty"`
@@ -852,6 +860,8 @@ func (c *GeassCloudConnection) HasPurpose(purpose GeassCloudPurpose) bool {
 		switch c.Spec.Provider {
 		case CloudProviderAWS:
 			return purpose == CloudPurposeStorage || purpose == CloudPurposeDatabase
+		case CloudProviderS3:
+			return purpose == CloudPurposeStorage
 		case CloudProviderPlanetScale:
 			return purpose == CloudPurposeDatabase
 		default:

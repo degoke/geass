@@ -206,6 +206,19 @@ func InsufficientCapacityInPlacementMessage(est WorkloadEstimate, where, availab
 	return fmt.Sprintf("This %s needs about %s CPU and %s memory. %s currently has %s CPU and %s memory available. Add nodes there before creating it", est.Label, est.CPU, est.Memory, upperFirst(where), availableCPU, availableMemory)
 }
 
+// isCapacityShortage recognizes the messages above, in lower case.
+func isCapacityShortage(message string) bool {
+	for _, words := range []string{
+		"memory available. scale up the cluster before", "memory available. add nodes there before", "has enough allocatable capacity",
+		"cluster capacity is unknown", "there is no ready node in", "has nowhere to run",
+	} {
+		if strings.Contains(message, words) {
+			return true
+		}
+	}
+	return false
+}
+
 func upperFirst(text string) string {
 	if text == "" {
 		return text

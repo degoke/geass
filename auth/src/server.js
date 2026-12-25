@@ -8,6 +8,7 @@ import { DEVICE_CODE_GRANT_TYPE } from "@better-auth/oauth-provider";
 import { makeAuth, socialFrom, BASE_PATH, KEY_CONFIGS } from "./auth.js";
 import { makeMailer } from "./mail.js";
 import { accountOf, assumeRole, awsFrom, enableRegion, externalIdFor, isOptInRegion, isRoleARN, launchURL, regionStatus, roleTemplate } from "./aws.js";
+import { auditRoutes, makeAudit, recordAuth, recordPage } from "./audit.js";
 import { appJS, assets, fonts, page, pageCSP, pageNames } from "./pages.js";
 
 function required(name) {
@@ -17,7 +18,7 @@ function required(name) {
 }
 
 /** makeServer is geass-auth's HTTP server: Better Auth, its pages, and the internal API the console calls. */
-export async function makeServer(env = process.env, { mailer: given } = {}) {
+export async function makeServer(env = process.env, { mailer: given, audit: auditOptions } = {}) {
   const baseURL = required("BASE_URL").replace(/\/$/, "");
   const internalToken = required("INTERNAL_TOKEN");
   const pool = new pg.Pool({ connectionString: required("DATABASE_URL") });
@@ -30,6 +31,8 @@ export async function makeServer(env = process.env, { mailer: given } = {}) {
   const { runMigrations } = await getMigrations(auth.options);
   await runMigrations();
   const handleAuth = toNodeHandler(auth);
+  const audit = await makeAudit(pool, auditOptions);
+  const pruning = audit.keepPruned();
 
   // TLS_CERT and TLS_KEY, which the installer makes, keep cookies and the internal token off the pod network.
   const tls = env.TLS_CERT && env.TLS_KEY ? { cert: env.TLS_CERT, key: env.TLS_KEY } : null;
@@ -38,7 +41,7 @@ export async function makeServer(env = process.env, { mailer: given } = {}) {
     const url = new URL(req.url, "http://geass-auth");
     try {
       if (url.pathname === "/healthz") return send(res, 200, "text/plain", "ok");
-      if (url.pathname.startsWith(BASE_PATH + "/")) return await handleAuth(req, res);
+      if (url.pathname.startsWith(BASE_PATH + "/")) return await recordAuth({ audit, auth, pool, basePath: BASE_PATH }, req, res, handleAuth);
       // A path with encoded dots or backslashes is refused, so that no public path normalizes into the internal API.
       if (/%2e|%5c|\\/i.test(req.url)) return send(res, 400, "text/plain", "Bad request");
       if (req.url.startsWith("/internal/") && req.method === "POST") {
@@ -47,15 +50,25 @@ export async function makeServer(env = process.env, { mailer: given } = {}) {
         if (req.url === "/internal/cli-client") return await cliClient(req, res, auth, pool, internalToken, new URL(baseURL).origin);
         if (req.url === "/internal/members/role") return await memberRole(req, res, auth, pool, internalToken);
         if (req.url === "/internal/api-keys/organization") return await keyOrganization(req, res, auth, pool, internalToken);
+        if (req.url === "/internal/customers") return await customers(req, res, pool, internalToken);
         if (req.url === "/internal/organizations/slug") return await organizationSlug(req, res, pool, internalToken);
         if (req.url === "/internal/organizations/delete") return await deleteOrganization(req, res, auth, pool, internalToken);
         if (req.url === "/internal/aws/assume-role") return await awsAssumeRole(req, res, aws, internalToken);
+        const audits = auditRoutes[req.url];
+        if (audits) {
+          const organizationId = keyCaller(req, internalToken);
+          if (!organizationId) return send(res, 401, "text/plain", "Unauthorized");
+          const [status, answer] = await audits(audit, organizationId, await readJSON(req, 1024 * 1024));
+          return send(res, status, "application/json", JSON.stringify(answer));
+        }
         const keys = keyRoutes[req.url];
         if (keys) return await keys(req, res, auth, pool, internalToken);
         return send(res, 404, "text/plain", "Not found");
       }
       if (url.pathname === "/auth/aws/setup" && req.method === "GET") return await awsSetup(req, res, auth, pool, aws, internalToken);
-      if (url.pathname === "/auth/aws/check" && req.method === "POST") return await awsCheck(req, res, auth, pool, aws, internalToken, baseURL);
+      if (url.pathname === "/auth/aws/check" && req.method === "POST") {
+        return await recordPage({ audit, auth }, "organization.aws.check", req, res, () => awsCheck(req, res, auth, pool, aws, internalToken, baseURL));
+      }
       if (url.pathname === "/auth/aws/geass-role.yaml") return send(res, 200, "text/yaml; charset=utf-8", roleTemplate);
       if (url.pathname === "/auth/assets/app.js") return send(res, 200, "text/javascript; charset=utf-8", appJS);
       if (Object.hasOwn(assets, url.pathname)) return send(res, 200, "text/javascript; charset=utf-8", assets[url.pathname]);
@@ -75,8 +88,11 @@ export async function makeServer(env = process.env, { mailer: given } = {}) {
       if (!res.headersSent) send(res, 500, "text/plain", "Something went wrong");
     }
   });
-  server.on("close", () => pool.end());
-  return { server, auth, pool };
+  server.on("close", () => {
+    clearInterval(pruning);
+    pool.end();
+  });
+  return { server, auth, pool, audit };
 }
 
 function send(res, status, type, body) {
@@ -90,13 +106,29 @@ function authorized(req, token) {
   return given.length === want.length && timingSafeEqual(given, want);
 }
 
-async function readJSON(req) {
+async function readJSON(req, most = 64 * 1024) {
   let body = "";
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > 64 * 1024) throw new Error("body too large");
+    if (body.length > most) throw new Error("body too large");
   }
   return JSON.parse(body || "{}");
+}
+
+// customers lists every organization with its owner, for the Customers page of the management server's dashboard.
+async function customers(req, res, pool, token) {
+  if (!authorized(req, token)) return send(res, 401, "text/plain", "Unauthorized");
+  const { rows } = await pool.query(`
+    select o.id, o.name, o."createdAt", owner.name as "ownerName", owner.email as "ownerEmail",
+      (select count(*)::int from "member" m where m."organizationId" = o.id) as people
+    from "organization" o
+    left join lateral (
+      select u.name, u.email from "member" m join "user" u on u.id = m."userId"
+      where m."organizationId" = o.id and 'owner' = any(string_to_array(m.role, ','))
+      order by m."createdAt" limit 1
+    ) owner on true
+    order by o."createdAt"`);
+  send(res, 200, "application/json", JSON.stringify({ customers: rows }));
 }
 
 // cliClient is the command line's public client, one for all organizations, with access tokens for the console. Better
@@ -321,8 +353,12 @@ function keyView(row) {
   if (typeof metadata === "string") {
     try { metadata = JSON.parse(metadata); } catch { metadata = {}; }
   }
+  let permissions = row.permissions ?? null;
+  if (typeof permissions === "string") {
+    try { permissions = JSON.parse(permissions); } catch { permissions = null; }
+  }
   return {
-    id: row.id, name: row.name, configId: row.configId, start: row.start ?? null, metadata,
+    id: row.id, name: row.name, configId: row.configId, start: row.start ?? null, metadata, permissions,
     expiresAt: row.expiresAt ?? null, createdAt: row.createdAt ?? null, lastRequest: row.lastRequest ?? null,
   };
 }
@@ -343,7 +379,7 @@ const keyRoutes = {
     const organizationId = keyCaller(req, token);
     if (!organizationId) return send(res, 401, "text/plain", "Unauthorized");
     const { rows } = await pool.query(
-      `select id, name, "configId", start, metadata, "expiresAt", "createdAt", "lastRequest" from "apikey" where "referenceId" = $1 order by "createdAt"`,
+      `select id, name, "configId", start, metadata, permissions, "expiresAt", "createdAt", "lastRequest" from "apikey" where "referenceId" = $1 order by "createdAt"`,
       [organizationId],
     );
     send(res, 200, "application/json", JSON.stringify({ keys: rows.map(keyView) }));
@@ -353,7 +389,7 @@ const keyRoutes = {
   async "/internal/api-keys/create"(req, res, auth, pool, token) {
     const organizationId = keyCaller(req, token);
     if (!organizationId) return send(res, 401, "text/plain", "Unauthorized");
-    const { configId, name, expiresInDays, metadata = {}, actorUserId: givenId, actorEmail } = await readJSON(req);
+    const { configId, name, expiresInDays, metadata = {}, permissions, actorUserId: givenId, actorEmail } = await readJSON(req);
     const actorUserId = typeof givenId === "string" && givenId ? givenId : await userIdByEmail(pool, actorEmail);
     if (!Object.values(KEY_CONFIGS).includes(configId) || !actorUserId) {
       return send(res, 400, "text/plain", "configId and an actor who has an account are required");
@@ -364,6 +400,7 @@ const keyRoutes = {
           configId, name, organizationId, userId: actorUserId,
           expiresIn: expiresInDays ? Math.round(expiresInDays * 86400) : null,
           metadata: { ...metadata, createdById: actorUserId },
+          ...(permissions ? { permissions } : {}),
         },
       });
       send(res, 200, "application/json", JSON.stringify({ key: made.key, record: keyView({ ...made, configId }) }));

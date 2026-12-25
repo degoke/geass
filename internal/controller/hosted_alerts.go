@@ -38,6 +38,7 @@ const (
 	alertVolumeFull        = "GeassVolumeAlmostFull"
 	alertSystemVolume      = "GeassSystemVolumeFillingUp"
 	alertNodeDisk          = "GeassNodeDiskFilling"
+	alertNodeMemory        = "GeassNodeMemoryLow"
 	alertNodeReadOnly      = "GeassNodeDiskReadOnly"
 	alertVolumeDegraded    = "GeassVolumeDegraded"
 	alertVolumeLost        = "GeassVolumeUnavailable"
@@ -51,6 +52,7 @@ var problemAlerts = map[string]string{
 	geassv1alpha1.AlertDeployFailed:  "GeassDeployFailed",
 	geassv1alpha1.AlertServiceDown:   "GeassServiceDown",
 	geassv1alpha1.AlertBackupFailed:  "GeassBackupsFailing",
+	geassv1alpha1.AlertBackupMissing: "GeassBackupStorageMissing",
 	geassv1alpha1.AlertNodeUnhealthy: "GeassNodeNotReady",
 	geassv1alpha1.AlertClusterIssue:  "GeassClusterProblem",
 }
@@ -342,9 +344,12 @@ func crashLooping(pod *corev1.Pod) bool {
 	return false
 }
 
-// kubeletSummary is the part of the kubelet's /stats/summary that says how full disks are.
+// kubeletSummary is the part of the kubelet's /stats/summary that says how full disks and memory are.
 type kubeletSummary struct {
 	Node struct {
+		Memory *struct {
+			Available *uint64 `json:"availableBytes"`
+		} `json:"memory"`
 		Fs      *kubeletFs `json:"fs"`
 		Runtime *struct {
 			ImageFs *kubeletFs `json:"imageFs"`
@@ -374,7 +379,7 @@ func (f *kubeletFs) free() (float64, bool) {
 	return float64(*f.Available) / float64(*f.Capacity), true
 }
 
-// observeDisks asks each server's kubelet how full its disk and its volumes are.
+// observeDisks asks each server's kubelet how full its memory, its disk and its volumes are.
 func (h *HostedAlerts) observeDisks(ctx context.Context, seen *observation, in func(namespace, resource, node, ours, system string)) error {
 	nodes := &corev1.NodeList{}
 	if err := h.Client.List(ctx, nodes); err != nil {
@@ -409,6 +414,10 @@ func (h *HostedAlerts) observeDisks(ctx context.Context, seen *observation, in f
 			seen.silent[node] = true
 			logf.FromContext(ctx).V(1).Info("Could not read kubelet stats", "node", node, "error", err.Error())
 			continue
+		}
+		size := nodes.Items[i].Status.Capacity.Memory().Value()
+		if memory := summary.Node.Memory; memory != nil && memory.Available != nil && size > 0 && float64(*memory.Available)/float64(size) < 0.10 {
+			seen.found = append(seen.found, h.alert(alertNodeMemory, map[string]string{alerts.LabelResource: node, alerts.LabelPath: "/cluster"}, node))
 		}
 		disks := []*kubeletFs{summary.Node.Fs}
 		if summary.Node.Runtime != nil {

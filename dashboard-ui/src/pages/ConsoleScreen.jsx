@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Center, Stack, Text, Title } from "@mantine/core";
+import { Anchor, Center, Stack, Text, Title } from "@mantine/core";
 import { Link } from "@tanstack/react-router";
 import { Button, DetailTabsButtons } from "@/components/geass-ui";
 import { GeassLogo } from "@/components/GeassLogo";
@@ -16,6 +16,7 @@ export function ConsoleScreen({ info, mode, pending, setPending }) {
   let content;
   if (!info.organization) content = <ChooseOrganization />;
   else if (mode === "organization") content = <OrganizationPage info={info} />;
+  else if (info.cluster === "paused") content = <Paused />;
   else content = <FirstServer info={info} pending={pending} setPending={setPending} />;
   return (
     <div className="rw-shell">
@@ -30,6 +31,17 @@ export function ConsoleScreen({ info, mode, pending, setPending }) {
       </header>
       <main className="rw-main">{content}</main>
     </div>
+  );
+}
+
+function Paused() {
+  return (
+    <Center py={64} px="md">
+      <Stack align="center" gap="md" maw={760} w="100%">
+        <Title order={2}>This organization is paused</Title>
+        <Text size="sm" c="dimmed">Your apps keep running. To resume, email <Anchor href="mailto:support@rungeass.com">support@rungeass.com</Anchor>.</Text>
+      </Stack>
+    </Center>
   );
 }
 

@@ -56,6 +56,14 @@ describe("the console before the first server", () => {
     expect(screen.getByText("An owner or admin adds servers.")).toBeTruthy();
   });
 
+  it("says that a paused organization is paused, and not that it starts", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json([])));
+    show({ organization: "org1", cluster: "paused", canConnect: true, role: "owner" });
+    expect(await screen.findByText("This organization is paused")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "support@rungeass.com" })).toBeTruthy();
+    expect(screen.queryByText("Add your first server")).toBeNull();
+  });
+
   it("asks a person with no organization to choose one", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json([{ id: "org2", name: "Beta" }])));
     show({ organization: "", cluster: "none", canConnect: false });

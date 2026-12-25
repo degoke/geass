@@ -386,6 +386,7 @@ func JoinServerSteps(opts Options) []Step {
 		&NodePrerequisites{},
 		&AskEtcdSnapshots{Choice: snapshots, Flag: opts.EtcdSnapshots.Enable, K3sVersion: opts.K3sVersion, NoPrompt: true},
 		&WriteEtcdSnapshotsDropIn{Choice: snapshots},
+		&NodeMemoryReserve{},
 		&K3sServerJoin{Plan: plan},
 		&WaitForK3s{},
 		&WaitForServerJoin{Version: strings.TrimSpace(plan.K3sVersion)},

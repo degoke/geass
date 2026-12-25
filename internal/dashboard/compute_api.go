@@ -89,6 +89,7 @@ type v1Connection struct {
 	Project    string     `json:"project,omitempty"`
 	Org        string     `json:"org,omitempty"`
 	Region     string     `json:"region,omitempty"`
+	Endpoint   string     `json:"endpoint,omitempty"`
 	Available  bool       `json:"available"`
 	Account    string     `json:"account,omitempty"`
 	Message    string     `json:"message,omitempty"`
@@ -103,7 +104,7 @@ type v1Connection struct {
 
 func connectionView(c *geassv1alpha1.GeassCloudConnection) v1Connection {
 	view := v1Connection{
-		Name: c.Name, Provider: string(c.Spec.Provider), Project: c.Spec.Project, Org: c.Spec.Org, Region: c.Spec.Region,
+		Name: c.Name, Provider: string(c.Spec.Provider), Project: c.Spec.Project, Org: c.Spec.Org, Region: c.Spec.Region, Endpoint: c.Spec.Endpoint,
 		Available: c.Status.Available, Account: c.Status.Account, Message: c.Status.Message, Warnings: c.Status.Warnings,
 		CreatedAt: c.CreationTimestamp.Time, Purposes: []string{},
 	}
@@ -248,6 +249,18 @@ func (s *Server) v1ConnectionGet(w http.ResponseWriter, r *http.Request) {
 }
 
 // v1ComputeSizes asks a cloud what machine sizes it offers in a region. It calls the provider with the connection's
+// v1MachineSize is a size of machine that a cloud offers.
+type v1MachineSize struct {
+	ID          string  `json:"id"`
+	Description string  `json:"description,omitempty"`
+	VCPUs       int     `json:"vcpus"`
+	MemoryMiB   int64   `json:"memoryMiB"`
+	DiskGB      int     `json:"diskGB,omitempty"`
+	HourlyPrice float64 `json:"hourlyPrice,omitempty"`
+	Currency    string  `json:"currency,omitempty"`
+	Arch        string  `json:"arch,omitempty"`
+}
+
 // credentials, so only an admin may.
 func (s *Server) v1ComputeSizes(w http.ResponseWriter, r *http.Request) {
 	if s.refuseScopedToken(w, r) {
@@ -278,19 +291,9 @@ func (s *Server) v1ComputeSizes(w http.ResponseWriter, r *http.Request) {
 		writeV1Error(w, http.StatusBadGateway, "the provider could not list its sizes: "+err.Error())
 		return
 	}
-	type sizeView struct {
-		ID          string  `json:"id"`
-		Description string  `json:"description,omitempty"`
-		VCPUs       int     `json:"vcpus"`
-		MemoryMiB   int64   `json:"memoryMiB"`
-		DiskGB      int     `json:"diskGB,omitempty"`
-		HourlyPrice float64 `json:"hourlyPrice,omitempty"`
-		Currency    string  `json:"currency,omitempty"`
-		Arch        string  `json:"arch,omitempty"`
-	}
-	items := make([]sizeView, 0, len(sizes))
+	items := make([]v1MachineSize, 0, len(sizes))
 	for _, size := range sizes {
-		items = append(items, sizeView{size.ID, size.Description, size.VCPUs, size.MemoryMiB, size.DiskGB, size.HourlyPrice, size.Currency, size.Arch})
+		items = append(items, v1MachineSize{size.ID, size.Description, size.VCPUs, size.MemoryMiB, size.DiskGB, size.HourlyPrice, size.Currency, size.Arch})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{jsonItems: items})
 }

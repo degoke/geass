@@ -33,6 +33,7 @@ import (
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	"github.com/degoke/geass/pkg/alerts"
+	"github.com/degoke/geass/pkg/audit"
 	"github.com/degoke/geass/pkg/githubapp"
 	"github.com/degoke/geass/pkg/platform"
 	"github.com/degoke/geass/pkg/webhooks"
@@ -56,6 +57,10 @@ type Server struct {
 	HTTPClient *http.Client
 	GitHubApp  githubapp.Config
 
+	// Audit takes the records of who changed what; nil makes one that stores them in geass-auth, or in the log.
+	Audit     *audit.Recorder
+	auditOnce sync.Once
+
 	// Webhooks delivers project events; nil disables automatic notifications.
 	Webhooks *webhooks.Dispatcher
 
@@ -75,13 +80,18 @@ type Server struct {
 	reports sync.WaitGroup
 
 	// newRecoveryStorage reads a bucket for backups to recover; nil reads it with the AWS client. Tests substitute it.
-	newRecoveryStorage func(accessKey, secretKey, region string) recoveryStorage
+	newRecoveryStorage func(key storageKey) recoveryStorage
+	// newStorageProbe tries a storage before it is chosen for backups; nil connects to it. Tests substitute it.
+	newStorageProbe func(key storageKey) storageProbe
 
 	// consoleExec attaches interactive terminals; nil uses the Kubernetes exec API (tests replace it).
 	consoleExec consoleExecFunc
 
 	// podLogs opens a container's log; nil uses the Kubernetes API (tests replace it).
 	podLogs podLogsFunc
+
+	// customers is where a management server's Customers page reads from; nil uses the control plane host's services.
+	customers *customerSources
 
 	// LogStore answers log history queries; nil uses the logging add-on's VictoriaLogs server.
 	LogStore logStoreReader
@@ -144,11 +154,19 @@ func (s *Server) Start(ctx context.Context) error {
 	s.registerRoutes(mux)
 
 	srv := &http.Server{Addr: s.Addr, Handler: logDashboardRequests(mux)}
+	stopped := make(chan struct{})
 	go func() {
 		<-ctx.Done()
 		_ = srv.Shutdown(context.Background())
+		close(stopped)
 	}()
 	err := srv.ListenAndServe()
+	// Requests that still run are given a moment to end and be recorded.
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+	}
+	s.auditRecorder().Close(auditShutdown)
 	// A report to GitHub that was started in the background (a removed pull request environment's) is given a moment to
 	// finish, instead of being cut off with the process.
 	s.drainReports(reportDrainTimeout)
@@ -270,7 +288,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	inner.HandleFunc(oidcLogoutPath, s.handleOIDCBackchannelLogout)
 	inner.HandleFunc("/github/callback", s.handleGitHubCallback)
 	inner.HandleFunc("/", s.handleSPA)
-	mux.Handle("/", securityHeaders(s.v1Adapter(s.withAuth(inner))))
+	mux.Handle("/", securityHeaders(s.withAudit(s.v1Adapter(s.withAuth(inner)))))
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -302,7 +320,7 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 		redirectFormUserError(w, r, fallback, err)
 		return
 	}
-	name, _, err := s.createProjectIn(r.Context(), region)
+	name, _, err := s.createProjectIn(r.Context(), region, platform.NormalizeProjectName(r.FormValue("displayName")))
 	if err != nil {
 		if platform.IsUserError(err) {
 			redirectFormUserError(w, r, fallback, err)
@@ -311,6 +329,7 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 		redirectFormInternalError(w, r, fallback)
 		return
 	}
+	auditTarget(r.Context(), kindProjects, name)
 	if isJSONRequest(r) {
 		writeJSON(w, http.StatusCreated, map[string]string{"project": name})
 		return
@@ -318,11 +337,15 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/projects/"+name)
 }
 
-// createProjectIn creates a project that runs in the given region; empty means the cluster's default.
-func (s *Server) createProjectIn(ctx context.Context, region string) (string, int, error) {
+// createProjectIn creates a project that runs in the given region; empty means the cluster's default. Without a name for
+// people one is made up.
+func (s *Server) createProjectIn(ctx context.Context, region, name string) (string, int, error) {
 	id, displayName, err := s.generateUniqueProject(ctx)
 	if err != nil {
 		return "", http.StatusInternalServerError, err
+	}
+	if name != "" {
+		displayName = name
 	}
 	environments := []string{string(geassv1alpha1.EnvironmentProduction)}
 	cluster, err := s.defaultCluster(ctx)
@@ -767,7 +790,8 @@ func (s *Server) handleProjectDelete(w http.ResponseWriter, r *http.Request, nam
 	if display == "" {
 		display = project.Name
 	}
-	if platform.NormalizeProjectName(r.FormValue("confirmName")) != display {
+	// A person types the name they see. A program has the ID, which is what every other call takes.
+	if given := r.FormValue("confirmName"); platform.NormalizeProjectName(given) != display && given != project.Name {
 		redirectFormError(w, r, fallback, "confirmation did not match the project name")
 		return
 	}
@@ -1021,11 +1045,12 @@ func (s *Server) handleCloudConnectionCreate(w http.ResponseWriter, r *http.Requ
 		provider = geassv1alpha1.CloudProviderAWS
 	}
 	secretData := map[string]string{}
+	region, endpoint := strings.TrimSpace(r.FormValue("region")), ""
 	switch provider {
 	case geassv1alpha1.CloudProviderAWS:
 		secretData[platform.SecretKeyAccessKeyID] = strings.TrimSpace(r.FormValue("accessKeyId"))
 		secretData[platform.SecretKeySecretAccessKey] = r.FormValue("secretAccessKey")
-		secretData[platform.SecretKeyRegion] = strings.TrimSpace(r.FormValue("region"))
+		secretData[platform.SecretKeyRegion] = region
 		if secretData[platform.SecretKeyAccessKeyID] == "" || secretData[platform.SecretKeySecretAccessKey] == "" {
 			redirectFormError(w, r, fallback, "AWS access key and secret key are required")
 			return
@@ -1037,8 +1062,24 @@ func (s *Server) handleCloudConnectionCreate(w http.ResponseWriter, r *http.Requ
 			redirectFormError(w, r, fallback, "PlanetScale token and organization are required")
 			return
 		}
+	case geassv1alpha1.CloudProviderS3:
+		var err error
+		if endpoint, err = platform.NormalizeS3Endpoint(r.FormValue("endpoint")); err == nil {
+			err = checkStorageAddress(r.Context(), endpoint)
+		}
+		if err != nil {
+			redirectFormUserError(w, r, fallback, err)
+			return
+		}
+		secretData[platform.SecretKeyAccessKeyID] = strings.TrimSpace(r.FormValue("accessKeyId"))
+		secretData[platform.SecretKeySecretAccessKey] = strings.TrimSpace(r.FormValue("secretAccessKey"))
+		if secretData[platform.SecretKeyAccessKeyID] == "" || secretData[platform.SecretKeySecretAccessKey] == "" {
+			redirectFormError(w, r, fallback, "access key and secret key are required")
+			return
+		}
+		region = firstNonEmptyString(region, platform.S3EndpointRegion(endpoint))
 	default:
-		redirectFormError(w, r, fallback, "provider must be AWS or PlanetScale")
+		redirectFormError(w, r, fallback, "provider must be AWS, S3 or PlanetScale")
 		return
 	}
 	scopedProject := strings.TrimSpace(r.FormValue("project"))
@@ -1067,7 +1108,8 @@ func (s *Server) handleCloudConnectionCreate(w http.ResponseWriter, r *http.Requ
 			SecretRef:    corev1.LocalObjectReference{Name: secret.Name},
 			Project:      scopedProject,
 			Org:          orgScope,
-			Region:       strings.TrimSpace(r.FormValue("region")),
+			Region:       region,
+			Endpoint:     endpoint,
 			Organization: strings.TrimSpace(r.FormValue("organization")),
 		},
 	}

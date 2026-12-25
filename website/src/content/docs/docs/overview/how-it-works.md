@@ -85,7 +85,7 @@ script can act on. `geass mcp` offers an agent the same operations as tools. See
 | Redis data | Memory only. Geass runs Redis without persistence |
 | The contents of buckets on your servers | One volume on your servers |
 | AWS S3 buckets | Your AWS account |
-| Database backups | A bucket in your AWS account that you select in **Project settings** |
+| Database backups | A bucket that you own, on AWS or another S3-compatible storage. You select it in **Project settings** |
 | Usage metrics: the CPU, memory, network, and disk use of your services and servers | Geass machines. Your dashboard reads only your metrics |
 | Other metrics | Your servers, when you turn on metrics |
 | Log history | Your servers: 7 days by default |

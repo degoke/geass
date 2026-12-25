@@ -14,6 +14,7 @@ import (
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	"github.com/degoke/geass/pkg/apitokens"
+	"github.com/degoke/geass/pkg/audit"
 )
 
 // A deploy hook is a URL that deploys one service when something calls it with POST. It is for tools that can call
@@ -115,6 +116,8 @@ func (s *Server) handleDeployHook(w http.ResponseWriter, r *http.Request) {
 		writeDashboardUnavailable(w)
 		return
 	}
+	auditToken(ctx, record, audit.ChannelDeployHook)
+	auditTarget(ctx, kindApps, record.App)
 
 	app := &geassv1alpha1.GeassApp{}
 	if err := s.Client.Get(ctx, client.ObjectKey{Name: record.App, Namespace: systemNamespace}, app); err != nil ||

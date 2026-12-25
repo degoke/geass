@@ -19,8 +19,9 @@ var (
 	errBackupsUnsupported = platform.UserError("Backups are not available for this kind of database")
 	errBackupRetention    = platform.UserError("Keep backups for between 1 and 365 days")
 	errBackupToggle       = platform.UserError("Choose whether backups are on or off")
-	errChooseConnection   = platform.UserError("Choose an AWS connection")
-	errNeedsAWS           = platform.UserError("Backups need an AWS connection")
+	errChooseConnection   = platform.UserError("Choose a storage connection")
+	errNeedsStorage       = platform.UserError("Backups need an AWS or S3-compatible connection")
+	errBucketRequired     = platform.UserError("Enter the name of a bucket that is already there")
 	errChooseBackups      = platform.UserError("Choose which backups to restore")
 	errBackupsGone        = platform.UserError("These backups are no longer available")
 	errBadRestoreTime     = platform.UserError("Enter a valid date and time")
@@ -80,8 +81,8 @@ func applyBackupForm(r *http.Request, db *geassv1alpha1.GeassDatabase) error {
 }
 
 // handleProjectBackupStorage chooses, or clears, where a project's databases keep their backups.
-// Choosing storage is explicit because it creates a bucket and a scoped user in the user's AWS
-// account.
+// Choosing storage is explicit because on AWS it creates a bucket and a scoped user in the user's
+// account. Any other storage has to work with the connection's own key, so it is tried first.
 func (s *Server) handleProjectBackupStorage(w http.ResponseWriter, r *http.Request, project string) {
 	fallback := workspacePanelURL(project, "", "", "")
 	if !requireMutation(w, r, fallback) || !parseFormOrRedirect(w, r, fallback) {
@@ -120,8 +121,9 @@ func (s *Server) handleProjectBackupStorage(w http.ResponseWriter, r *http.Reque
 		redirectFormInternalError(w, r, fallback)
 		return
 	}
-	if connection.Spec.Provider != geassv1alpha1.CloudProviderAWS {
-		redirectFormUserError(w, r, fallback, errNeedsAWS)
+	compatible := connection.Spec.Provider == geassv1alpha1.CloudProviderS3
+	if !compatible && connection.Spec.Provider != geassv1alpha1.CloudProviderAWS {
+		redirectFormUserError(w, r, fallback, errNeedsStorage)
 		return
 	}
 	bucket := strings.TrimSpace(r.FormValue("bucket"))
@@ -131,7 +133,26 @@ func (s *Server) handleProjectBackupStorage(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
-	region := strings.TrimSpace(r.FormValue("region"))
+	region, warning := strings.TrimSpace(r.FormValue("region")), ""
+	if compatible {
+		if bucket == "" {
+			redirectFormUserError(w, r, fallback, errBucketRequired)
+			return
+		}
+		key, err := s.connectionStorageKey(ctx, &connection, region)
+		if err != nil {
+			redirectFormInternalError(w, r, fallback)
+			return
+		}
+		if err := checkStorage(s.storageProbe(key), bucket); err != nil {
+			redirectFormUserError(w, r, fallback, err)
+			return
+		}
+		region = key.Region
+		if s.storageOnOwnServer(ctx, key.Endpoint) {
+			warning = warnStorageOnOwnServer
+		}
+	}
 
 	err := s.mutateProject(ctx, project, func(p *geassv1alpha1.GeassProject) error {
 		chosen := bucket
@@ -152,10 +173,15 @@ func (s *Server) handleProjectBackupStorage(w http.ResponseWriter, r *http.Reque
 			ConnectionRef: corev1.LocalObjectReference{Name: connectionName},
 			Bucket:        chosen,
 			Region:        region,
+			Endpoint:      connection.Spec.Endpoint,
 		}
 		return nil
 	})
-	s.replyWebhookMutation(w, r, fallback, err, nil, map[string]any{"ok": true})
+	reply := map[string]any{"ok": true}
+	if warning != "" {
+		reply["warning"] = warning
+	}
+	s.replyWebhookMutation(w, r, fallback, err, nil, reply)
 }
 
 // handleDatabaseRestore creates a new database from a database's backups. The original is never

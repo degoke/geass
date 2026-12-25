@@ -973,6 +973,9 @@ func connectionCredentialFields(provider geassv1alpha1.GeassCloudProvider) map[s
 	if provider == geassv1alpha1.CloudProviderPlanetScale {
 		return map[string]string{"token": platform.SecretKeyToken}
 	}
+	if provider == geassv1alpha1.CloudProviderS3 {
+		return map[string]string{platform.SecretKeyAccessKeyID: platform.SecretKeyAccessKeyID, platform.SecretKeySecretAccessKey: platform.SecretKeySecretAccessKey}
+	}
 	descriptor, ok := compute.Lookup(string(provider))
 	if !ok {
 		return nil

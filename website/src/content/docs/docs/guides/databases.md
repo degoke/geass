@@ -19,7 +19,7 @@ This page covers one database for each resource. To share one server between man
 - You need a project and an environment. See [Projects and environments](/docs/guides/projects-and-environments/).
 - Your servers need room for the database. Geass refuses the deploy when no server can fit the database. If the project requires server tags, the room must be on servers that carry those tags. See [Where a database runs](#where-a-database-runs).
 - The first PostgreSQL database, the first MariaDB database, and the first highly available MySQL database each take a few extra minutes. Geass sets up the software that runs that engine the first time.
-- For backups, the project needs an AWS connection. For Geass to create a PlanetScale database, the project needs a PlanetScale connection. See [Cloud connectors](/docs/guides/connectors/).
+- For backups, the project needs a storage connection. For Geass to create a PlanetScale database, the project needs a PlanetScale connection. See [Cloud connectors](/docs/guides/connectors/).
 - To resize a disk later, you need replicated storage. You get it when you add a second server. A database that you create before that stays on local storage. See [Storage and volumes](/docs/guides/storage/).
 
 ## Engines
@@ -27,10 +27,10 @@ This page covers one database for each resource. To share one server between man
 | Engine | Version | Default size | Disk | Backups |
 | --- | --- | --- | --- | --- |
 | PostgreSQL | 16 by default. You can set another version | 0.25 CPU, 512 MB | 10 GiB | Continuous, restore to any moment |
-| MySQL | 8.4 | 0.25 CPU, 512 MB (1 GB with high availability) | 10 GiB | Daily copy |
-| MariaDB | 11.8 | 0.25 CPU, 512 MB | 10 GiB | One server: daily copy. High availability: continuous |
+| MySQL | 8.4 | 0.25 CPU, 512 MB (1 GB with high availability) | 10 GiB | Hourly copy |
+| MariaDB | 11.8 | 0.25 CPU, 512 MB | 10 GiB | One server: hourly copy. High availability: continuous |
 | Redis | 7.4 | 0.25 CPU, 512 MB | None | None |
-| SQLite | Served by rqlite 8.36 | 0.1 CPU, 128 MB | 1 GiB | Daily copy |
+| SQLite | Served by rqlite 8.36 | 0.1 CPU, 128 MB | 1 GiB | Hourly copy |
 
 Things to know about each engine:
 
@@ -144,7 +144,7 @@ To open the panel of a database, click the database on the project canvas. The p
 
 | Tab | What it shows |
 | --- | --- |
-| **Overview** | Project, environment, engine, size, storage, backups ("Continuous, restore to any moment", "Daily copy", or "Off"), and the endpoint after the database is ready |
+| **Overview** | Project, environment, engine, size, storage, backups ("Continuous, restore to any moment", "Hourly copy", or "Off"), and the endpoint after the database is ready |
 | **Deployments** | The deploy attempts, with errors, newest first |
 | **Console** | A query box. See [Run a query](#run-a-query) |
 | **Monitor** | CPU, memory, disk used, and network. Needs the monitoring add-on. See [Observability](/docs/guides/observability/) |
@@ -239,7 +239,7 @@ This check is about databases. For what else survives the loss of a server, see 
 - **Failover.** When the primary is lost, Geass promotes the most up-to-date replica. In tests on three servers, a replica took over within a minute, and no confirmed write was lost. A primary that froze without stopping took about three minutes to replace. A server that comes back becomes a replica again.
 - **At least 1 GB for each instance.** MySQL with HA needs about 0.5 GB before it holds any data. So Geass gives each instance at least 1 GB of memory, whatever size you selected.
 - **One instance or HA for life.** A MySQL database cannot change between one instance and HA. A request to change says "High availability requires a new database". Create a new database and move the data.
-- **Backups** are daily copies, taken from the primary. You cannot restore to a moment.
+- **Backups** are hourly copies, taken from the primary. You cannot restore to a moment.
 - **cert-manager.** MySQL with HA needs the cert-manager add-on. Geass turns it on for you. While it is not ready, the database shows "High availability requires cert-manager".
 - **Spreading.** The instances prefer different servers. If a region has fewer than three servers, the database still runs, but it does not survive the loss of one of them. See [High availability](/docs/operations/high-availability/#where-the-instances-run).
 
@@ -250,7 +250,7 @@ This check is about databases. For what else survives the loss of a server, see 
 - **One primary.** Writes go to the primary, and reach a replica before the primary confirms them. If no replica answers for ten seconds, the primary continues alone. Make your app reconnect after an error.
 - **Failover.** When the primary stops, Geass promotes a replica. In a test, a replica took over ten seconds after the primary was stopped. When a whole server stops responding, Geass waits one minute, and then promotes the replica that has the most data. Until then, the database shows "Promoting a replica: the primary's machine is not responding". If the promotion does not finish in ten minutes, Geass cancels it and waits half an hour before it tries again.
 - **Replica repair.** Geass builds a replica again from a copy of another replica. Without replicated storage, Geass can build a replica again only on the server where the copy was taken.
-- **Backups** are a physical copy every night, with the change logs archived beside it. You can restore to any moment up to about fifteen minutes ago. A MariaDB database with one server has daily copies. See [Backups and restore](/docs/guides/backups-and-restore/#mariadb-with-high-availability-copies-and-archived-logs).
+- **Backups** are a physical copy every night, with the change logs archived beside it. You can restore to any moment up to about fifteen minutes ago. A MariaDB database with one server has hourly copies. See [Backups and restore](/docs/guides/backups-and-restore/#mariadb-with-high-availability-copies-and-archived-logs).
 - **Spreading.** The instances prefer different servers, as for MySQL. See [High availability](/docs/operations/high-availability/#where-the-instances-run).
 
 ## Where a database runs
@@ -264,7 +264,7 @@ Geass decides where a database runs when it first creates the database. The data
 For a project that requires tags, these rules apply:
 
 - Geass keeps the disks, and the backup and restore jobs, on servers with the required tags.
-- The backups go to your S3 bucket, not to your servers. See [Backups and restore](/docs/guides/backups-and-restore/).
+- The backups go to your bucket, not to your servers. See [Backups and restore](/docs/guides/backups-and-restore/).
 - An external database is not on your servers, so the tags do not apply to it.
 - A database on a shared server follows the placement of the server. See [Shared database servers](/docs/guides/shared-database-servers/#projects-that-require-server-tags).
 

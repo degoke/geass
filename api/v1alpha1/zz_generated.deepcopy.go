@@ -675,6 +675,15 @@ func (in *GeassBackupArchiveStatus) DeepCopyInto(out *GeassBackupArchiveStatus) 
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
+	if in.SizeBytes != nil {
+		in, out := &in.SizeBytes, &out.SizeBytes
+		*out = new(int64)
+		**out = **in
+	}
+	if in.SizeMeasuredAt != nil {
+		in, out := &in.SizeMeasuredAt, &out.SizeMeasuredAt
+		*out = (*in).DeepCopy()
+	}
 	if in.Conditions != nil {
 		in, out := &in.Conditions, &out.Conditions
 		*out = make([]metav1.Condition, len(*in))

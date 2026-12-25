@@ -1,11 +1,11 @@
 ---
 title: "Backups and restore"
-description: "Back up Postgres, MySQL, MariaDB, and SQLite databases to an S3 bucket in your own AWS account, restore to a new database, and check backup health."
+description: "Back up Postgres, MySQL, MariaDB, and SQLite databases to a bucket that you own, on AWS or another S3-compatible storage, and restore to a new database."
 ---
 
-Geass backs up the Postgres, MySQL, MariaDB, and SQLite databases that it runs. The backups go to an S3 bucket in your own AWS account, so you keep the data and you pay AWS directly. To recover lost or damaged data, or a deleted database, restore the backup into a new database. Geass never restores in place.
+Geass backs up the Postgres, MySQL, MariaDB, and SQLite databases that it runs. The backups go to a bucket that you own, on AWS or on another S3-compatible storage. You keep the data, and you pay the storage provider directly. To recover lost or damaged data, or a deleted database, restore the backup into a new database. Geass never restores in place.
 
-Postgres and MariaDB with high availability are backed up continuously. You can restore them to any recent moment. MySQL, SQLite, and MariaDB with one server are copied every day. You restore them to one of those copies, and you lose the changes made after it.
+Postgres and MariaDB with high availability are backed up continuously. You can restore them to any recent moment. MySQL, SQLite, and MariaDB with one server are copied every hour. You restore them to one of those copies, and you lose the changes made after it.
 
 ## What is backed up
 
@@ -13,7 +13,7 @@ Postgres and MariaDB with high availability are backed up continuously. You can 
 | --- | --- | --- |
 | PostgreSQL | Continuous, with a full backup every day | Any moment in the recovery window, or a daily restore point |
 | MariaDB with high availability | A full copy every night, with continuous change logs | Any moment in the recovery window, or a nightly restore point |
-| MySQL, SQLite, and MariaDB with one server | A compressed SQL dump every day | A daily restore point |
+| MySQL, SQLite, and MariaDB with one server | A compressed SQL dump every hour | An hourly restore point for the last 24 hours, and then one for each day |
 | Redis | Not backed up. It is a cache with no disk | Not applicable |
 | External databases (AWS RDS, PlanetScale) | Not backed up. Use the backups of your provider | Not applicable |
 | Shared database servers and logical databases | Not backed up | Not applicable |
@@ -24,29 +24,35 @@ New PostgreSQL, MySQL, MariaDB, and SQLite databases start with backups on and a
 
 ## Before you start
 
-1. **Add an AWS connection to the project.** Add it under **Settings**, **Connectors**. See [Connect AWS](/docs/guides/connectors/aws/).
+1. **Add a storage connection to the project.** Add it under **Settings**, **Connectors**. See [Connect AWS](/docs/guides/connectors/aws/) or [Connect S3-compatible storage](/docs/guides/connectors/s3/).
 2. **Choose backup storage for the project.** See the next section.
 
-The AWS keys must be able to create an S3 bucket and a restricted user. See [What Geass does in your AWS account](#what-geass-does-in-your-aws-account).
+On AWS, the keys must be able to create a bucket and a restricted user. See [What Geass does in your AWS account](#what-geass-does-in-your-aws-account). On another storage, create the bucket first.
+
+:::danger
+Do not keep backups on a server that also runs your databases. If you lose that server, you lose the database and its backups together.
+:::
 
 ## Choose where backups are stored
 
-You choose storage one time for each project. Every database in the project uses it. Geass creates the bucket when the first database needs it.
+You choose storage one time for each project. Every database in the project uses it. On AWS, Geass creates the bucket when the first database needs it.
 
 1. Open the project, and select **Settings**, then **Backups**.
-2. Under **Backup storage**, select an **AWS connection**. If the project has no connection, the page says "Connect an AWS account first".
-3. Click **Use this connection**. The dashboard says "Saved".
+2. Under **Backup storage**, select a **Connection**. If the project has no connection, the page says "Connect a storage first".
+3. For a storage that is not AWS, enter the name of the **Bucket**.
+4. Click **Use this connection**. The dashboard says "Saved".
 
-The **Backups** tab of a database also shows this choice, under **Choose where backups are stored**, when the database needs storage. After you save, the page shows the **AWS connection**, the **Bucket**, and the **Region**, with **Change** and **Remove** buttons.
+The **Backups** tab of a database also shows this choice, under **Choose where backups are stored**, when the database needs storage. After you save, the page shows the **Connection**, the **Bucket**, and the **Region**, with **Change** and **Remove** buttons.
 
 These rules apply:
 
 - The choice takes effect immediately.
 - A database that already has backups continues to use its first storage, even if you change the choice later.
 - **Remove** leaves the stored backups where they are. A database with no backups yet cannot start backups until you choose storage again.
-- Geass names the bucket `geass-backups-` and 12 random characters, in the region of the connection.
+- On AWS, Geass names the bucket `geass-backups-` and 12 random characters, in the region of the connection.
+- On another storage, Geass writes a small file, reads it, and deletes it before it saves your choice. If one of these steps fails, Geass shows the reason and saves nothing.
 
-The dashboard has no control yet to select the bucket name and the region. If you save again with the same connection, Geass keeps the bucket. A different connection gets a new bucket name. Viewers cannot see which bucket a project uses.
+For AWS, the dashboard has no control yet to select the bucket name and the region. If you save again with the same connection, Geass keeps the bucket. A different connection gets a new bucket name. Viewers cannot see which bucket a project uses.
 
 :::caution
 Use the generated name unless you know that the name is yours. If another AWS account owns the bucket, Geass reports the bucket as created, and backups then fail with an access error.
@@ -77,7 +83,7 @@ The keys of the connection need permission for these actions:
 3. In **Keep backups for**, select 7, 14, 30, or 90 days.
 4. Click **Save changes**.
 
-These changes apply immediately, without a deploy and without a restart. **Keep backups for** sets how far back you can restore. A longer period uses more storage in your AWS account. If you lower it, Geass can remove backups older than the new period.
+These changes apply immediately, without a deploy and without a restart. **Keep backups for** sets how far back you can restore. A longer period uses more storage. If you lower it, Geass can remove backups older than the new period.
 
 Through the API, send `"backups": "on"` or `"backups": "off"`, and `backupRetentionDays` (1 to 365), in `PATCH /api/v1/databases/<ID>`.
 
@@ -102,12 +108,22 @@ When you turn backups off, Geass stops taking backups. It keeps the backups that
 - Each copy needs temporary space as large as the database, on the storage of the database.
 - A restore starts from the nearest copy before the moment that you chose, and then replays the logs. If the logs do not reach that moment, the restore fails. It does not come up with older data. A small restore took about 90 seconds.
 
-### MySQL, MariaDB and SQLite: daily copies
+### MySQL, MariaDB and SQLite: hourly copies
 
-- Geass takes a compressed SQL dump every day at about 02:00 UTC. It takes the first dump immediately after setup. If the first dump fails, Geass tries again after 10 minutes.
+- Geass takes a compressed SQL dump every hour, at a minute that depends on the database. It takes the first dump immediately after setup. If the first dump fails, Geass tries again after 10 minutes.
+- Geass keeps every dump of the last 24 hours. After that, it keeps the newest dump of each day until the retention ends.
 - A MySQL dump has the main database of the server, with routines, events, and triggers. It does not have users, grants, or logical databases on the same server.
 - Geass removes dumps older than the retention. Geass never removes the newest dump, even an old one.
-- A dump has one hour to finish. A dump larger than 5 GB fails, and shows as a failed backup.
+- A dump has three hours to finish. If a dump takes longer than one hour, the next one waits for it.
+- Geass uploads a dump larger than 4 GiB in parts. The dump becomes a restore point only when every part is in the bucket.
+
+### Size and cost
+
+The **Backups** panel shows the **Backup size**: the storage that the backups of the database use. Geass measures it every six hours. For AWS and Cloudflare R2, the panel also shows an estimated cost for each month.
+
+The estimate is the size multiplied by a list price: $0.023 for each GB on AWS, and $0.015 on Cloudflare R2. It does not include requests, downloads, free allowances, or taxes. The price on AWS is higher in some regions. Your storage provider sends the real bill.
+
+An hourly copy uploads the full database 24 times each day. If your server provider charges for outgoing data, include these uploads in your estimate.
 
 ### Where backups sit in the bucket
 
@@ -117,7 +133,7 @@ Each database gets its own folder in the bucket, inside a folder for the project
 
 A project can require compliance tags, for example `hipaa`. See [Compliance tags](/docs/guides/compliance-tags/). For a database of such a project, Geass handles each backup and restore on servers with those tags. A database created before the project required the tags keeps its old placement, and so do its backups.
 
-The backups go to your S3 bucket, not to your servers, so the tags do not apply to them. See [Where a database runs](/docs/guides/databases/#where-a-database-runs).
+The backups go to your bucket, not to your servers, so the tags do not apply to them. See [Where a database runs](/docs/guides/databases/#where-a-database-runs).
 
 ## Restore to a new database
 
@@ -145,7 +161,7 @@ The new database has these properties:
 
 To switch over, add a reference from your app to the new database, and deploy the app. See [Connect an app to a database](/docs/guides/databases/#connect-an-app-to-a-database). The old connection string does not work on the new database.
 
-A restore needs room on your servers, like any new database.
+A restore needs room on your servers, like any new database. If there is no room, the restore waits until there is.
 
 ### Restore from the API
 
@@ -198,7 +214,7 @@ After seven days, Geass deletes the backups of the database from the bucket.
 A database with no backups is destroyed with its data. The delete section says "This database has no backups. Deleting it permanently destroys its data".
 
 :::caution
-Restore what you need before you delete a project. When you delete a project, Geass deletes its AWS connections in the same step, and might not take a final backup. Without a connection, Geass cannot restore or remove the backups. They stay in your bucket. Empty and delete the bucket in AWS yourself when you no longer need it.
+Restore what you need before you delete a project. When you delete a project, Geass deletes its connections in the same step, and might not take a final backup. Without a connection, Geass cannot restore or remove the backups. They stay in your bucket. Empty and delete the bucket yourself when you no longer need it.
 :::
 
 ## Check that backups are healthy
@@ -208,15 +224,15 @@ The **Backups** panel of a database shows a badge and a message:
 | Badge | Message | Meaning |
 | --- | --- | --- |
 | **Needs storage** | "Choose where backups are stored to protect this database" | The project has no backup storage |
-| **Needs storage** | "Backup storage is not working: ..." | Geass could not set up the bucket or the user. The AWS error follows |
+| **At risk** | "Backup storage is not working: ..." | Geass could not use the bucket. The error of the storage follows |
 | **Starting** | "Taking the first backup" | The first backup has not finished |
 | **Protected** | "Backups are running" | The latest backup succeeded |
 | **At risk** | "Recent changes are not being saved to backup storage" | Postgres cannot save its changes |
 | **At risk** | "The latest backup failed" | A backup failed, and no later one succeeded |
 
-When backups are off, the panel shows "Backups are off — this database has no recovery if its data is lost or deleted". On the canvas, a card shows **Not backed up** or **Backups at risk** when there is a problem. A card shows "continuous backup" or "daily backup" whenever backups are on, even when they fail. So read the badge, not the card.
+When backups are off, the panel shows "Backups are off — this database has no recovery if its data is lost or deleted". On the canvas, a card shows **Not backed up** or **Backups at risk** when there is a problem. A card shows "continuous backup" or "hourly backup" whenever backups are on, even when they fail. So read the badge, not the card.
 
-The panel also shows **Last backup**. For PostgreSQL, it shows "You can restore to any moment since" and a date. For MySQL and SQLite, it shows **Oldest backup**. Make sure that **Last backup** is less than one day old. The status refreshes about every five minutes.
+The panel also shows **Last backup**. For PostgreSQL, it shows "You can restore to any moment since" and a date. For MySQL and SQLite, it shows **Oldest backup**. Make sure that **Last backup** is less than one day old, or less than two hours old for hourly copies. The status refreshes about every five minutes.
 
 A backup problem never takes a working database out of **Ready**. A restore problem fails the new database.
 
@@ -230,11 +246,12 @@ Do a test restore from time to time. Restore to a new database, check the data, 
 | --- | --- | --- |
 | **Needs storage**, and a card marked **Not backed up** | The project has no backup storage | Choose storage under **Settings**, **Backups** |
 | "Backup storage is not working: AccessDenied: ..." | The AWS keys cannot create the bucket or the user | Give the keys the permissions in [What Geass does in your AWS account](#what-geass-does-in-your-aws-account), and then save storage again |
-| "Backup storage is not working", naming a missing connection | The AWS connection was removed, or belongs to another project | Create the connection again, or select another one |
-| **Starting** for a long time | The first backup has not finished. A first backup of a large Postgres database takes time | Wait. A daily copy retries after 10 minutes |
+| "Backup storage is not working: AccessDenied: ..." on another storage | The key was revoked, or it cannot use the bucket | Replace the key in **Settings**, **Connectors** |
+| "Backup storage is not working", naming a missing connection | The connection was removed, or belongs to another project | Create the connection again, or select another one |
+| **Starting** for a long time | The first backup has not finished. A first backup of a large Postgres database takes time | Wait. The first copy retries after 10 minutes |
 | **At risk**, "A backup was taken before the database could save its log files, so it cannot be restored. A new one is being taken" | The first Postgres backup came too early | Wait. Geass takes another backup, up to three times |
 | **At risk**, "Recent changes are not being saved" | Postgres cannot write to the bucket | Check the bucket, the AWS user, and network access from your servers |
-| **At risk**, "The latest backup failed" | The last backup failed | A daily copy larger than 5 GB fails. To read the reason, open the **Runs** tab of the database and click the failed run, or run `geass databases runs NAME` |
+| **At risk**, "The latest backup failed" | The last backup failed | To read the reason, open the **Runs** tab of the database and click the failed run, or run `geass databases runs NAME` |
 | The new database stays at "Restoring database from backup" | The restore is still running | Wait. A large Postgres restore takes time |
 | "The restore could not be completed. Check that the backups are still available, then restore again" | The restore failed | Make sure that the restore point still exists, and restore again |
 | Backups still in the bucket after the retention period | Geass could not remove them, for example because the connection is gone | Fix the connection. Geass retries every 15 minutes |
@@ -255,7 +272,7 @@ Look at the badge. **Needs storage** means that the project has no storage. Choo
 Restore points show after the first backup finishes. Wait until **Last backup** shows a time.
 
 **My restored database has different data than I expected.**
-A MySQL or SQLite restore has the data of that day's copy. A Postgres "most recent state" restore ends at the last change in the bucket, which can be a few minutes before the data was lost.
+A MySQL or SQLite restore has the data of the copy that you selected. A Postgres "most recent state" restore ends at the last change in the bucket, which can be a few minutes before the data was lost.
 
 **A restored MariaDB stays at "Restoring database from backup", and then fails.**
 After six hours, the restore shows "The restore could not be completed". The usual cause is a root password that someone changed by hand in the original. Restore from a copy made before the change, or change the password back first.
@@ -274,6 +291,7 @@ Geass created it for the backup storage of your project. Its name starts with `g
 - [Databases](/docs/guides/databases/)
 - [Storage and volumes](/docs/guides/storage/)
 - [Connect AWS](/docs/guides/connectors/aws/)
+- [Connect S3-compatible storage](/docs/guides/connectors/s3/)
 - [Shared database servers](/docs/guides/shared-database-servers/)
 - [Compliance tags](/docs/guides/compliance-tags/)
 - [Command line](/docs/guides/command-line/)

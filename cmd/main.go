@@ -392,6 +392,10 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		setupLog.Error(err, "Failed to create controller", "controller", "geassk3supgrade")
 		os.Exit(1)
 	}
+	if err := (&controller.GeassNodeReserveReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "geassnodereserve")
+		os.Exit(1)
+	}
 	if err := (&controller.GeassProjectReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),

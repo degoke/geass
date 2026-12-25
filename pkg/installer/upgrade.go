@@ -71,6 +71,7 @@ func UpgradeSteps(plan *UpgradePlan) []Step {
 		&UpgradeConsole{},
 		&OperatorTakeover{Plan: plan},
 		&SetK3sTarget{Plan: plan},
+		&TurnOnNodeMemoryReserve{},
 		&WaitForClusterReady{Plan: plan},
 		&UpgradeSummary{Plan: plan},
 	}

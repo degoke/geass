@@ -63,6 +63,9 @@ Three numbers describe a service:
 | **Can use up to** | The most that a service can use. Above its CPU, the service is slowed. Above its memory, the service is stopped and restarted. | By default, it is the same as **Reserved**. You can set it higher on a service. See [Scale a service](/docs/guides/scaling-and-placement/#scale-a-service). |
 | **Using** | What the service uses now. | The "using" numbers in **By project**, and the charts. It needs the monitoring add-on. |
 
+A server offers less than its full size, because Geass keeps some memory for the operating system. See
+[Memory and disk](/docs/getting-started/requirements/#memory-and-disk).
+
 A server can look full on this page while its CPU is idle, because services reserved the room. Use the page to decide if something new fits. Use the charts to see if the servers work hard.
 
 To stop one project from taking all the room, set [project limits](/docs/guides/project-limits/).
@@ -207,6 +210,7 @@ When several servers have problems, the rail names a down server first. Then it 
 The top of the **Usage** page lists problems to fix before you add more work:
 
 - One line for each server problem, for example "Node node-3 reports DiskPressure".
+- "Server … keeps no memory for its operating system", with the reason. For example, its workloads reserve too much. Move a service to another server, or lower what services reserve. Geass then keeps the memory without another step.
 - "Available CPU is too low for a new service. Scale up the cluster before creating in-cluster resources" when less than 0.1 CPU is free.
 - "Available memory is too low for a new service. Scale up the cluster before creating in-cluster resources" when less than 128 MB is free.
 - "Services may use up to … of memory between them and the servers have …. If they all do at once, those using more than they reserved restart first". This line is a warning only. It appears when the **can use up to** values of all services add up to more than the servers have. See [Scale](/docs/guides/apps/#scale).

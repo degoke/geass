@@ -39,6 +39,8 @@ func TestRoutesAreClassifiedByWhoTheyAreFor(t *testing.T) {
 		{get, "/api/v1/github/connections", scopePlatform},
 		{get, "/api/v1/github/connections/rungeass/installations", scopePlatform},
 		{get, "/api/orgs", scopePlatform},
+		{get, "/api/customers", scopePlatform},
+		{post, "/api/customers/c-1/pause", scopePlatform},
 		{post, "/api/orgs/create", scopePlatform},
 		{post, "/api/orgs/org-1/workspaces/create", scopePlatform},
 		{post, "/api/settings/auth/tenancy", scopePlatform},
@@ -121,6 +123,9 @@ func TestEveryRouteTheV1APIDocumentsIsClassified(t *testing.T) {
 			continue
 		case "/api/v1/settings/addons", "/api/v1/settings/registry":
 			// What the cluster runs and where its builds push: the platform's administrators'.
+			continue
+		case "/api/v1/audit-records", "/api/v1/audit-records/export":
+			// The log has every organization's changes where one cluster has many (TestOnlyAnAdminReadsTheAuditLog).
 			continue
 		case "/api/v1/users":
 			// The people who sign in with a password are the platform's (TestDashboardUsersAreThePlatformsAlone).

@@ -1,0 +1,59 @@
+# The management server's own dashboard reads how much memory the customers' pods and the server use, from K3s's
+# metrics-server.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: geass-customers-memory
+  namespace: geass-customers
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: dashboard
+rules:
+- apiGroups: [metrics.k8s.io]
+  resources: [pods]
+  verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: geass-customers-memory
+  namespace: geass-customers
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: dashboard
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: geass-customers-memory
+subjects:
+- kind: ServiceAccount
+  name: geass-controller-manager
+  namespace: geass-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: geass-servers-memory
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: dashboard
+rules:
+- apiGroups: [metrics.k8s.io]
+  resources: [nodes]
+  verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: geass-servers-memory
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: dashboard
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: geass-servers-memory
+subjects:
+- kind: ServiceAccount
+  name: geass-controller-manager
+  namespace: geass-system

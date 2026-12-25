@@ -31,13 +31,15 @@ import (
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	"github.com/degoke/geass/internal/controller"
+	"github.com/degoke/geass/pkg/audit"
 	"github.com/degoke/geass/pkg/frontdoor"
+	"github.com/degoke/geass/pkg/platform"
 	"github.com/degoke/geass/pkg/release"
 )
 
 const (
 	// LabelOrganization names the geass-auth organization a control plane or a join token belongs to.
-	LabelOrganization = "geass.dev/organization"
+	LabelOrganization = platform.LabelCustomerOrganization
 	labelJoinToken    = "geass.dev/join-token"
 
 	tokenPrefix  = "gjt_"
@@ -151,6 +153,8 @@ type Console struct {
 	DashboardURL func(controlPlane string) string
 	// UI serves the dashboard's pages. Nil means the build embedded in the dashboard.
 	UI http.Handler
+	// Audit takes the records of who changed what. Nil records nothing.
+	Audit *audit.Recorder
 
 	cache     authCache
 	cliMu     sync.Mutex
@@ -211,9 +215,9 @@ func (c *Console) Handler() (http.Handler, error) {
 	mux.Handle(authPrefix, refuseEncodedPaths(c.forgetAfterChange(proxy)))
 	mux.HandleFunc("GET "+joinPrefix+"{token}", c.join)
 	mux.HandleFunc("GET /console/me", c.me)
-	mux.HandleFunc("POST /console/join-tokens", c.newToken)
-	mux.HandleFunc("POST /console/cluster", c.startCluster)
-	mux.HandleFunc("POST /console/delete-organization", c.deleteOrganization)
+	for _, change := range c.changes() {
+		mux.HandleFunc("POST "+change.path, c.recorded(change))
+	}
 	mux.HandleFunc("POST /api/v1/auth/device", c.deviceProvider)
 	forward := refuseEncodedPaths(http.HandlerFunc(c.forward))
 	for _, prefix := range forwardedPrefixes {
@@ -276,6 +280,35 @@ func (c *Console) controlPlane(ctx context.Context, organizationID string) (*gea
 	return cp, err
 }
 
+// What the console calls the state of an organization's cluster.
+const (
+	clusterNone     = "none"
+	clusterStarting = "starting"
+	clusterPaused   = "paused"
+	clusterReady    = "ready"
+)
+
+// clusterState is the state of a control plane, which is nil when there is none.
+func clusterState(cp *geassv1alpha1.GeassControlPlane) string {
+	switch {
+	case cp == nil:
+		return clusterNone
+	case cp.Spec.Paused:
+		return clusterPaused
+	case controlPlaneReady(cp):
+		return clusterReady
+	}
+	return clusterStarting
+}
+
+// notRunning tells a caller why the organization's cluster does not answer.
+func notRunning(cp *geassv1alpha1.GeassControlPlane) string {
+	if clusterState(cp) == clusterPaused {
+		return "the organization is paused. Contact support"
+	}
+	return "the organization has no running cluster"
+}
+
 func controlPlaneReady(cp *geassv1alpha1.GeassControlPlane) bool {
 	for _, cond := range cp.Status.Conditions {
 		if cond.Type == "Ready" {
@@ -313,6 +346,8 @@ func (c *Console) ensureControlPlane(ctx context.Context, organizationID string)
 			Address:   c.Config.Address,
 			APIHost:   name + "-api." + c.Config.Domain,
 			Dashboard: &geassv1alpha1.GeassControlPlaneDashboard{Host: c.Config.Host},
+
+			ServerNetwork: geassv1alpha1.ServerNetworkWireGuard,
 		},
 	}
 	if err := c.Client.Create(ctx, cp); err != nil {

@@ -217,7 +217,10 @@ restored a backup of the new one.
 
 ## Each week
 
-- Read the Slack alerts. Look at the free memory and disk of the server.
+- Read the Slack alerts. In the dashboard of the server, open **Customers**. Customers with a problem are at the top, and
+  **Memory free** is for the full server. Look at the free disk of the server.
+- To stop a customer who does not pay or who misuses Geass, open the customer and click **Pause customer**. Their apps keep
+  running. To give a customer more memory, change **Limits on this server**.
 - Make sure that the newest copy in the bucket is from today: `./geass etcd-snapshots status`.
 - Update Geass with each release: copy the new installer to the server, and run it with `--upgrade`. Customers' apps keep
   running.
