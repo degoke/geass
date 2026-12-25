@@ -10,7 +10,7 @@ COPY dashboard-ui/ ./
 RUN pnpm build
 
 # Build the manager binary
-FROM --platform=$BUILDPLATFORM golang:1.26 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27 AS builder
 ARG TARGETOS
 ARG TARGETARCH
 # The release the operator is built as (pkg/release). It is how the cluster knows which operator it runs.
@@ -35,7 +35,7 @@ COPY --from=dashboard /workspace/internal/dashboard/frontend/dist internal/dashb
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -a -ldflags "-X github.com/degoke/geass/pkg/release.Version=${VERSION}" -o manager ./cmd/main.go
 
 # The secrets agent that customer servers pull: docker build --target secrets. It has no dashboard and no controllers.
-FROM --platform=$BUILDPLATFORM golang:1.26 AS secrets-builder
+FROM --platform=$BUILDPLATFORM golang:1.27 AS secrets-builder
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /workspace
