@@ -6,6 +6,7 @@ import { adminAc, defaultStatements, memberAc, ownerAc } from "better-auth/plugi
 import { oauthDeviceAuthorization, oauthProvider } from "@better-auth/oauth-provider";
 import { apiKey } from "@better-auth/api-key";
 import { passkey } from "@better-auth/passkey";
+import { auditPlugin } from "./audit.js";
 import { invitation, signInCode } from "./emails.js";
 
 export const BASE_PATH = "/auth/api";
@@ -214,6 +215,7 @@ export function makeAuth({ baseURL, secret, pool, mailer, social = {} }) {
         },
       }),
       passkey({ rpName: "Geass", rpID: new URL(baseURL).hostname, origin: new URL(baseURL).origin }),
+      auditPlugin(),
     ],
   });
 }

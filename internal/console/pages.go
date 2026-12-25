@@ -177,6 +177,7 @@ func (c *Console) join(w http.ResponseWriter, r *http.Request) {
 		failScript(w, "this join command was used. Make a new one in the console")
 		return
 	}
+	c.recordJoin(r, string(secret.Data["organization"]))
 	_, _ = fmt.Fprint(w, joinScript(cp.Status.Version, string(creds.Data["url"]), string(creds.Data["token"]),
 		cp.Spec.ServerNetwork == geassv1alpha1.ServerNetworkWireGuard, clientIP(r)))
 }

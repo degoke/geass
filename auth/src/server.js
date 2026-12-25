@@ -8,6 +8,7 @@ import { DEVICE_CODE_GRANT_TYPE } from "@better-auth/oauth-provider";
 import { makeAuth, socialFrom, BASE_PATH, KEY_CONFIGS } from "./auth.js";
 import { makeMailer } from "./mail.js";
 import { accountOf, assumeRole, awsFrom, enableRegion, externalIdFor, isOptInRegion, isRoleARN, launchURL, regionStatus, roleTemplate } from "./aws.js";
+import { auditRoutes, makeAudit, recordAuth, recordPage } from "./audit.js";
 import { appJS, assets, fonts, page, pageCSP, pageNames } from "./pages.js";
 
 function required(name) {
@@ -17,7 +18,7 @@ function required(name) {
 }
 
 /** makeServer is geass-auth's HTTP server: Better Auth, its pages, and the internal API the console calls. */
-export async function makeServer(env = process.env, { mailer: given } = {}) {
+export async function makeServer(env = process.env, { mailer: given, audit: auditOptions } = {}) {
   const baseURL = required("BASE_URL").replace(/\/$/, "");
   const internalToken = required("INTERNAL_TOKEN");
   const pool = new pg.Pool({ connectionString: required("DATABASE_URL") });
@@ -30,6 +31,8 @@ export async function makeServer(env = process.env, { mailer: given } = {}) {
   const { runMigrations } = await getMigrations(auth.options);
   await runMigrations();
   const handleAuth = toNodeHandler(auth);
+  const audit = await makeAudit(pool, auditOptions);
+  const pruning = audit.keepPruned();
 
   // TLS_CERT and TLS_KEY, which the installer makes, keep cookies and the internal token off the pod network.
   const tls = env.TLS_CERT && env.TLS_KEY ? { cert: env.TLS_CERT, key: env.TLS_KEY } : null;
@@ -38,7 +41,7 @@ export async function makeServer(env = process.env, { mailer: given } = {}) {
     const url = new URL(req.url, "http://geass-auth");
     try {
       if (url.pathname === "/healthz") return send(res, 200, "text/plain", "ok");
-      if (url.pathname.startsWith(BASE_PATH + "/")) return await handleAuth(req, res);
+      if (url.pathname.startsWith(BASE_PATH + "/")) return await recordAuth({ audit, auth, pool, basePath: BASE_PATH }, req, res, handleAuth);
       // A path with encoded dots or backslashes is refused, so that no public path normalizes into the internal API.
       if (/%2e|%5c|\\/i.test(req.url)) return send(res, 400, "text/plain", "Bad request");
       if (req.url.startsWith("/internal/") && req.method === "POST") {
@@ -50,12 +53,21 @@ export async function makeServer(env = process.env, { mailer: given } = {}) {
         if (req.url === "/internal/organizations/slug") return await organizationSlug(req, res, pool, internalToken);
         if (req.url === "/internal/organizations/delete") return await deleteOrganization(req, res, auth, pool, internalToken);
         if (req.url === "/internal/aws/assume-role") return await awsAssumeRole(req, res, aws, internalToken);
+        const audits = auditRoutes[req.url];
+        if (audits) {
+          const organizationId = keyCaller(req, internalToken);
+          if (!organizationId) return send(res, 401, "text/plain", "Unauthorized");
+          const [status, answer] = await audits(audit, organizationId, await readJSON(req, 1024 * 1024));
+          return send(res, status, "application/json", JSON.stringify(answer));
+        }
         const keys = keyRoutes[req.url];
         if (keys) return await keys(req, res, auth, pool, internalToken);
         return send(res, 404, "text/plain", "Not found");
       }
       if (url.pathname === "/auth/aws/setup" && req.method === "GET") return await awsSetup(req, res, auth, pool, aws, internalToken);
-      if (url.pathname === "/auth/aws/check" && req.method === "POST") return await awsCheck(req, res, auth, pool, aws, internalToken, baseURL);
+      if (url.pathname === "/auth/aws/check" && req.method === "POST") {
+        return await recordPage({ audit, auth }, "organization.aws.check", req, res, () => awsCheck(req, res, auth, pool, aws, internalToken, baseURL));
+      }
       if (url.pathname === "/auth/aws/geass-role.yaml") return send(res, 200, "text/yaml; charset=utf-8", roleTemplate);
       if (url.pathname === "/auth/assets/app.js") return send(res, 200, "text/javascript; charset=utf-8", appJS);
       if (Object.hasOwn(assets, url.pathname)) return send(res, 200, "text/javascript; charset=utf-8", assets[url.pathname]);
@@ -75,8 +87,11 @@ export async function makeServer(env = process.env, { mailer: given } = {}) {
       if (!res.headersSent) send(res, 500, "text/plain", "Something went wrong");
     }
   });
-  server.on("close", () => pool.end());
-  return { server, auth, pool };
+  server.on("close", () => {
+    clearInterval(pruning);
+    pool.end();
+  });
+  return { server, auth, pool, audit };
 }
 
 function send(res, status, type, body) {
@@ -90,11 +105,11 @@ function authorized(req, token) {
   return given.length === want.length && timingSafeEqual(given, want);
 }
 
-async function readJSON(req) {
+async function readJSON(req, most = 64 * 1024) {
   let body = "";
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > 64 * 1024) throw new Error("body too large");
+    if (body.length > most) throw new Error("body too large");
   }
   return JSON.parse(body || "{}");
 }

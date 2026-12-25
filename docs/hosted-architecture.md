@@ -437,6 +437,8 @@ The DaemonSet `geass-customer-disk` sends how full each customer's disk is: `gea
 | `GeassFleetSecretsNotEncrypted` | A customer's Secrets are not rewritten with the key after 1 hour |
 | `GeassFleetCustomerProblem` | A customer's deploy, backup, server, or cluster problem lasts 15 minutes |
 | `GeassFleetOperatorBacklog` | A customer's operator has more than 100 items waiting for 15 minutes |
+| `GeassFleetAuditRecordsLost` | An operator or the console could not store an audit record in the last hour |
+| `GeassFleetAuditRecordsWaiting` | Audit records wait to be stored for 15 minutes |
 | `GeassFleetOperatorMemoryHigh` | A customer's operator uses more than 400 MiB for 15 minutes |
 
 To send the alerts to Slack, put the webhook in a file, and run the installer with `GEASS_ALERTS_SLACK_WEBHOOK_FILE=<file>`, at install or with `--upgrade`. Without a webhook, the alerts stay in Alertmanager (port 9093 of the Service `geass-fleet-alerts`).
@@ -1116,3 +1118,29 @@ Decided: a role that the customer makes with a CloudFormation stack, and one ser
 - **Geass's own IAM user** needs only `sts:AssumeRole` on `arn:aws:iam::*:role/geass-*`. The stack is named `geass`, so CloudFormation names the role `geass-GeassRole-…`.
 - **Local Zones (2026-12-21).** The EC2 setting `zone` places a machine in an Availability Zone or a Local Zone (`pkg/compute/aws/zone.go`): Geass turns on the zone group, finds or makes a tagged `/20` subnet there in the default VPC, and uses `gp2` in a Local Zone. The console offers Lagos (`af-south-1-los-1a`), with the sizes that the AWS price list shows for it. geass-auth calls STS at `sts.us-east-1.amazonaws.com`, because credentials from the global endpoint do not work in a region that an account turns on, such as `af-south-1`. Not verified on AWS: the goke account does not have `af-south-1` turned on, so the facts about Lagos come from the AWS price list.
 - **Turning on the Region (2026-12-21).** `POST /auth/aws/check` takes the Region. For an opt-in Region it reads `account:GetRegionOptStatus` with the customer's role and calls `account:EnableRegion` if the Region is off, then answers `region: "enabling"` until AWS reports it on. The console polls every 15 s while it starts the cluster. The role template allows both calls only with `account:TargetRegion` `af-south-1`. A refusal (an old stack, or an organization policy) answers 400 with a link to AWS Regions. Checked on AWS: the signed Account call reaches AWS and a refusal parses as `AccessDeniedException` (the goke organization refuses the call itself, so turning a Region on is not verified).
+
+## Audit records (2026-12-24)
+
+The audit log says who changed what in an organization. The table `geass_audit` in the PostgreSQL of `geass-auth` holds it.
+
+| Choice | Reason |
+| --- | --- |
+| PostgreSQL of `geass-auth` | It is durable, it has backups, and all replicas use it. Customers and their servers cannot reach it. Each operator already has a credential there for its own organization. Kubernetes objects would fill the memory of a small control plane, and a metrics store is not for records. |
+| One middleware (`withAudit` in `internal/dashboard/audit.go`) | Every request passes it, so a new route is recorded without a call in its handler. `auditRoutes` only gives the action its name. Tests read the dispatchers in the code, and fail for a route without a name. |
+| Names, never values | The middleware keeps the names of the form fields, and only names that Geass knows. It reads the value of a field only when the value names a resource, such as `name`. |
+| 90 days, and 50,000 records for each organization | 100,000 test records used 53 MB with the indexes. So 200 full organizations use about 5.5 GB of the 10 GiB volume. |
+
+The dashboard and the console send records in the background (`pkg/audit`), in batches, and send again until `geass-auth` takes them. Each record has an ID, so a record that is sent twice is stored one time. These rules limit the loss of records:
+
+- A process holds at most 5,000 records. A record above that limit goes to the log of the process, and counts in `geass_audit_records_lost_total`.
+- The next record that is stored after a loss is `audit.records-lost`, with the count.
+- When a process stops, it waits up to 5 seconds to send its records. It writes the rest to its log.
+- When a process is killed, the records in its memory are lost without a trace. While `geass-auth` answers, that is less than one second of records.
+
+Triggers refuse every change of a record, and refuse a deletion that the pruning of `geass-auth` did not make. They stop mistakes. They do not stop a person who owns the database.
+
+`geass-auth` records sign-ins and changes to people itself (`auth/src/audit.js`). If it cannot store one of these records, it writes the record to its log, and no alert fires. It does not record a wrong authenticator code, a failed Google or GitHub sign-in, or a request that the rate limit stops.
+
+A request has no ID in Geass, so a record has none either.
+
+Update `geass-auth` before the operators and the console. An older `geass-auth` has no audit routes, so records wait in memory until it is updated.

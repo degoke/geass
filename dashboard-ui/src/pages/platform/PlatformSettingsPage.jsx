@@ -5,6 +5,7 @@ import { AddonSettings } from "@/components/AddonSettings";
 import { AlertSettings } from "@/components/AlertSettings";
 import { AuthSettings } from "@/components/AuthSettings";
 import { UsersSettings } from "@/components/UsersSettings";
+import { AuditLog } from "@/components/AuditLog";
 import { SecretsKeySettings } from "@/components/SecretsKeySettings";
 import { RegistrySettings } from "@/components/RegistrySettings";
 import { KeyValueTable } from "@/components/geass-ui";
@@ -140,6 +141,7 @@ export function PlatformSettingsPage({ data, page, reload }) {
       </SettingsSection>
     );
   }
+  if (page === "audit") return <AuditLog mutable={canMutate(data)} projects={list(data, "projects")} />;
   if (page === "registry") {
     return (
       <SettingsSection title="Registry" flat>
