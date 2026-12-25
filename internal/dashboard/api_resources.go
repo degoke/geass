@@ -34,6 +34,7 @@ var fixedReadRoutes = map[string]func(s *Server, w http.ResponseWriter, r *http.
 	"/api/token":                     (*Server).handleAPIToken,
 	"/api/token/services":            (*Server).handleAPITokenServices,
 	"/api/tokens":                    (*Server).handleAPITokensList,
+	"/api/tokens/scopes":             (*Server).handleAPITokenScopes,
 	"/api/users":                     (*Server).handleAPIUsersList,
 	"/api/usage":                     (*Server).handleAPIUsage,
 	"/api/servers":                   (*Server).handleAPIServers,

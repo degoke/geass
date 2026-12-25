@@ -9,7 +9,7 @@ import { alertUser, alertError } from "@/lib/notify";
 import { publicOrigin } from "@/lib/transport";
 import { formatRelativeTime } from "@/lib/services";
 import { SettingsSection } from "@/layout/SettingsShell";
-import { Button, Field, Input, Muted, Select } from "@/components/geass-ui";
+import { Button, Checkbox, Field, Input, Muted, Select } from "@/components/geass-ui";
 
 const EXPIRY_OPTIONS = [
   { value: "30", label: "30 days" },
@@ -18,11 +18,17 @@ const EXPIRY_OPTIONS = [
   { value: "0", label: "No expiration" },
 ];
 
+const SCOPED = "scoped";
+
 const ROLE_OPTIONS = [
+  { value: SCOPED, label: "Selected scopes" },
   { value: "viewer", label: "Read only" },
   { value: "observer", label: "Read only, with logs" },
   { value: "admin", label: "Full access" },
 ];
+
+/** What the dashboard calls the things that scopes are about, where the name is not the same. */
+const SCOPE_LABELS = { apps: "Services", compute: "Servers and clouds" };
 
 const ROLE_LABELS = { admin: "Full access", observer: "Read only, with logs", viewer: "Read only" };
 
@@ -34,6 +40,80 @@ function placeOf(token, names) {
   return ` · ${token.workspace ? `${org} / ${names.workspaces[token.workspace] || token.workspace}` : org}`;
 }
 
+function projectLabel(project) {
+  return project.spec?.displayName || resourceDisplayName(project);
+}
+
+/** The projects that a scoped token is limited to. */
+function reachOf(token, projects) {
+  if (token.onlyCreated) return "Projects it creates";
+  if (!token.projects?.length) return "All projects";
+  return token.projects.map((grant) => {
+    const [name, environment] = grant.split("/");
+    const project = projects.find((item) => resourceName(item) === name);
+    const label = project ? projectLabel(project) : name;
+    return environment ? `${label} / ${environment}` : label;
+  }).join(", ");
+}
+
+/** The scopes to select from, one row for each thing they are about. */
+function ScopePicker({ scopes, value, onChange }) {
+  const groups = new Map();
+  for (const scope of scopes) {
+    const [resource, action] = scope.name.split(":");
+    if (!groups.has(resource)) groups.set(resource, []);
+    groups.get(resource).push({ ...scope, action });
+  }
+  return (
+    <Checkbox.Group value={value} onChange={onChange}>
+      <div className="rw-scope-grid" role="group" aria-label="Scopes">
+        {[...groups].map(([resource, items]) => (
+          <div className="rw-scope-row" key={resource}>
+            <span>{SCOPE_LABELS[resource] || resource[0].toUpperCase() + resource.slice(1)}</span>
+            <Group gap="md">
+              {items.map((scope) => (
+                <Checkbox key={scope.name} size="xs" value={scope.name} label={scope.action} aria-label={scope.name} title={scope.description} />
+              ))}
+            </Group>
+          </div>
+        ))}
+      </div>
+    </Checkbox.Group>
+  );
+}
+
+/** Projects to select, each as a whole or some of its environments. A grant is "project" or "project/environment". */
+function ProjectPicker({ projects, value, onChange }) {
+  if (!projects.length) return <Muted size="sm">No projects yet.</Muted>;
+  return (
+    <Checkbox.Group value={value} onChange={onChange}>
+      <div className="rw-scope-grid" role="group" aria-label="Projects">
+        {projects.map((project) => {
+          const name = resourceName(project);
+          const label = projectLabel(project);
+          return (
+            <div className="rw-scope-row" key={name}>
+              <Checkbox size="xs" value={name} label={label} />
+              <Group gap="md">
+                {(project.spec?.environments || []).map((environment) => (
+                  <Checkbox
+                    key={environment}
+                    size="xs"
+                    value={`${name}/${environment}`}
+                    label={environment}
+                    aria-label={`${label} ${environment}`}
+                    disabled={value.includes(name)}
+                  />
+                ))}
+              </Group>
+            </div>
+          );
+        })}
+      </div>
+    </Checkbox.Group>
+  );
+}
+
 function describeToken(token, projects, names) {
   if (token.scope === "service") {
     return `Deploy hook · ${token.app} · ${token.environment}`;
@@ -41,6 +121,10 @@ function describeToken(token, projects, names) {
   if (token.scope === "project") {
     const project = projects.find((item) => resourceName(item) === token.project);
     return `Project ${project ? project.spec?.displayName || resourceDisplayName(project) : token.project} · ${token.environment}`;
+  }
+  if (token.scopes?.length) {
+    const count = `${token.scopes.length} ${token.scopes.length === 1 ? "scope" : "scopes"}`;
+    return `Workspace · ${count} · ${reachOf(token, projects)}${placeOf(token, names)}`;
   }
   return `Workspace · ${ROLE_LABELS[token.role] || "Read only"}${placeOf(token, names)}`;
 }
@@ -85,6 +169,31 @@ function usePlaces({ data, enabled }) {
   }, [scopes, platform, session.org, session.workspace, orgs.data]);
 }
 
+const REACH_OPTIONS = [
+  { value: "all", label: "All projects" },
+  { value: "projects", label: "Selected projects" },
+  { value: "created", label: "Only projects it creates" },
+];
+
+/** What can be selected for a new token: the platform's own scopes are only for a token of the whole platform. */
+function scopeChoices(all, editing, wholePlatform) {
+  return all.filter((scope) => (!scope.platform || (wholePlatform && !editing.place)) && (!scope.whole || editing.reach === "all"));
+}
+
+/** The form fields of a token's scopes and of the projects it is limited to. */
+function scopeFields(editing, choices, projects) {
+  const names = projects.map(resourceName);
+  const grants = editing.projects.filter((grant) => {
+    const [name, environment] = grant.split("/");
+    return names.includes(name) && !(environment && editing.projects.includes(name));
+  });
+  return {
+    scopes: editing.scopes.filter((name) => choices.some((scope) => scope.name === name)),
+    ...(editing.reach === "projects" ? { projects: grants } : {}),
+    ...(editing.reach === "created" ? { onlyCreated: "on" } : {}),
+  };
+}
+
 /** The form fields that say where a token acts, from a picked place "org|workspace". Empty is the maker's own. */
 function placeFields(place) {
   if (!place) return {};
@@ -115,10 +224,23 @@ export function ApiTokens({ title, scope, project, projects = [], mutable, data 
     refetchOnMount: "always",
   });
   const places = usePlaces({ data, enabled: mutable && scope === "workspace" });
-  const [editing, setEditing] = useState(null); // null | { name, environment, role, expires, place }
+  const [editing, setEditing] = useState(null); // null | { name, environment, role, expires, place, scopes, reach, projects }
   const [created, setCreated] = useState(null); // { token, item }
   const [revoking, setRevoking] = useState(null);
   const [busy, setBusy] = useState(false);
+
+  const scopes = useQuery({
+    queryKey: ["api-token-scopes"],
+    queryFn: () => api("/api/tokens/scopes"),
+    enabled: mutable && scope === "workspace" && editing?.role === SCOPED,
+  });
+  const scoped = scope === "workspace" && editing?.role === SCOPED;
+  const choices = scoped ? scopeChoices(scopes.data?.items || [], editing, isPlatformSession(data) || !sessionScopes(data).length) : [];
+  const [placeOrg, placeWorkspace] = (editing?.place || "").split("|");
+  const reachable = projects.filter((item) =>
+    (!placeOrg || item.spec?.org === placeOrg) && (!placeWorkspace || item.spec?.workspace === placeWorkspace));
+  const chosen = scoped ? scopeFields(editing, choices, reachable) : null;
+  const incomplete = scoped && (!chosen.scopes.length || (editing.reach === "projects" && !chosen.projects.length));
 
   const items = (tokens.data?.items || []).filter((item) => scope === "workspace" || item.scope === "project" || item.scope === "service");
 
@@ -130,7 +252,7 @@ export function ApiTokens({ title, scope, project, projects = [], mutable, data 
         name: editing.name,
         scope,
         expiresInDays: editing.expires,
-        ...(scope === "project" ? { project: projectName, environment: editing.environment } : { role: editing.role, ...placeFields(editing.place) }),
+        ...(scope === "project" ? { project: projectName, environment: editing.environment } : { ...(scoped ? chosen : { role: editing.role }), ...placeFields(editing.place) }),
       });
       setEditing(null);
       setCreated(result);
@@ -166,12 +288,12 @@ export function ApiTokens({ title, scope, project, projects = [], mutable, data 
   const origin = publicOrigin() || "https://geass.example.com";
   const usage = created?.item?.scope === "project"
     ? `export GEASS_TOKEN=${created.token}\ncurl -X POST -H "Authorization: Bearer $GEASS_TOKEN" ${origin}/api/token/deploy`
-    : `export GEASS_TOKEN=${created?.token}\ncurl -H "Authorization: Bearer $GEASS_TOKEN" ${origin}/api/bootstrap`;
+    : `export GEASS_TOKEN=${created?.token}\ncurl -H "Authorization: Bearer $GEASS_TOKEN" ${origin}/api/v1/me`;
 
   const newToken = mutable ? (
     <Button
       leftSection={<Plus size={14} />}
-      onClick={() => setEditing({ name: "", environment: environments[0] || "", role: "viewer", expires: "90", place: "" })}
+      onClick={() => setEditing({ name: "", environment: environments[0] || "", role: "viewer", expires: "90", place: "", scopes: [], reach: "all", projects: [] })}
     >
       New token
     </Button>
@@ -218,7 +340,7 @@ export function ApiTokens({ title, scope, project, projects = [], mutable, data 
         <Muted size="sm" className="rw-settings-empty-inline">No tokens yet.</Muted>
       )}
 
-      <Modal opened={Boolean(editing)} onClose={() => { if (!busy) setEditing(null); }} title="New API token" centered>
+      <Modal opened={Boolean(editing)} onClose={() => { if (!busy) setEditing(null); }} title="New API token" centered size={scoped ? "lg" : "md"}>
         {editing ? (
           <form onSubmit={create}>
             <Stack gap="sm">
@@ -243,7 +365,7 @@ export function ApiTokens({ title, scope, project, projects = [], mutable, data 
                   </Select>
                 </Field>
               ) : (
-                <Field label="Access" description="With logs also reads logs and variable names.">
+                <Field label="Access" description={scoped ? "" : "With logs also reads logs and variable names."}>
                   <Select
                     value={editing.role}
                     aria-label="Token access"
@@ -253,6 +375,27 @@ export function ApiTokens({ title, scope, project, projects = [], mutable, data 
                   </Select>
                 </Field>
               )}
+              {scoped && scopes.isError ? <Muted size="sm">{scopes.error.message}</Muted> : null}
+              {scoped ? (
+                <Field label="Projects">
+                  <Select
+                    value={editing.reach}
+                    aria-label="Token projects"
+                    onChange={(event) => setEditing({ ...editing, reach: event.target.value })}
+                  >
+                    {REACH_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  </Select>
+                </Field>
+              ) : null}
+              {scoped && editing.reach === "projects" ? (
+                <ProjectPicker projects={reachable} value={editing.projects} onChange={(next) => setEditing({ ...editing, projects: next })} />
+              ) : null}
+              {scoped ? (
+                <ScopePicker scopes={choices} value={editing.scopes} onChange={(next) => setEditing({ ...editing, scopes: next })} />
+              ) : null}
+              {scoped && editing.reach === "created" && !chosen.scopes.includes("projects:write") ? (
+                <Muted size="sm">Select write for Projects, or the token cannot create a project.</Muted>
+              ) : null}
               {scope === "workspace" && places.options.length > 1 ? (
                 <Field label="Acts in">
                   <Select
@@ -275,7 +418,7 @@ export function ApiTokens({ title, scope, project, projects = [], mutable, data 
               </Field>
               <Group justify="flex-end" gap="sm">
                 <Button type="button" variant="outline" disabled={busy} onClick={() => setEditing(null)}>Cancel</Button>
-                <Button type="submit" loading={busy}>Create token</Button>
+                <Button type="submit" loading={busy} disabled={incomplete}>Create token</Button>
               </Group>
             </Stack>
           </form>

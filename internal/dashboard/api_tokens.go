@@ -219,6 +219,7 @@ func (s *Server) createAPIToken(ctx context.Context, request apitokens.Request, 
 			return "", apitokens.Record{}, err
 		}
 		request.Name, request.Role = normalized.Name, normalized.Role
+		request.Scopes, request.Projects = normalized.Scopes, normalized.Projects
 		records, err := remote.list(ctx)
 		if err != nil {
 			return "", apitokens.Record{}, err
@@ -449,6 +450,10 @@ type apiTokenView struct {
 	Environment string `json:"environment,omitempty"`
 	App         string `json:"app,omitempty"`
 	Role        string `json:"role"`
+	// Scopes, Projects and OnlyCreated are what a scoped token is limited to.
+	Scopes      []string `json:"scopes,omitempty" doc:"What a scoped token can do"`
+	Projects    []string `json:"projects,omitempty" doc:"The projects a scoped token is limited to, each project or project/environment"`
+	OnlyCreated bool     `json:"onlyCreated,omitempty" doc:"Whether a scoped token reaches only the projects it made"`
 	// Org and Workspace say where the token acts, when the platform has organizations. Empty is install-wide.
 	Org        string     `json:"org,omitempty"`
 	Workspace  string     `json:"workspace,omitempty"`
@@ -464,6 +469,7 @@ func viewOfToken(record apitokens.Record, now time.Time) apiTokenView {
 		ID: record.ID, Name: record.Name, Scope: record.Scope, Project: record.Project, Environment: record.Environment, App: record.App,
 		Role: record.Role, Org: record.Org, Workspace: record.Workspace, CreatedBy: record.CreatedBy, CreatedAt: record.CreatedAt, ExpiresAt: record.ExpiresAt,
 		LastUsedAt: record.LastUsedAt, Expired: record.Expired(now),
+		Scopes: record.Scopes, Projects: record.Projects, OnlyCreated: record.OnlyCreated,
 	}
 }
 
@@ -624,6 +630,9 @@ func (s *Server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
 		Environment:   strings.TrimSpace(r.FormValue("environment")),
 		App:           strings.TrimSpace(r.FormValue("app")),
 		Role:          strings.TrimSpace(r.FormValue("role")),
+		Scopes:        splitNames(r.Form["scopes"]),
+		Projects:      splitNames(r.Form["projects"]),
+		OnlyCreated:   formFlagSet(r, "onlyCreated"),
 		CreatedBy:     s.currentSession(r).Username,
 		CreatedByID:   s.currentSession(r).Identity,
 		ExpiresInDays: days,
@@ -652,6 +661,10 @@ func (s *Server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if message := s.checkTokenLimits(r.Context(), &record); message != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{dashboardLiteralError: message})
+		return
+	}
 	if record.Scope == apitokens.ScopeService {
 		app := &geassv1alpha1.GeassApp{}
 		if err := s.Client.Get(r.Context(), client.ObjectKey{Name: record.App, Namespace: systemNamespace}, app); err != nil ||
@@ -672,9 +685,44 @@ func (s *Server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
 		redirectFormInternalError(w, r, "/")
 		return
 	}
-	ctrllog.FromContext(r.Context()).Info("Created API token", "id", record.ID, "scope", record.Scope, "project", record.Project, "environment", record.Environment, "service", record.App, "createdBy", record.CreatedBy)
+	ctrllog.FromContext(r.Context()).Info("Created API token", "id", record.ID, "scope", record.Scope, "project", record.Project, "environment", record.Environment, "service", record.App,
+		"scopes", record.Scopes, "projects", record.Projects, "onlyCreated", record.OnlyCreated, "createdBy", record.CreatedBy)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "token": token, "item": viewOfToken(record, time.Now())})
+}
+
+// checkTokenLimits says what is wrong with the scopes and projects of a new token, or nothing. The person who makes it has
+// to see the projects, and only the platform's administrators can give what is the platform's.
+func (s *Server) checkTokenLimits(ctx context.Context, record *apitokens.Record) string {
+	if !isPlatformContext(ctx) || record.Org != "" {
+		for _, name := range record.Scopes {
+			if scope, _ := apitokens.FindScope(name); scope.Platform {
+				return "the scope " + name + " is only for a token of the whole platform"
+			}
+		}
+	}
+	for _, grant := range record.Projects {
+		name, environment := apitokens.SplitGrant(grant)
+		var project geassv1alpha1.GeassProject
+		if err := s.Client.Get(ctx, client.ObjectKey{Name: name, Namespace: systemNamespace}, &project); err != nil {
+			return "project " + name + " was not found"
+		}
+		if record.Org != "" && (project.Spec.Org != record.Org || record.Workspace != "" && project.Spec.Workspace != record.Workspace) {
+			return "project " + name + " is not where the token acts"
+		}
+		if environment != "" && !slices.Contains(project.Spec.Environments, environment) {
+			return "environment " + environment + " was not found in project " + name
+		}
+	}
+	return ""
+}
+
+// handleAPITokenScopes serves GET /api/tokens/scopes: what a token can be given, for the page that makes one.
+func (s *Server) handleAPITokenScopes(w http.ResponseWriter, r *http.Request) {
+	if !s.requireTokenAdmin(w, r) {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{jsonItems: apitokens.Scopes})
 }
 
 // tokenScopeFor is the organization and workspace a new token acts for. It is the creator's own scope, or a narrower one:

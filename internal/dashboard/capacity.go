@@ -80,7 +80,10 @@ type capacityIssue struct {
 	Kind string `json:"kind,omitempty"`
 }
 
-const capacityIssueNetwork = "network"
+const (
+	capacityIssueNetwork = "network"
+	capacityWarning      = "warning"
+)
 
 func (s *Server) clusterCapacity(ctx context.Context) clusterCapacity {
 	return s.clusterCapacityFor(ctx, platform.Placement{})
@@ -111,11 +114,11 @@ func (s *Server) clusterCapacityFor(ctx context.Context, placement platform.Plac
 			snapshot.HealthyNodes++
 		}
 		if reason := node.Annotations[platform.AnnotationNodeReserveOff]; reason != "" {
-			snapshot.Issues = append(snapshot.Issues, capacityIssue{Severity: "warning", Message: fmt.Sprintf(
+			snapshot.Issues = append(snapshot.Issues, capacityIssue{Severity: capacityWarning, Message: fmt.Sprintf(
 				"Server %s keeps no memory for its operating system: %s", entry.Name, reason)})
 		}
 		for _, pressure := range entry.Pressure {
-			snapshot.Issues = append(snapshot.Issues, capacityIssue{Severity: "warning", Message: fmt.Sprintf("Node %s reports %s", entry.Name, pressure)})
+			snapshot.Issues = append(snapshot.Issues, capacityIssue{Severity: capacityWarning, Message: fmt.Sprintf("Node %s reports %s", entry.Name, pressure)})
 		}
 	}
 	snapshot.Issues = append(snapshot.Issues, s.unreachableServers(ctx, snapshot.Nodes)...)
@@ -155,7 +158,7 @@ func (s *Server) clusterCapacityFor(ctx context.Context, placement platform.Plac
 			// Nothing is refused for it: a service reserves what it needs, and may use more only while there is room.
 			// It is said so that the servers running short, and the services that use more than they reserve being the
 			// first to restart, is not a surprise.
-			snapshot.Issues = append(snapshot.Issues, capacityIssue{Severity: "warning", Message: fmt.Sprintf(
+			snapshot.Issues = append(snapshot.Issues, capacityIssue{Severity: capacityWarning, Message: fmt.Sprintf(
 				"Services may use up to %s of memory between them and the servers have %s. If they all do at once, those using more than they reserved restart first",
 				snapshot.MemoryCeiling, snapshot.MemoryAllocatable)})
 		}
@@ -178,7 +181,7 @@ func (s *Server) unreachableServers(ctx context.Context, nodes []capacityNode) [
 	}
 	var issues []capacityIssue
 	for _, pair := range servernet.Unreachable(servernet.ParseReports(reports.Data), ready, time.Now()) {
-		issues = append(issues, capacityIssue{Severity: "warning", Kind: capacityIssueNetwork, Message: fmt.Sprintf(
+		issues = append(issues, capacityIssue{Severity: capacityWarning, Kind: capacityIssueNetwork, Message: fmt.Sprintf(
 			"%s and %s cannot reach each other. Open port %s/udp on one of them", pair[0], pair[1], platform.WireGuardPort)})
 	}
 	return issues

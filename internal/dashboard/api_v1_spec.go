@@ -1,17 +1,22 @@
 package dashboard
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/degoke/geass/pkg/apitokens"
 )
 
 // v1Field is a field of a request body.
 type v1Field struct {
 	Name        string
-	Type        string // string, integer, boolean, array, object
+	Type        string // string, integer, boolean, array, object (see v1FieldTypes)
 	Description string
 	Required    bool
 }
@@ -58,7 +63,7 @@ var v1Operations = []v1Operation{
 	{http.MethodPost, "/settings/registry/save", "Set where repository builds push their images. The login is optional, and is stored in a Secret. An admin only", accessAdmin, tagService, []v1Field{
 		{"repository", jsonString, "The repository images are pushed to, such as ghcr.io/acme/builds", true},
 		{formUsername, jsonString, "The registry username. Send it with password, or send neither", false},
-		{"password", jsonString, "The registry password or token. Send it in the body, never in the address", false},
+		{formPassword, jsonString, "The registry password or token. Send it in the body, never in the address", false},
 		{"keepExisting", jsonBoolean, "true to keep the saved login when username and password are empty", false},
 	}, false},
 	{http.MethodPost, "/settings/registry/clear", "Remove the registry and its saved login. Builds of services that name no registry stop until one is set. An admin only", accessAdmin, tagService, nil, false},
@@ -80,7 +85,10 @@ var v1Operations = []v1Operation{
 	{http.MethodPost, "/tokens", "Create an API token. A signed-in admin only", accessAdmin, tagAuth, []v1Field{
 		{pathNameParam, jsonString, "A label for the token", true},
 		{"scope", jsonString, "workspace, project or service (a deploy hook)", true},
-		{"role", jsonString, "For a workspace token: admin, observer or viewer", false},
+		{"role", jsonString, "For a workspace token without scopes: admin, observer or viewer", false},
+		{"scopes", jsonArray, "For a workspace token: what it can do, such as apps:deploy. The list is in x-scopes of this description", false},
+		{"projects", jsonArray, "With scopes: limit the token to these projects, each project or project/environment", false},
+		{"onlyCreated", jsonBoolean, "With scopes: limit the token to the projects it creates", false},
 		{formProject, jsonString, "For a project token or a deploy hook: the project", false},
 		{formEnvironment, jsonString, "For a project token or a deploy hook: the environment", false},
 		{"app", jsonString, "For a deploy hook (scope service): the service it deploys", false},
@@ -91,23 +99,26 @@ var v1Operations = []v1Operation{
 	{http.MethodPost, "/users", "Make a dashboard user. Without a password Geass makes one up and returns it once. The platform's administrators only. A token can make a viewer, not an admin", accessAdmin, tagAuth, []v1Field{
 		{formUsername, jsonString, "The name to sign in with: letters, digits and . _ @ + -, up to 64 characters", true},
 		{formRole, jsonString, "admin or viewer. Defaults to viewer", false},
-		{"password", jsonString, "At least 12 characters. Leave it out to have one made up", false},
+		{formPassword, jsonString, "At least 12 characters. Leave it out to have one made up", false},
 	}, false},
 	{http.MethodPost, "/users/{name}/role", "Change a user's role. The last admin cannot be made a viewer. A token can only make a viewer", accessAdmin, tagAuth, []v1Field{
 		{formRole, jsonString, "admin or viewer", true},
 	}, false},
 	{http.MethodPost, "/users/{name}/password", "Set a user's password and sign them out. Without a password Geass makes one up and returns it once. A token can reset the password of a viewer, not of an admin", accessAdmin, tagAuth, []v1Field{
-		{"password", jsonString, "At least 12 characters. Leave it out to have one made up", false},
+		{formPassword, jsonString, "At least 12 characters. Leave it out to have one made up", false},
 	}, false},
 	{http.MethodDelete, "/users/{name}", "Remove a user and sign them out. The last admin cannot be removed", accessAdmin, tagAuth, nil, false},
 	{http.MethodPost, "/users/sign-out-all", "End every dashboard session, of every user and of everyone who signed in through an identity provider, yours included. API tokens keep working", accessAdmin, tagAuth, nil, false},
 
-	{http.MethodGet, "/audit-records", "Who changed what, newest first: {items, cursor}. The query says which: from and to (times such as 2026-01-31T15:04:05Z), actor (a part of the email or the token's name), action (apps.deploy, or apps for every action on apps), project, result (succeeded, failed or refused), limit (1 to 500, 100 if not sent), and cursor (from the last page, for the next). No value that anyone sent is in a record. An admin only", accessAdmin, tagService, nil, false},
-	{http.MethodGet, "/audit-records/export", "Every audit record that the filters match, as a file. The query takes format, csv (if not sent) or jsonl, and the same filters as the list. An admin only", accessAdmin, tagService, nil, false},
+	{http.MethodGet, "/audit-records", "Who changed what, newest first. No value that anyone sent is in a record. An admin only", accessAdmin, tagService, nil, false},
+	{http.MethodGet, "/audit-records/export", "Every audit record that the filters match, as a file. An admin only", accessAdmin, tagService, nil, false},
 
 	// ---- projects ----
 	{http.MethodGet, "/projects", "List projects", accessViewer, kindProjects, nil, false},
-	{http.MethodPost, "/projects", "Create a project", accessAdmin, kindProjects, []v1Field{{formRegion, jsonString, "The region it runs in", false}}, false},
+	{http.MethodPost, "/projects", "Create a project", accessAdmin, kindProjects, []v1Field{
+		{"displayName", jsonString, "The name shown in the dashboard. Made up when it is not sent", false},
+		{formRegion, jsonString, "The region it runs in", false},
+	}, false},
 	{http.MethodGet, "/projects/{name}", "One project", accessViewer, kindProjects, nil, false},
 	{http.MethodPatch, "/projects/{name}", "Change a project's settings", accessAdmin, kindProjects, []v1Field{
 		{"displayName", jsonString, "The name shown in the dashboard", false},
@@ -164,8 +175,11 @@ var v1Operations = []v1Operation{
 		{"image", jsonString, "For an image source: the image", false},
 		{"repository", jsonString, "For a git source: owner/repo", false},
 		{"branch", jsonString, "For a git source: the branch", false},
+		{"dockerfile", jsonString, "For a git source: the path of the Dockerfile. Without one, Geass works out how to build", false},
+		{"context", jsonString, "For a git source: the directory to build", false},
+		{"waitForCI", jsonBoolean, "For a git source: wait for the checks of a commit before a deploy", false},
 		{"runtime", jsonString, "For a function: bun, node or python", false},
-		{"code", jsonString, "For a function: its source", false},
+		{jsonKeyCode, jsonString, "For a function: its source", false},
 		{"mode", jsonString, "For a function: http (a program that serves HTTP, the default) or event (a handler that is given an event)", false},
 		{"functionTriggers", jsonArray, "For a function: its schedules, each {name, schedule, path?, payload?}", false},
 		{"port", jsonInteger, "The port it serves on", false},
@@ -177,6 +191,12 @@ var v1Operations = []v1Operation{
 		{"cpuLimit", jsonString, "With cpuRequest, instead of cpu and cpuMax: the exact most CPU it may use, of any size, not below cpuRequest", false},
 		{"memoryRequest", jsonString, "With memoryLimit, instead of memory and memoryMax: the exact memory it reserves, of any size, such as 300Mi", false},
 		{"memoryLimit", jsonString, "With memoryRequest, instead of memory and memoryMax: the exact most memory it may use, of any size, not below memoryRequest", false},
+		{"replicas", jsonInteger, "How many copies run (default 1)", false},
+		{"autoscaling", jsonBoolean, "Add copies when the service is busy", false},
+		{"minReplicas", jsonInteger, "With autoscaling: the fewest copies", false},
+		{"maxReplicas", jsonInteger, "With autoscaling: the most copies", false},
+		{"targetCPU", jsonInteger, "With autoscaling: the CPU use, in percent, to stay near", false},
+		{"host", jsonString, "The main public hostname", false},
 		{"draft", jsonBoolean, "Save it as a draft to deploy later. This is what happens when neither draft nor deploy is given", false},
 		{formDeploy, jsonBoolean, "Deploy it as soon as it is saved, instead of leaving a draft. Cannot be combined with draft", false},
 	}, false},
@@ -198,6 +218,29 @@ var v1Operations = []v1Operation{
 		{"scaleToZero", jsonString, "on to stop the service when idle and start it on the next request, off to keep it running. Takes effect at once", false},
 		{"idleSeconds", jsonInteger, "How long without requests before it stops, 30 to 86400 (default 300)", false},
 		{"scaleToZeroMax", jsonInteger, "At most how many copies run when awake, 1 to 100 (default 3)", false},
+		{"repository", jsonString, "For a Git service: owner/repo", false},
+		{"branch", jsonString, "For a Git service: the branch", false},
+		{"dockerfile", jsonString, "For a Git service: the path of the Dockerfile. Without one, Geass works out how to build", false},
+		{"context", jsonString, "For a Git service: the directory to build", false},
+		{"waitForCI", jsonBoolean, "For a Git service: wait for the checks of a commit before a deploy", false},
+		{"watchPatterns", jsonString, "For a Git service: only pushes that change these paths start a build, one path on each line", false},
+		{"workingDir", jsonString, "The directory the service starts in", false},
+		{"buildCache", jsonBoolean, "Keep what a build can use again", false},
+		{"autoscaling", jsonBoolean, "Add copies when the service is busy", false},
+		{"minReplicas", jsonInteger, "With autoscaling: the fewest copies", false},
+		{"maxReplicas", jsonInteger, "With autoscaling: the most copies", false},
+		{"targetCPU", jsonInteger, "With autoscaling: the CPU use, in percent, to stay near", false},
+		{"tls", jsonBoolean, "Serve the hostname with HTTPS", false},
+		{"readinessPath", jsonString, "The path that answers when a copy is ready to take requests. An empty string removes the check", false},
+		{"readinessPort", jsonInteger, "The port of that path", false},
+		{"readinessPeriod", jsonInteger, "Seconds between two checks", false},
+		{"readinessTimeout", jsonInteger, "Seconds to wait for an answer", false},
+		{"readinessFailureThreshold", jsonInteger, "How many failures count", false},
+		{"livenessPath", jsonString, "The path that answers when a copy is still working. An empty string removes the check", false},
+		{"livenessPort", jsonInteger, "The port of that path", false},
+		{"livenessPeriod", jsonInteger, "Seconds between two checks", false},
+		{"livenessTimeout", jsonInteger, "Seconds to wait for an answer", false},
+		{"livenessFailureThreshold", jsonInteger, "How many failures count", false},
 		{"host", jsonString, "The main public hostname. Takes effect at once", false},
 		{formRoutes, jsonString, "More routes beside the main host, one host or host/path on each line. An empty string removes them. Takes effect at once", false},
 		{"command", jsonString, "The start command, split as a shell splits words: quote an argument that holds a space", false},
@@ -236,9 +279,37 @@ var v1Operations = []v1Operation{
 	{http.MethodPost, "/databases", "Create a database", accessAdmin, kindDatabases, []v1Field{
 		fieldProject, fieldEnv, {pathNameParam, jsonString, "The database's name", false},
 		{"engine", jsonString, "postgres, mysql, mariadb, redis or sqlite", true}, {"highAvailability", jsonBoolean, "Run it replicated", false},
+		{"version", jsonString, "The version of the engine. Default: the newest that Geass runs", false},
+		{"cpu", jsonString, "The CPU it reserves, one of 100m, 250m, 500m, 1 or 2", false},
+		{"memory", jsonString, "The memory it reserves, one of 128Mi, 256Mi, 512Mi, 1Gi, 2Gi or 4Gi", false},
+		{"storageSize", jsonString, "The size of its disk, such as 10Gi. It can grow and not shrink", false},
+		{"placement", jsonString, "InCluster (the default) or External, for a database that something else runs", false},
+		{"provider", jsonString, "For an external database: AWS, PlanetScale or another provider that Geass names", false},
+		{"mode", jsonString, "For an external database: Create or Connect", false},
+		{"connectionRef", jsonString, "For an external database: the cloud connection", false},
+		{"clusterSize", jsonString, "For PlanetScale: the size", false},
+		{"host", jsonString, "For a database that Geass connects to: its address", false},
+		{"port", jsonInteger, "For a database that Geass connects to: its port", false},
+		{"databaseName", jsonString, "The name of the database in the server", false},
+		{formUsername, jsonString, "For a database that Geass connects to: the user", false},
+		{formPassword, jsonString, "For a database that Geass connects to: the password. It is never returned", false},
+		{"draft", jsonBoolean, "Save it as a draft, with a made-up name when none is sent. A database always waits for a deploy", false},
 	}, false},
 	{http.MethodGet, "/databases/{name}", "One database", accessViewer, kindDatabases, nil, false},
-	{http.MethodPatch, "/databases/{name}", "Change a database's settings", accessAdmin, kindDatabases, nil, false},
+	{http.MethodPatch, "/databases/{name}", "Change a database's settings", accessAdmin, kindDatabases, []v1Field{
+		{"version", jsonString, "The version of the engine", false},
+		{"cpu", jsonString, "The CPU it reserves, one of 100m, 250m, 500m, 1 or 2", false},
+		{"memory", jsonString, "The memory it reserves, one of 128Mi, 256Mi, 512Mi, 1Gi, 2Gi or 4Gi", false},
+		{"storageSize", jsonString, "The size of its disk, such as 10Gi. It can grow and not shrink", false},
+		{"backups", jsonString, "on or off. Takes effect at once", false},
+		{"backupRetentionDays", jsonInteger, "How many days backups are kept", false},
+		{"clusterSize", jsonString, "For PlanetScale: the size, before the database is created", false},
+		{"host", jsonString, "For a database that Geass connects to: its address", false},
+		{"port", jsonInteger, "For a database that Geass connects to: its port", false},
+		{"databaseName", jsonString, "For a database that Geass connects to: the name of the database", false},
+		{formUsername, jsonString, "For a database that Geass connects to: the user", false},
+		{formPassword, jsonString, "For a database that Geass connects to: the password. It is never returned", false},
+	}, false},
 	{http.MethodDelete, "/databases/{name}", "Delete a database", accessAdmin, kindDatabases, []v1Field{fieldConfirm}, false},
 	{http.MethodPost, "/databases/{name}/deploy", "Deploy a database's pending changes", accessAdmin, kindDatabases, nil, false},
 	{http.MethodGet, "/databases/{name}/connection", "How to connect. The password and URI only with ?reveal=true, to a workspace admin", accessAdmin, kindDatabases, nil, false},
@@ -248,11 +319,20 @@ var v1Operations = []v1Operation{
 	{http.MethodGet, "/databases/{name}/runs/{run}/logs", "The output of one run", accessObserver, kindDatabases, nil, false},
 	{http.MethodPost, "/databases/restore", "Restore a backup into a new database", accessAdmin, kindDatabases, []v1Field{
 		{"archive", jsonString, "The backup archive", true}, {"restorePoint", jsonString, "The restore point", false},
+		{"time", jsonString, "Instead of a restore point, for Postgres: the moment to go back to, RFC 3339", false},
+		{formEnvironment, jsonString, "The environment of the new database. Default: the one the backup is from", false},
 	}, false},
 
 	// ---- logical databases, buckets ----
 	{http.MethodGet, "/logical-databases", "List logical databases", accessViewer, kindDatabases, nil, false},
-	{http.MethodPost, "/logical-databases", "Create a database on a shared server", accessAdmin, kindDatabases, nil, false},
+	{http.MethodPost, "/logical-databases", "Create a database on a shared server", accessAdmin, kindDatabases, []v1Field{
+		fieldProject, fieldEnv,
+		{pathNameParam, jsonString, "The name to show", false},
+		{"server", jsonString, "The ID of the database server that holds it", true},
+		{formDatabase, jsonString, "The name of the database in the server", true},
+		{"connectionLimit", jsonInteger, "The most connections at one time, 1 to 1000", false},
+		{"draft", jsonBoolean, "Make up what is not sent, except the server", false},
+	}, false},
 	{http.MethodGet, "/logical-databases/{name}", "One logical database", accessViewer, kindDatabases, nil, false},
 	{http.MethodDelete, "/logical-databases/{name}", "Delete a logical database", accessAdmin, kindDatabases, []v1Field{fieldConfirm}, false},
 	{http.MethodGet, "/logical-databases/{name}/connection", "How to connect, as for a database", accessAdmin, kindDatabases, nil, false},
@@ -260,8 +340,22 @@ var v1Operations = []v1Operation{
 	{http.MethodGet, "/logical-databases/{name}/runs", "The runs that create and remove the logical database", accessObserver, kindDatabases, nil, false},
 	{http.MethodGet, "/logical-databases/{name}/runs/{run}/logs", "The output of one run", accessObserver, kindDatabases, nil, false},
 	{http.MethodGet, "/object-stores", "List buckets", accessViewer, kindObjectStores, nil, false},
-	{http.MethodPost, "/object-stores", "Create a bucket", accessAdmin, kindObjectStores, nil, false},
+	{http.MethodPost, "/object-stores", "Create a bucket", accessAdmin, kindObjectStores, []v1Field{
+		fieldProject, fieldEnv,
+		{pathNameParam, jsonString, "The name to show", false},
+		{"bucket", jsonString, "The name of the bucket. Default: the name", false},
+		{"placement", jsonString, "InCluster (the default) or External, for a bucket at AWS", false},
+		{"region", jsonString, "For an external bucket: its region", false},
+		{"connectionRef", jsonString, "For an external bucket: the cloud connection", false},
+		{"createBucket", jsonBoolean, "For an external bucket: create it, and not only connect to it", false},
+		{"draft", jsonBoolean, "Save it without a bucket name, to finish later", false},
+	}, false},
 	{http.MethodGet, "/object-stores/{name}", "One bucket", accessViewer, kindObjectStores, nil, false},
+	{http.MethodPatch, "/object-stores/{name}", "Change a bucket's settings", accessAdmin, kindObjectStores, []v1Field{
+		{"bucket", jsonString, "The name of the bucket", false},
+		{"connectionRef", jsonString, "For an external bucket: the cloud connection", false},
+	}, false},
+	{http.MethodPost, "/object-stores/{name}/deploy", "Deploy a bucket's pending changes", accessAdmin, kindObjectStores, nil, false},
 	{http.MethodGet, "/object-stores/{name}/events", "What the cluster reported about the bucket", accessObserver, kindObjectStores, nil, false},
 	{http.MethodDelete, "/object-stores/{name}", "Delete a bucket", accessAdmin, kindObjectStores, []v1Field{fieldConfirm}, false},
 
@@ -305,7 +399,7 @@ var v1Operations = []v1Operation{
 		{"image", jsonString, "The operating system image. Default: the cloud's Ubuntu 24.04", false},
 		{"spot", jsonBoolean, "Use the cloud's cheaper machines that it may take back", false},
 		{"addressType", jsonString, "Public (the default) or Private", false},
-		{"settings", jsonString, "Settings of the cloud (a subnet, a firewall), as a JSON object", false},
+		{formPoolSettings, jsonObject, "Settings of the cloud (a subnet, a firewall)", false},
 		{"placementRegion", jsonString, "The region the nodes carry, for placing projects", false},
 		{"placementZone", jsonString, "The site the nodes carry", false},
 		{"tags", jsonArray, "Node tags the nodes carry", false},
@@ -339,7 +433,7 @@ var v1Operations = []v1Operation{
 		{formRegion, jsonString, "For a cloud: its region", false},
 		{"size", jsonString, "For a cloud: the machine size", false},
 		{"image", jsonString, "For a cloud: the image", false},
-		{"settings", jsonString, "For a cloud: its settings as a JSON object", false},
+		{formPoolSettings, jsonObject, "For a cloud: its settings", false},
 		{"address", jsonString, "For a server you have: where Geass reaches it over SSH", false},
 		{"sshUser", jsonString, "For a server you have: a user that is root or can sudo without a password", false},
 		{"sshPort", jsonInteger, "For a server you have: the SSH port (default 22)", false},
@@ -366,7 +460,13 @@ var v1Operations = []v1Operation{
 
 	// ---- templates ----
 	{http.MethodGet, "/templates", "Catalog and saved templates", accessObserver, tagTemplates, nil, false},
-	{http.MethodPost, "/templates/{id}/deploy", "Deploy a template into an environment", accessAdmin, tagTemplates, []v1Field{fieldProject, fieldEnv}, false},
+	{http.MethodPost, "/templates", "Save an environment of a project as a template. The values of secrets are left out", accessAdmin, tagTemplates, []v1Field{
+		fieldProject, fieldEnv,
+		{pathNameParam, jsonString, "The name of the template", true},
+		{schemaDescription, jsonString, "What it is for", false},
+	}, false},
+	{http.MethodDelete, "/templates/{id}", "Delete a saved template", accessAdmin, tagTemplates, nil, false},
+	{http.MethodPost, "/templates/{id}/deploy", "Make the resources of a template in an environment, as drafts. Deploy the environment to start them", accessAdmin, tagTemplates, []v1Field{fieldProject, fieldEnv}, false},
 
 	// ---- for project tokens ----
 	{http.MethodGet, "/token/services", "The services a project token can deploy, and whether they are ready", accessProject, tagTokens, nil, false},
@@ -377,6 +477,14 @@ var pathParameter = regexp.MustCompile(`\{([^}]+)\}`)
 
 // v1OpenAPI is the API described in OpenAPI 3.
 func v1OpenAPI() map[string]any {
+	schemas := newV1Schemas()
+	schemas.byName["Error"] = map[string]any{
+		schemaType: jsonObject, "required": []string{dashboardLiteralError, jsonKeyCode},
+		"properties": map[string]any{
+			dashboardLiteralError: map[string]any{schemaType: jsonString, schemaDescription: "What went wrong, for a person"},
+			jsonKeyCode:           map[string]any{schemaType: jsonString, schemaDescription: "What went wrong, for a program, such as not_found"},
+		},
+	}
 	paths := map[string]map[string]any{}
 	for _, operation := range v1Operations {
 		item := paths[operation.Path]
@@ -384,83 +492,116 @@ func v1OpenAPI() map[string]any {
 			item = map[string]any{}
 			paths[operation.Path] = item
 		}
-		item[strings.ToLower(operation.Method)] = operationObject(operation)
+		item[strings.ToLower(operation.Method)] = operationObject(operation, schemas)
 	}
-	out := map[string]any{}
-	for path, item := range paths {
-		out[path] = item
+	scopes := make([]any, 0, len(apitokens.Scopes))
+	for _, scope := range apitokens.Scopes {
+		scopes = append(scopes, map[string]any{pathNameParam: scope.Name, schemaDescription: scope.Description, "platform": scope.Platform, "whole": scope.Whole})
 	}
 	return map[string]any{
 		"openapi": "3.0.3",
 		"info": map[string]any{
-			"title":       "Geass API",
-			"version":     "1",
-			"description": "Deploy and run services, databases and buckets. Send `Authorization: Bearer <token>`, with a body of JSON. Every error is {\"error\": \"...\", \"code\": \"...\"}.",
+			"title":           "Geass API",
+			"version":         "1",
+			schemaDescription: "Deploy and run services, databases and buckets. Send `Authorization: Bearer <token>`, with a body of JSON. Every error is {\"error\": \"...\", \"code\": \"...\"}. New fields can appear in an answer at any time, so ignore the ones you do not know.",
 		},
-		"servers":    []map[string]string{{"url": "/api/v1"}},
-		"security":   []map[string][]string{{"bearer": {}}},
-		"components": map[string]any{"securitySchemes": map[string]any{"bearer": map[string]any{"type": "http", "scheme": "bearer"}}},
-		"paths":      out,
+		"servers":  []map[string]string{{"url": "/api/v1"}},
+		"security": []map[string][]string{{"bearer": {}}},
+		"components": map[string]any{
+			"securitySchemes": map[string]any{"bearer": map[string]any{schemaType: "http", "scheme": "bearer"}},
+			"schemas":         schemas.byName,
+		},
+		"x-scopes": scopes,
+		"paths":    paths,
 	}
 }
 
-func operationObject(operation v1Operation) map[string]any {
+// APIDescription is the OpenAPI description as it is kept in api/openapi/v1.json, where the compatibility check and the
+// SDKs read it.
+func APIDescription() ([]byte, error) {
+	raw, err := json.MarshalIndent(v1OpenAPI(), "", "  ")
+	return append(raw, '\n'), err
+}
+
+func operationObject(operation v1Operation, schemas *v1Schemas) map[string]any {
+	contract := operation.contract()
 	object := map[string]any{
 		"summary":     operation.Summary,
 		"tags":        []string{operation.Tag},
 		"operationId": operationID(operation),
 		"x-access":    operation.Access,
-		"responses":   responses(operation),
+		"responses":   responses(operation, schemas),
 	}
 	if action := auditNameOfOperation(operation); action != "" {
 		object["x-audit-action"] = action
 	}
-	matches := pathParameter.FindAllStringSubmatch(operation.Path, -1)
-	parameters := make([]map[string]any, 0, len(matches))
-	for _, match := range matches {
-		parameters = append(parameters, map[string]any{pathNameParam: match[1], "in": "path", "required": true, "schema": map[string]string{"type": "string"}})
+	if contract.Scope != anyToken && contract.Scope != noScopedToken {
+		object["x-scope"] = contract.Scope
+	}
+	parameters := make([]map[string]any, 0, len(contract.Query)+1)
+	for _, match := range pathParameter.FindAllStringSubmatch(operation.Path, -1) {
+		parameters = append(parameters, map[string]any{pathNameParam: match[1], "in": "path", "required": true, "schema": map[string]any{schemaType: jsonString}})
+	}
+	for _, field := range contract.Query {
+		parameters = append(parameters, map[string]any{
+			pathNameParam: field.Name, "in": "query", "required": field.Required, schemaDescription: field.Description, "schema": map[string]any{schemaType: field.Type},
+		})
 	}
 	if len(parameters) > 0 {
 		object["parameters"] = parameters
 	}
-	if operation.Access == "public" {
+	if operation.Access == accessPublic {
 		object["security"] = []map[string][]string{}
 	}
 	if len(operation.Fields) > 0 {
 		properties := map[string]any{}
 		var required []string
 		for _, field := range operation.Fields {
-			properties[field.Name] = fieldSchema(field)
+			properties[field.Name] = fieldSchema(field, schemas)
 			if field.Required {
 				required = append(required, field.Name)
 			}
 		}
-		schema := map[string]any{"type": "object", "properties": properties}
+		schema := map[string]any{schemaType: jsonObject, "properties": properties}
 		if len(required) > 0 {
 			slices.Sort(required)
 			schema["required"] = required
+		}
+		if contract.OpenBody {
+			schema["additionalProperties"] = true
 		}
 		object["requestBody"] = map[string]any{"required": len(required) > 0, "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
 	}
 	return object
 }
 
-func fieldSchema(field v1Field) map[string]any {
-	schema := map[string]any{"type": field.Type, "description": field.Description}
-	if field.Type == jsonArray {
-		schema["items"] = map[string]string{"type": "string"}
+func fieldSchema(field v1Field, schemas *v1Schemas) map[string]any {
+	schema := map[string]any{schemaType: field.Type}
+	if t, ok := v1FieldTypes[field.Name]; ok {
+		schema = schemas.of(t)
+	} else if field.Type == jsonArray {
+		schema["items"] = map[string]any{schemaType: jsonString}
 	}
+	schema[schemaDescription] = field.Description
 	return schema
 }
 
-func responses(operation v1Operation) map[string]any {
-	ok := map[string]any{"description": "Success"}
+func responses(operation v1Operation, schemas *v1Schemas) map[string]any {
+	contract := operation.contract()
+	media, description := "application/json", "Success"
 	if operation.Stream {
-		ok = map[string]any{"description": "A stream of server-sent events", "content": map[string]any{"text/event-stream": map[string]any{"schema": map[string]string{"type": "string"}}}}
+		media, description = "text/event-stream", "A stream of server-sent events. The data of each is JSON of this shape"
 	}
-	out := map[string]any{"200": ok}
-	for _, status := range []string{"400", "401", "403", "404"} {
-		out[status] = map[string]any{"description": "An error: {\"error\": \"...\", \"code\": \"...\"}"}
+	schema := schemas.of(reflect.TypeOf(contract.Reply))
+	if contract.File != "" {
+		media, description, schema = contract.File, "A file", map[string]any{schemaType: jsonString}
+	}
+	out := map[string]any{strconv.Itoa(cmp.Or(contract.Status, http.StatusOK)): map[string]any{
+		schemaDescription: description, "content": map[string]any{media: map[string]any{"schema": schema}},
+	}}
+	failure := map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/Error"}}}
+	for _, status := range []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound} {
+		out[strconv.Itoa(status)] = map[string]any{schemaDescription: http.StatusText(status), "content": failure}
 	}
 	return out
 }

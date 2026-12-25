@@ -39,6 +39,7 @@ const (
 	jsonBoolean = "boolean"
 	jsonInteger = "integer"
 	jsonArray   = "array"
+	jsonObject  = "object"
 	// jsonItems is the key a list is answered under.
 	jsonItems = "items"
 

@@ -35,3 +35,6 @@ const (
 	// DashboardSessionCookie is the HttpOnly session cookie name.
 	DashboardSessionCookie = "geass_session"
 )
+
+// AnnotationCreatedByToken is the id of the API token that made a project, when that token reaches only what it made.
+const AnnotationCreatedByToken = "geass.dev/created-by-token"

@@ -17,9 +17,9 @@ event expiresInDays exposure fallbackRegions fallbackSizes folder from functionC
 functionTriggers highAvailability host id idleSeconds idpID image insecure inventory inventoryKey isolation issuer
 keepExisting keepKey keepPassword keepProjectId keepSecret key kind knownHosts livenessFailureThreshold livenessPath
 livenessPeriod livenessPort livenessTimeout maxNodes maxOpen maxProjects maxReplicas maxScaleUp memory memoryLimit
-memoryMax memoryRequest metrics minNodeLifetimeMinutes minNodes minReplicas mode name notifyResolved number org
+memoryMax memoryRequest metrics minNodeLifetimeMinutes minNodes minReplicas mode name notifyResolved number onlyCreated org
 organization orgsClaim orphanPolicy password placement placementRegion placementZone platformClaim platformValues pods
-port privateKey profile project projectCpu projectMemory projectPods projectStorage provider publicKey purposes query
+port privateKey profile project projectCpu projectMemory projectPods projectStorage projects provider publicKey purposes query
 quotaCPU quotaMemory quotaPods quotaStorage readinessFailureThreshold readinessPath readinessPeriod readinessPort
 readinessTimeout recipients refreshMinutes region registryPassword registryUsername remove removeRegistryLogin
 replicas repository requireClaim requiredTags reserved reservedTags restorePoint retentionDays revision revokeTokens

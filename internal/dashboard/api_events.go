@@ -38,6 +38,8 @@ type DashboardStreamEvent struct {
 type eventAudience struct {
 	platformOnly            bool
 	org, workspace, project string
+	// createdBy is the token that made the project, and environment where in the project it happened, if it is known.
+	createdBy, environment string
 	// orgLevel says the event is about something that belongs to the organization as a whole, a shared database server
 	// or a connection, and no project.
 	orgLevel bool
@@ -55,7 +57,11 @@ func (a eventAudience) reaches(tenant Tenant) bool {
 	if a.platformOnly || a.project == "" {
 		return false
 	}
-	return tenant.seesOwner(a.org, a.workspace, a.project)
+	if !tenant.seesOwner(a.org, a.workspace, a.project, a.createdBy) {
+		return false
+	}
+	// What happened in the project as a whole, or where is not known, is told to whoever has all of it.
+	return tenant.seesEnvironment(a.project, a.environment)
 }
 
 type eventSubscriber struct {
@@ -177,9 +183,11 @@ func (s *Server) audienceOf(obj client.Object) eventAudience {
 		return eventAudience{org: who.org, orgLevel: true}
 	}
 	if project, ok := obj.(*geassv1alpha1.GeassProject); ok {
-		return eventAudience{org: project.Spec.Org, workspace: project.Spec.Workspace, project: project.Name}
+		return eventAudience{org: project.Spec.Org, workspace: project.Spec.Workspace, project: project.Name, createdBy: createdByToken(project)}
 	}
-	return s.projectAudience(who.project)
+	audience := s.projectAudience(who.project)
+	audience.environment, _ = environmentOf(obj)
+	return audience
 }
 
 // projectAudience is the audience of what happens in a project, which is the project's organization and workspace.
@@ -188,7 +196,7 @@ func (s *Server) projectAudience(name string) eventAudience {
 	if s.Client == nil || s.Client.Get(asSystem(context.Background()), client.ObjectKey{Name: name, Namespace: systemNamespace}, &project) != nil {
 		return eventAudience{platformOnly: true}
 	}
-	return eventAudience{org: project.Spec.Org, workspace: project.Spec.Workspace, project: name}
+	return eventAudience{org: project.Spec.Org, workspace: project.Spec.Workspace, project: name, createdBy: createdByToken(&project)}
 }
 
 // notifyChangeIn tells whoever sees the project that something in it changed.

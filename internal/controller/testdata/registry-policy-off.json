@@ -69,6 +69,19 @@
       },
       "spec": {
         "backoffLimit": 2,
+        "podFailurePolicy": {
+          "rules": [
+            {
+              "action": "FailJob",
+              "onExitCodes": {
+                "operator": "In",
+                "values": [
+                  137
+                ]
+              }
+            }
+          ]
+        },
         "template": {
           "metadata": {},
           "spec": {
@@ -83,7 +96,16 @@
                 ],
                 "image": "gcr.io/kaniko-project/executor:v1.23.2",
                 "name": "kaniko",
-                "resources": {},
+                "resources": {
+                  "limits": {
+                    "cpu": "1",
+                    "memory": "1Gi"
+                  },
+                  "requests": {
+                    "cpu": "100m",
+                    "memory": "128Mi"
+                  }
+                },
                 "terminationMessagePath": "/dev/termination-log",
                 "volumeMounts": [
                   {
@@ -126,7 +148,16 @@
                 ],
                 "image": "alpine/git:latest",
                 "name": "git",
-                "resources": {},
+                "resources": {
+                  "limits": {
+                    "cpu": "1",
+                    "memory": "1Gi"
+                  },
+                  "requests": {
+                    "cpu": "100m",
+                    "memory": "128Mi"
+                  }
+                },
                 "volumeMounts": [
                   {
                     "mountPath": "/workspace",
@@ -272,6 +303,19 @@
       },
       "spec": {
         "backoffLimit": 2,
+        "podFailurePolicy": {
+          "rules": [
+            {
+              "action": "FailJob",
+              "onExitCodes": {
+                "operator": "In",
+                "values": [
+                  137
+                ]
+              }
+            }
+          ]
+        },
         "template": {
           "metadata": {},
           "spec": {
@@ -286,7 +330,16 @@
                 ],
                 "image": "gcr.io/kaniko-project/executor:v1.23.2",
                 "name": "kaniko",
-                "resources": {},
+                "resources": {
+                  "limits": {
+                    "cpu": "1",
+                    "memory": "1Gi"
+                  },
+                  "requests": {
+                    "cpu": "100m",
+                    "memory": "128Mi"
+                  }
+                },
                 "terminationMessagePath": "/dev/termination-log",
                 "volumeMounts": [
                   {
@@ -329,7 +382,16 @@
                 ],
                 "image": "alpine/git:latest",
                 "name": "git",
-                "resources": {},
+                "resources": {
+                  "limits": {
+                    "cpu": "1",
+                    "memory": "1Gi"
+                  },
+                  "requests": {
+                    "cpu": "100m",
+                    "memory": "128Mi"
+                  }
+                },
                 "volumeMounts": [
                   {
                     "mountPath": "/workspace",

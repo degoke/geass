@@ -75,6 +75,34 @@ jobs:
       - name: Check the CRDs are compatible with the baseline release
         run: make crd-compat
 
+      - name: Check the API is compatible with the baseline release
+        run: make api-compat
+
+  # The SDKs run on their own, and against the real handlers of the API.
+  sdk:
+    permissions:
+      contents: read
+    name: SDKs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Test the SDKs
+        run: make sdk-test
+
   # The dashboard is also a package that another app mounts (docs/development.md, "The dashboard as a library"): its tests
   # run here, and so does the library build, which the operator's own build does not need.
   dashboard-ui:

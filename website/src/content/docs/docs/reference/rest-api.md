@@ -4,14 +4,14 @@ description: "The Geass HTTP API at /api/v1: authentication, errors, every route
 ---
 
 Geass serves an HTTP API next to the dashboard, at `/api/v1`. The API is for scripts, CI, the
-[`geass` command line](/docs/guides/command-line/), and the [MCP server](/docs/guides/mcp-server/). It takes JSON, it
-gives every error in one shape, and an OpenAPI document describes it.
+[`geass` command line](/docs/guides/command-line/), the [MCP server](/docs/guides/mcp-server/), and the
+[Go and TypeScript SDKs](/docs/guides/sdks/). It takes JSON, it gives every error in one shape, and an OpenAPI document
+describes it.
 
 To call the API, use a workspace or project [API token](/docs/guides/users-and-tokens/), or a signed-in session.
 
 :::note
-`/api/v1` is the version of the API. The fields that it returns inside `spec` and `status` can still change between
-releases.
+The fields of each request and each answer are documented and stable. See [Stability](#stability).
 :::
 
 ## Routes outside `/api/v1`
@@ -56,6 +56,7 @@ The schedules of a function are not live. They start with the next deploy. See
 | `admin` (a user, or a workspace token) | Everything, except that only a signed-in admin's session, not a token, can manage tokens and approve device codes |
 | `observer` (a workspace token) | Read everything a viewer can, and also logs, replicas, deploy logs, variable names, and the other reads marked **Observer** below. Cannot change anything |
 | `viewer` (a user, or a workspace token) | Read the redacted overview. Cannot read logs, variables, or other sensitive reads, and cannot change anything |
+| A workspace token with scopes | The operations that its scopes name, in the projects that it reaches. See [Tokens with scopes](/docs/guides/users-and-tokens/#tokens-with-scopes) |
 | Project token | The routes in [Project tokens on /api/v1](#project-tokens-on-apiv1), for services in its own environment |
 
 Some tables have an **Access** column. In that column:
@@ -82,6 +83,7 @@ whichever layer produced the error:
 | `400` | `invalid_request` | The request is invalid, a rule refused it, or your servers lack capacity. `error` says why. A body that is not a JSON object, or a verb with no mapping (`there is no PUT /api/v1/nodes/...`), also gets this code |
 | `401` | `unauthenticated` | No valid session or token: `authentication required` or `invalid or expired API token` |
 | `403` | `forbidden` | The role or token scope of the caller does not allow it: `viewer role cannot access this`, `this token cannot access that endpoint`, or a token limited to another project |
+| `403` | `missing_scope` | The token has scopes, but not the one that this operation needs. `error` names the scope |
 | `404` | `not_found` | The resource, or the route, does not exist. A project token gets `app not found` for services that it cannot see |
 | `405` | `method_not_allowed` | The path does not take that method |
 | `413` | `too_large` | The body is larger than 2 MiB |
@@ -95,7 +97,19 @@ codes (`authorization_pending`, `slow_down`, `access_denied`, `expired_token`) i
 
 ## Stability
 
-Only the operations in `GET /api/v1/openapi.json` are the versioned API. Build scripts, CI, and tools on them.
+Only the operations in `GET /api/v1/openapi.json` are the versioned API. Build scripts, CI, and tools on them. Geass
+follows [Semantic Versioning](https://semver.org) for these operations:
+
+- A patch release, for example `0.2.0` to `0.2.1`, does not break your program.
+- Before version 1.0, a new minor release, for example `0.2` to `0.3`, can break the API. The release notes say what
+  breaks and what to do.
+- After version 1.0, only a new major release can break the API.
+
+These changes can come in any release, so make sure that your program accepts them:
+
+- A new operation, a new optional field in a request, or a new field in an answer.
+- A new value in a field that names a state.
+- A different text in `error`. Use `code` in your program, not the text.
 
 `/api/v1` also passes other `GET` and `POST` paths to the dashboard route of the same name. Such a path is not part of
 the versioned API. It can change or go away in any release.
@@ -171,11 +185,14 @@ curl -fsS -H "Authorization: Bearer $GEASS_TOKEN" $GEASS/api/v1/openapi.json | j
 - Each operation has a `summary`, a tag, an `operationId` built from the method and path (`getAppsNameStatus`), and its
   path parameters. A write also has a JSON request body that lists its fields, with the required fields marked.
 - `x-audit-action` gives the action that a call adds to the [audit log](/docs/guides/audit-log/).
+- `x-scope` says which scope a token with scopes needs. An operation without it takes each token, or refuses all tokens
+  with scopes.
+- The success response of each operation has a schema with every field of the answer.
 - `x-access` says who can call the operation: `public`, `viewer` (anyone signed in), `observer`, `project` (a project
   token for its own environment can also call it), or `admin`. For a few rows, that label is not the whole story. The
   route table below is more exact for those rows.
-- The document describes only the success, `400`, `401`, `403`, and `404` responses. The `4xx` entries say only that
-  the body is `{"error": "...", "code": "..."}`. The **Returns** column below fills that gap.
+- The document describes the success, `400`, `401`, `403`, and `404` responses. The `4xx` entries say only that the body is
+  `{"error": "...", "code": "..."}`.
 - A project token cannot fetch the document.
 
 ### Route table
@@ -221,7 +238,7 @@ that a write accepts.
 | `POST /projects` | Admin | `region` | `201` `{"project": "proj-1a2b3c4d"}`. The project is isolated from other projects and kept away from the addresses of your servers, as [Network isolation](/docs/guides/network-isolation/) describes |
 | `GET /projects/{name}` | Any | none | `{"resource", "spec", "status"}` |
 | `PATCH /projects/{name}` | Admin | `displayName`, `environments` (list), `region` | `{"ok": true}` |
-| `DELETE /projects/{name}` | Admin | `confirmName`* (the display name) | `{"ok": true}` |
+| `DELETE /projects/{name}` | Admin | `confirmName`* (the ID or the display name) | `{"ok": true}` |
 | `POST /projects/{name}/deploy` | Admin | `environment`* | `{"ok": true, "deployed": 2}` |
 | `POST /projects/{name}/environments` | Admin | `environment`* | `{"ok": true}`. An environment that exists is a `400` |
 | `POST /projects/{name}/export` | Admin, not a project token | `?summary=true` for the summary alone | The project's bundle, `application/gzip` (`Content-Disposition: attachment`), or with `summary` the summary as JSON: what is to be entered again and what a bundle does not carry. It only reads. See [Moving a project](/docs/guides/moving-a-project/) |
@@ -296,6 +313,8 @@ viewers.
 | `GET /databases/{name}`, `/logical-databases/{name}`, `/object-stores/{name}` | Any | none | `{"resource", "spec", "status"}` |
 | `POST /databases` | Admin | `project`*, `environment`*, `engine` (`postgres`, `mysql`, `redis`, or `sqlite`, Postgres when left out), `name`, `highAvailability`, and the other fields of [Database settings](#database-settings) | `{"ok": true, "name": "orders-db", "kind": "databases"}` (a draft) |
 | `PATCH /databases/{name}` | Admin | `version`, `storageSize`, `cpu`, `memory`, `backups` (`"on"` or `"off"`), `backupRetentionDays`, `clusterSize`, `runOnTags` | `{"ok": true, "applied": "live", "liveChanged": true}` |
+| `PATCH /object-stores/{name}` | Admin | `bucket`, `connectionRef` | Changes the bucket or the connection of a bucket at a provider |
+| `POST /object-stores/{name}/deploy` | Admin | none | `{"ok": true}`. Deploys the bucket |
 | `DELETE /databases/{name}`, `/logical-databases/{name}`, `/object-stores/{name}` | Admin | `confirmName`* | `{"ok": true}` |
 | `POST /databases/{name}/deploy` | Admin | none | `{"ok": true}` |
 | `GET /databases/{name}/connection` | Admin (a workspace admin, not a project token or observer) | `?reveal=true` | `{"keys": [...], "host", "port", "database", "username"}`. With `reveal=true`, also `"password"`, `"uri"` and `"revealed": true`. Geass logs each reveal |
@@ -365,6 +384,8 @@ A server under `members` has `name`, `phase`, `message`, `ready`, `deleting`, `i
 | Method and path | Who | Body | Returns |
 | --- | --- | --- | --- |
 | `GET /templates` | Observer | none | `{"items": [template, ...]}` |
+| `POST /templates` | Admin | `project`*, `environment`*, `name`*, `description` | Saves an environment as a template, without the values of secrets |
+| `DELETE /templates/{id}` | Admin | none | `{"ok": true}`. Deletes a saved template |
 | `POST /templates/{id}/deploy` | Admin | `project`*, `environment`* | `{"ok": true, "created": [...]}`. The template's resources as drafts |
 | `GET /token/services` | Any token, project token | `?project=` and `?environment=` (workspace tokens only) | `{"project", "environment", "services": [{"id", "name", "kind", "source", "ready", "pendingChanges"}]}` |
 | `POST /token/deploy` | Project token only | none | `{"ok": true, "deployed": 2}`: deploys every pending change in the token's environment |
@@ -532,7 +553,7 @@ Geass coalesces bursts for 250 milliseconds. So treat an event as "something cha
 
 ### Audit records
 
-These routes read the [audit log](/docs/guides/audit-log/). Only an admin can call them.
+These routes read the [audit log](/docs/guides/audit-log/). Only an admin can call them. They refuse tokens with scopes.
 
 | Route | Does |
 | --- | --- |

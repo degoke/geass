@@ -67,5 +67,6 @@ func TestTheFleetReporterSendsEachControlPlanesStateAndBackupAge(t *testing.T) {
 	cp.Spec.Paused = true
 	require.NoError(t, c.Update(context.Background(), cp))
 	require.NoError(t, f.Report(context.Background()))
-	require.Equal(t, "geass_fleet_reporter_up 1\ngeass_control_plane_paused"+tenant+" 1\n", sent, "a paused control plane sets off no alert")
+	require.Equal(t, "geass_fleet_reporter_up 1\ngeass_audit_records_lost_total{geass_tenant=\"console\"} 0\n"+
+		"geass_audit_records_waiting{geass_tenant=\"console\"} 0\ngeass_control_plane_paused"+tenant+" 1\n", sent, "a paused control plane sets off no alert")
 }

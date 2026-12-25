@@ -281,7 +281,7 @@ func nodeReserveJobName(node string) string {
 }
 
 func nodeReserveJob(node string) *batchv1.Job {
-	labels := map[string]string{nodeReserveJobLabel: "true", "app.kubernetes.io/managed-by": "geass"}
+	labels := map[string]string{nodeReserveJobLabel: valueTrue, "app.kubernetes.io/managed-by": "geass"}
 	return &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{Name: nodeReserveJobName(node), Namespace: platform.SystemNamespace, Labels: labels},
 		Spec: batchv1.JobSpec{

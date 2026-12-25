@@ -192,10 +192,29 @@ crd-compat: manifests ## Fail when the CRDs would lose or invalidate data stored
 
 # Cutting a release moves the baseline to it, so the next release is held to what this one shipped.
 .PHONY: crd-baseline
-crd-baseline: ## Make a release the compatibility baseline: make crd-baseline REF=v0.2.0
+crd-baseline: ## Make a release the compatibility baseline: make crd-baseline REF=v0.2.0. The API is held to it too.
 	@test -n "$(REF)" || { echo "Usage: make crd-baseline REF=<release tag>"; exit 1; }
 	@git rev-parse --verify --quiet "$(REF)^{commit}" >/dev/null || { echo "$(REF) is not a tag or commit in this clone"; exit 1; }
 	echo "$(REF)" > hack/crd-baseline-ref
+
+# The API has a promise too: a program that was written for a release keeps working with the next one. api-compat holds
+# the description of the API to the same baseline as the CRDs (see pkg/apicompat for the rules, docs/api-stability.md for
+# the promise).
+.PHONY: api-docs
+api-docs: ## Write the description of the API, and the parts of the SDKs that are generated from it.
+	go run ./hack/openapi api/openapi/v1.json
+	go run ./hack/gensdk
+
+.PHONY: api-compat
+api-compat: ## Fail when the API would break programs written for the baseline release. API_BASE_REF=<ref> overrides it.
+	go run ./hack/apicompat $(if $(API_BASE_REF),--base-ref $(API_BASE_REF))
+
+.PHONY: sdk-test
+sdk-test: ## Test the Go and TypeScript SDKs, on their own and against the real API. It needs Node.
+	go run ./hack/gensdk --check
+	cd sdk/go && go vet ./... && go test ./...
+	cd sdk/typescript && npm ci && npm test
+	GEASS_SDK_TEST=1 go test ./internal/dashboard -run 'TestTheSDKs$$' -count=1
 
 ##@ Lint
 

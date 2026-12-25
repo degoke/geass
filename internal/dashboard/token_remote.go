@@ -34,6 +34,13 @@ const (
 	remoteKeyCacheFor = 30 * time.Second
 )
 
+// What the metadata of a key says of its limits. Its scopes are the key's permissions.
+const (
+	metadataScoped      = "scoped"
+	metadataProjects    = "projects"
+	metadataOnlyCreated = "onlyCreated"
+)
+
 var errRemoteCreate = errors.New("a key of a hosted cluster is made by geass-auth, not added to the records")
 
 // remoteTokens is geass-auth's key routes, for one organization.
@@ -95,13 +102,15 @@ func (s *Server) remote() *remoteTokens {
 
 // remoteKey is a key as geass-auth describes it.
 type remoteKey struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	ConfigID    string            `json:"configId"`
-	Metadata    map[string]string `json:"metadata"`
-	ExpiresAt   *time.Time        `json:"expiresAt"`
-	CreatedAt   *time.Time        `json:"createdAt"`
-	LastRequest *time.Time        `json:"lastRequest"`
+	ID       string            `json:"id"`
+	Name     string            `json:"name"`
+	ConfigID string            `json:"configId"`
+	Metadata map[string]string `json:"metadata"`
+	// Permissions are Better Auth's own: the scopes, by what they are about ({"apps": ["read", "write"]}).
+	Permissions map[string][]string `json:"permissions"`
+	ExpiresAt   *time.Time          `json:"expiresAt"`
+	CreatedAt   *time.Time          `json:"createdAt"`
+	LastRequest *time.Time          `json:"lastRequest"`
 }
 
 var scopeOfConfig = map[string]string{
@@ -144,6 +153,15 @@ func (k remoteKey) record() apitokens.Record {
 	}
 	if k.CreatedAt != nil {
 		record.CreatedAt = *k.CreatedAt
+	}
+	record.Scopes = apitokens.ScopesOfPermissions(k.Permissions)
+	if projects := k.Metadata[metadataProjects]; projects != "" {
+		record.Projects = strings.Split(projects, ",")
+	}
+	record.OnlyCreated = k.Metadata[metadataOnlyCreated] == boolTrue
+	// A key that says it has scopes and comes without them is no key for everything: it is one that cannot be read.
+	if k.Metadata[metadataScoped] == boolTrue && !record.Scoped() {
+		record.Scope = ""
 	}
 	return record
 }
@@ -240,21 +258,40 @@ func (t *remoteTokens) create(ctx context.Context, request apitokens.Request, ac
 			metadata[key] = value
 		}
 	}
+	body := map[string]any{
+		"configId": configOfScope(request.Scope), pathNameParam: request.Name, "expiresInDays": request.ExpiresInDays,
+		"metadata": metadata, "actorEmail": actorEmail,
+	}
+	if len(request.Scopes) > 0 {
+		body["permissions"] = apitokens.PermissionsOfScopes(request.Scopes)
+		metadata[metadataScoped] = boolTrue
+		if len(request.Projects) > 0 {
+			metadata[metadataProjects] = strings.Join(request.Projects, ",")
+		}
+		if request.OnlyCreated {
+			metadata[metadataOnlyCreated] = boolTrue
+		}
+	}
 	var answer struct {
 		Key    string    `json:"key"`
 		Record remoteKey `json:"record"`
 	}
-	status, err := t.call(ctx, "create", map[string]any{
-		"configId": configOfScope(request.Scope), pathNameParam: request.Name, "expiresInDays": request.ExpiresInDays,
-		"metadata": metadata, "actorEmail": actorEmail,
-	}, &answer)
+	status, err := t.call(ctx, "create", body, &answer)
 	if status == http.StatusForbidden {
 		return "", apitokens.Record{}, errTokensViewOnly
 	}
 	if err != nil {
 		return "", apitokens.Record{}, err
 	}
-	return answer.Key, answer.Record.record(), nil
+	record := answer.Record.record()
+	if len(record.Scopes) != len(request.Scopes) {
+		// An older geass-auth makes the key and drops its scopes. A key that can do more than was asked must not be used.
+		if err := t.delete(ctx, []string{record.ID}); err != nil {
+			return "", apitokens.Record{}, fmt.Errorf("remove a key that has no scopes: %w", err)
+		}
+		return "", apitokens.Record{}, errors.New("geass-auth does not know scopes: update it")
+	}
+	return answer.Key, record, nil
 }
 
 func (t *remoteTokens) delete(ctx context.Context, ids []string) error {
