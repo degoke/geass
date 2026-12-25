@@ -27,8 +27,8 @@ import (
 	"time"
 )
 
-// SDKVersion is the version of this package.
-const SDKVersion = "0.2.0"
+// SDKVersion is the version of this package, which is the version of the Geass release that it comes from.
+const SDKVersion = "0.0.0-dev"
 
 const (
 	defaultTimeout = 60 * time.Second

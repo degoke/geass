@@ -5,19 +5,20 @@ How versions are numbered, what a release contains, and how a maintainer cuts on
 
 ## One release, one version
 
-The installer, the operator, the command line and its MCP server, and the install script are one release with one
-version, tagged `vMAJOR.MINOR.PATCH` on `main`. They are not versioned apart because they depend on each other:
+The installer, the operator, the command line and its MCP server, the install script, and the Go SDK are one release with
+one version, tagged `vMAJOR.MINOR.PATCH` on `main`. They are not versioned apart because they depend on each other:
 
 - the installer carries the operator it installs, and the operator reports the release it runs on the `GeassCluster`
   (`status.release`), which is how an update refuses a downgrade;
 - the command line talks to the cluster's API, whose resources carry that release's fields, so `geass version` compares
   the two and warns when they differ;
-- the CRDs, the migrations and the operator's permissions move together.
+- the CRDs, the migrations and the operator's permissions move together;
+- the SDK has the calls and the fields of the API in that release.
 
 The version is stamped in at build time from the tag: `pkg/release.Version` for the installer and the operator, and
 `main.version` for the command line. Both come from `GEASS_VERSION` (`CLI_VERSION` defaults to it). A build that is not
 from a tag reports `git describe` output (`v0.2.0-3-g1a2b3c4`) or `dev`, and `pkg/release` orders those against real
-releases.
+releases. The SDKs say `0.0.0-dev` in this repository. The release sets the version of the Go SDK when it publishes it.
 
 ### What a number means
 
@@ -74,6 +75,11 @@ The release workflow also pushes two images for `linux/amd64` and `linux/arm64`,
 | `ghcr.io/degoke/geass:vMAJOR.MINOR.PATCH` | Nobody. The installer has its own copy for the management server. | Private |
 | `ghcr.io/degoke/geass-secrets:vMAJOR.MINOR.PATCH` | Every customer server, for the secrets agent. | Public |
 
+The last job of the workflow publishes `sdk/go` to its public repository,
+[degoke/geass-go](https://github.com/degoke/geass-go). `hack/publish-go-sdk.sh` replaces the files there, sets
+`SDKVersion`, runs the tests, and pushes a commit and the version tag. Go programs then install it with
+`go get github.com/degoke/geass-go@v0.2.0`. The TypeScript SDK is not published yet.
+
 A manual run builds the images but does not push them. The first real tag is therefore the first test of the push and of
 the package visibility. Step 6 checks that anyone can pull the secrets image without a login.
 
@@ -120,6 +126,7 @@ You need push access to `main` and tags. Nothing in these scripts pushes for you
    chmod +x geass-cli-linux-amd64 && ./geass-cli-linux-amd64 version        # geass v0.2.0
    docker logout ghcr.io; docker pull ghcr.io/degoke/geass-secrets:v0.2.0  # the secrets agent, with no login
    curl -sfL https://rungeass.com/install-cli.sh | GEASS_VERSION=v0.2.0 sh  # the command line, from the bucket
+   go list -m github.com/degoke/geass-go@v0.2.0                             # the Go SDK
    ```
 
    Then download the `geass-installer` artifact of the run, and update a test management server that runs the previous
@@ -138,6 +145,8 @@ You need push access to `main` and tags. Nothing in these scripts pushes for you
 
 - **The workflow fails before "Create the GitHub release".** Nothing was published. Delete the tag
   (`git push origin :refs/tags/v0.2.0 && git tag -d v0.2.0`), fix `main`, and tag again.
+- **Only "Publish the Go SDK" fails.** The release is published, but the SDK is not. Correct the cause, and run the failed job
+  again. If the cause is in `sdk/go`, publish a patch release.
 - **A release is published and is bad.** Do not delete it if anyone could have installed it: a cluster that updated cannot
   go back. Edit the release notes to say what is wrong, publish a fixed patch release (`v0.2.1`) as soon as you can, and
   say in the changelog which release it replaces. Mark the bad one as a pre-release in the GitHub UI so `latest` moves off it.
@@ -167,6 +176,9 @@ These are settings on GitHub rather than files, so a pull request cannot make th
 - **The download bucket**: make a bucket that the public can read, for example Cloudflare R2 with a public domain. Set
   the repository variables `CLI_BUCKET` and `CLI_BUCKET_ENDPOINT`, and the repository secrets
   `CLI_BUCKET_ACCESS_KEY_ID` and `CLI_BUCKET_SECRET_ACCESS_KEY`, to a key that can only write to that bucket.
+- **The Go SDK**: make an SSH key that has no passphrase. Add the public half to `degoke/geass-go` as a deploy key that can
+  write. Put the private half in the repository secret `GO_SDK_DEPLOY_KEY`, and delete the files. The key can write to
+  that repository only.
 - **The website build**: in the Cloudflare Pages project, set `CLI_DOWNLOAD_URL` to the bucket's public address. When the
   console is live, set `CONSOLE_URL` to its address.
 - **Actions**: leave the default workflow permission at read only; the workflows ask for what they need per job.

@@ -62,7 +62,7 @@ Programs outside this repository use `/api/v1` through the SDKs in `sdk/`. Do no
 
 ### Releases Are One Version
 
-The installer, operator, command line and MCP server ship as one release, tagged `vX.Y.Z` on `main`. Do not create tags or
+The installer, operator, command line, MCP server and Go SDK ship as one release, tagged `vX.Y.Z` on `main`. Do not create tags or
 edit `CHANGELOG.md` section headings by hand: `hack/release.sh prepare|tag` does it (see `docs/releasing.md`). A published
 tag is never moved or deleted, and the installer refuses a downgrade, so a bad release is fixed by a newer one. Add
 user-visible changes under **Unreleased** in `CHANGELOG.md`. After changing `.github/workflows/release.yml`, `Dockerfile`
