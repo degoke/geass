@@ -328,6 +328,27 @@ func TestTheJoinScriptAdvertisesTheAddressTheRequestCameFrom(t *testing.T) {
 	require.NoError(t, exec.Command("sh", "-n", "-c", joinScript("v1", "u", "t", true, "198.51.100.4")).Run(), "the script parses")
 }
 
+func TestAPausedOrganizationIsToldSoAndAddsNoServers(t *testing.T) {
+	f := newFixture(t)
+	token := f.joinToken()
+	f.do(http.MethodPost, "/console/cluster", "owner", true)
+	f.markReady()
+	cp, err := f.console.controlPlane(context.Background(), testOrg)
+	require.NoError(t, err)
+	cp.Spec.Paused = true
+	require.NoError(t, f.console.Client.Update(context.Background(), cp))
+
+	require.Contains(t, f.do(http.MethodGet, "/console/me", "owner", false).Body.String(), `"cluster":"paused"`)
+	for _, call := range []struct{ method, path string }{{http.MethodGet, "/api/bootstrap"}, {http.MethodPost, "/console/join-tokens"}} {
+		rec := f.do(call.method, call.path, "owner", true)
+		require.Equal(t, http.StatusConflict, rec.Code, call.path)
+		require.Contains(t, rec.Body.String(), "the organization is paused")
+	}
+	script := f.do(http.MethodGet, "/join/"+token, "", false).Body.String()
+	require.Contains(t, script, "the organization is paused")
+	require.Contains(t, script, "exit 1", "it does not wait for a cluster that does not start")
+}
+
 func TestAnExpiredOrUnknownTokenGetsAScriptThatFails(t *testing.T) {
 	f := newFixture(t)
 	token := f.joinToken()

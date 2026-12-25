@@ -38,6 +38,7 @@ var fixedReadRoutes = map[string]func(s *Server, w http.ResponseWriter, r *http.
 	"/api/usage":                     (*Server).handleAPIUsage,
 	"/api/servers":                   (*Server).handleAPIServers,
 	"/api/orgs":                      (*Server).handleAPIOrgs,
+	"/api/customers":                 (*Server).handleAPICustomers,
 	"/api/shared-databases/mixed":    (*Server).handleAPISharedDatabaseMixing,
 	"/api/events":                    (*Server).handleDashboardEvents,
 	"/api/settings/github":           (*Server).handleAPIGitHubSettings,

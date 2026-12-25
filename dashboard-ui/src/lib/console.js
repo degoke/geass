@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 /**
  * What the console at console.<domain> says about the signed-in person, or null when the dashboard is not behind it.
- * cluster is "none", "starting" or "ready".
+ * cluster is "none", "starting", "paused" or "ready".
  */
 export function useConsole(enabled = true) {
   return useQuery({

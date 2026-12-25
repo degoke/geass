@@ -248,6 +248,7 @@ type controlPlane struct {
 	Spec struct {
 		APIHost   string          `json:"apiHost"`
 		Datastore json.RawMessage `json:"datastore"`
+		Paused    bool            `json:"paused"`
 	} `json:"spec"`
 	Status struct {
 		ObservedGeneration int64 `json:"observedGeneration"`
@@ -896,14 +897,15 @@ func (s *MoveReady) Run() error {
 	}
 }
 
-// notReady is why the control plane is not ready with its present spec, or "" when it is.
+// notReady is why the control plane is not ready with its present spec, or "" when it is. One that is paused is as it
+// should be.
 func (cp controlPlane) notReady() string {
 	if cp.Status.ObservedGeneration < cp.Metadata.Generation {
 		return "not looked at yet"
 	}
 	for _, c := range cp.Status.Conditions {
 		if c.Type == "Ready" {
-			if c.Status == "True" {
+			if c.Status == "True" || cp.Spec.Paused {
 				return ""
 			}
 			return cmp.Or(c.Message, "not ready")

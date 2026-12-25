@@ -50,6 +50,7 @@ export async function makeServer(env = process.env, { mailer: given, audit: audi
         if (req.url === "/internal/cli-client") return await cliClient(req, res, auth, pool, internalToken, new URL(baseURL).origin);
         if (req.url === "/internal/members/role") return await memberRole(req, res, auth, pool, internalToken);
         if (req.url === "/internal/api-keys/organization") return await keyOrganization(req, res, auth, pool, internalToken);
+        if (req.url === "/internal/customers") return await customers(req, res, pool, internalToken);
         if (req.url === "/internal/organizations/slug") return await organizationSlug(req, res, pool, internalToken);
         if (req.url === "/internal/organizations/delete") return await deleteOrganization(req, res, auth, pool, internalToken);
         if (req.url === "/internal/aws/assume-role") return await awsAssumeRole(req, res, aws, internalToken);
@@ -112,6 +113,22 @@ async function readJSON(req, most = 64 * 1024) {
     if (body.length > most) throw new Error("body too large");
   }
   return JSON.parse(body || "{}");
+}
+
+// customers lists every organization with its owner, for the Customers page of the management server's dashboard.
+async function customers(req, res, pool, token) {
+  if (!authorized(req, token)) return send(res, 401, "text/plain", "Unauthorized");
+  const { rows } = await pool.query(`
+    select o.id, o.name, o."createdAt", owner.name as "ownerName", owner.email as "ownerEmail",
+      (select count(*)::int from "member" m where m."organizationId" = o.id) as people
+    from "organization" o
+    left join lateral (
+      select u.name, u.email from "member" m join "user" u on u.id = m."userId"
+      where m."organizationId" = o.id and 'owner' = any(string_to_array(m.role, ','))
+      order by m."createdAt" limit 1
+    ) owner on true
+    order by o."createdAt"`);
+  send(res, 200, "application/json", JSON.stringify({ customers: rows }));
 }
 
 // cliClient is the command line's public client, one for all organizations, with access tokens for the console. Better

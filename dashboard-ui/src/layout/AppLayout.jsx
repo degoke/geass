@@ -19,12 +19,14 @@ import {
   Settings,
   ShieldCheck,
   Sun,
+  Users,
 } from "lucide-react";
 import { action, list, resourceName } from "@/lib/api";
 import { alertError } from "@/lib/notify";
 import { canMutate, currentScope, dashboardSession, isPlatformSession, scopeLabel, sessionScopes, useBootstrap, isHosted } from "@/lib/dashboard";
 import { openResourceDialog } from "@/lib/services";
 import {
+  ACCOUNT_CUSTOMERS,
   ACCOUNT_POOLS,
   ACCOUNT_PRIMARY,
   ACCOUNT_USAGE,
@@ -46,6 +48,7 @@ const NAV_ICONS = {
   templates: LayoutTemplate,
   cluster: BarChart3,
   pools: Layers,
+  customers: Users,
   general: Settings,
 };
 
@@ -402,6 +405,7 @@ function AccountNav({ pathname, collapsed, onToggleCollapsed, data }) {
   const settingsOn = settingsActive(pathname);
   const UsageIcon = NAV_ICONS.cluster;
   const PoolsIcon = NAV_ICONS.pools;
+  const CustomersIcon = NAV_ICONS.customers;
   const sideLink = (to, active, icon, label) => (
     <Link
       key={label}
@@ -426,6 +430,7 @@ function AccountNav({ pathname, collapsed, onToggleCollapsed, data }) {
           })}
           {platformSession ? sideLink(ACCOUNT_USAGE.to, usageActive, <UsageIcon size={16} />, ACCOUNT_USAGE.label) : null}
           {platformSession ? sideLink(ACCOUNT_POOLS.to, ACCOUNT_POOLS.active(pathname), <PoolsIcon size={16} />, ACCOUNT_POOLS.label) : null}
+          {data?.platform?.management ? sideLink(ACCOUNT_CUSTOMERS.to, ACCOUNT_CUSTOMERS.active(pathname), <CustomersIcon size={16} />, ACCOUNT_CUSTOMERS.label) : null}
           {settingsLinks.length ? sideLink(platformSession ? "/settings" : settingsLinks[0].to, settingsOn, <Settings size={16} />, "Settings") : null}
         </nav>
 

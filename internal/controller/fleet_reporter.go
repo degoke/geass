@@ -80,6 +80,11 @@ func (f *FleetReporter) Report(ctx context.Context) error {
 		gauge := func(name string, value float64) {
 			fmt.Fprintf(&body, "%s{%s} %g\n", name, tenant, value)
 		}
+		gauge("geass_control_plane_paused", boolValue(cp.Spec.Paused))
+		if cp.Spec.Paused {
+			// Nothing of it runs, on purpose, so the alerts have nothing to say about it.
+			continue
+		}
 		gauge("geass_control_plane_ready", boolValue(meta.IsStatusConditionTrue(cp.Status.Conditions, controlPlaneReady)))
 		if cp.Spec.Datastore != nil {
 			continue

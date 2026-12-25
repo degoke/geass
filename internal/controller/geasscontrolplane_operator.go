@@ -303,7 +303,7 @@ func controlPlaneTenant(cp *geassv1alpha1.GeassControlPlane) string {
 func CustomerAuthSecretName(controlPlane string) string { return controlPlane + "-geass-auth" }
 
 // CustomersNamespace is where a management server keeps customers' control planes.
-const CustomersNamespace = "geass-customers"
+const CustomersNamespace = platform.CustomersNamespace
 
 // authSettingsAnnotation is a hash of the operator's geass-auth settings on its pod template.
 const authSettingsAnnotation = "geass.dev/auth-settings"
