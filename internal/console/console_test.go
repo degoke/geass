@@ -482,6 +482,7 @@ func TestTheCommandLineAndAPIKeysReachTheirOrganization(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "admin", claims.Role)
 	require.Equal(t, "u-at-admin", claims.UserID)
+	require.Equal(t, frontdoor.ViaToken, claims.Via, "the audit log tells the command line from a browser")
 
 	require.Equal(t, http.StatusForbidden, f.request(http.MethodGet, "/api/v1/projects", map[string]string{"Authorization": "Bearer at-none", OrganizationHeader: testOrg}).Code, "not a member")
 	require.Equal(t, http.StatusForbidden, f.request(http.MethodGet, "/api/v1/projects", map[string]string{"Authorization": "Bearer at-admin", OrganizationHeader: "OtherOrg"}).Code)

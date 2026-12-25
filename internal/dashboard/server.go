@@ -33,6 +33,7 @@ import (
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	"github.com/degoke/geass/pkg/alerts"
+	"github.com/degoke/geass/pkg/audit"
 	"github.com/degoke/geass/pkg/githubapp"
 	"github.com/degoke/geass/pkg/platform"
 	"github.com/degoke/geass/pkg/webhooks"
@@ -55,6 +56,10 @@ type Server struct {
 	Config     *rest.Config
 	HTTPClient *http.Client
 	GitHubApp  githubapp.Config
+
+	// Audit takes the records of who changed what; nil makes one that stores them in geass-auth, or in the log.
+	Audit     *audit.Recorder
+	auditOnce sync.Once
 
 	// Webhooks delivers project events; nil disables automatic notifications.
 	Webhooks *webhooks.Dispatcher
@@ -144,11 +149,19 @@ func (s *Server) Start(ctx context.Context) error {
 	s.registerRoutes(mux)
 
 	srv := &http.Server{Addr: s.Addr, Handler: logDashboardRequests(mux)}
+	stopped := make(chan struct{})
 	go func() {
 		<-ctx.Done()
 		_ = srv.Shutdown(context.Background())
+		close(stopped)
 	}()
 	err := srv.ListenAndServe()
+	// Requests that still run are given a moment to end and be recorded.
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+	}
+	s.auditRecorder().Close(auditShutdown)
 	// A report to GitHub that was started in the background (a removed pull request environment's) is given a moment to
 	// finish, instead of being cut off with the process.
 	s.drainReports(reportDrainTimeout)
@@ -270,7 +283,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	inner.HandleFunc(oidcLogoutPath, s.handleOIDCBackchannelLogout)
 	inner.HandleFunc("/github/callback", s.handleGitHubCallback)
 	inner.HandleFunc("/", s.handleSPA)
-	mux.Handle("/", securityHeaders(s.v1Adapter(s.withAuth(inner))))
+	mux.Handle("/", securityHeaders(s.withAudit(s.v1Adapter(s.withAuth(inner)))))
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -311,6 +324,7 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 		redirectFormInternalError(w, r, fallback)
 		return
 	}
+	auditTarget(r.Context(), kindProjects, name)
 	if isJSONRequest(r) {
 		writeJSON(w, http.StatusCreated, map[string]string{"project": name})
 		return

@@ -314,7 +314,7 @@ or a thousand, overwrite variables and break a service, and run a function. Limi
 that reads this text and can also change things might follow instructions hidden in it. For an agent that reads logs
 of a service that the public can reach, prefer **Read only, with logs**.
 
-**Audit.** A deployment that an agent makes shows the actor `Dashboard`, like any other deployment. **Settings** →
+**Audit.** The [audit log](/docs/guides/audit-log/) records each change that an agent makes, with the name of its token. **Settings** →
 **Tokens** shows when each token was **Last used**. Use one token for each agent, so that you can tell them apart and
 revoke one.
 

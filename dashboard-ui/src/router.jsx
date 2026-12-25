@@ -57,6 +57,7 @@ export function createDashboardRouteTree() {
     route("/settings/addons", "settings:addons"),
     route("/settings/registry", "settings:registry"),
     route("/settings/secrets", "settings:secrets"),
+    route("/settings/audit-log", "settings:audit"),
     route("/settings/github", "settings:connectors"),
     route("/ha-readiness", "settings:cluster"),
     route("/cluster", "settings:cluster"),

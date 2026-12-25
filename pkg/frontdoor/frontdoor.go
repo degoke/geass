@@ -24,13 +24,18 @@ const (
 	skew = 30 * time.Second
 )
 
+// ViaToken says that the person sent an access token, as the command line does.
+const ViaToken = "token"
+
 // Claims are what a token says.
 type Claims struct {
 	UserID       string `json:"sub"`
 	Email        string `json:"email"`
 	Organization string `json:"org"`
 	// Role is the person's role in the organization: owner, admin, or member.
-	Role     string `json:"role"`
+	Role string `json:"role"`
+	// Via is ViaToken for a person who sent an access token, and empty for one in a browser.
+	Via      string `json:"via,omitempty"`
 	IssuedAt int64  `json:"iat"`
 	Expires  int64  `json:"exp"`
 }

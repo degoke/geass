@@ -7,7 +7,8 @@ describe("settingsLinksFor", () => {
     expect(ids(settingsLinksFor(true))).toEqual(expect.arrayContaining(["auth", "users"]));
     expect(ids(settingsLinksFor(true, true))).not.toEqual(expect.arrayContaining(["auth"]));
     expect(ids(settingsLinksFor(true, true))).not.toContain("users");
-    expect(ids(settingsLinksFor(true, true))).toContain("tokens");
+    expect(ids(settingsLinksFor(true, true))).toEqual(expect.arrayContaining(["tokens", "audit"]));
+    expect(ids(settingsLinksFor(true))).not.toContain("audit");
     expect(ids(settingsLinksFor(true, true))).not.toContain("domain");
     expect(ids(settingsLinksFor(true, true))).not.toContain("organizations");
     expect(ids(settingsLinksFor(true))).toEqual(expect.arrayContaining(["domain", "organizations"]));

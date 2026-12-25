@@ -170,6 +170,7 @@ curl -fsS -H "Authorization: Bearer $GEASS_TOKEN" $GEASS/api/v1/openapi.json | j
   two public operations (`/auth/device` and `/auth/token`) are marked as needing none.
 - Each operation has a `summary`, a tag, an `operationId` built from the method and path (`getAppsNameStatus`), and its
   path parameters. A write also has a JSON request body that lists its fields, with the required fields marked.
+- `x-audit-action` gives the action that a call adds to the [audit log](/docs/guides/audit-log/).
 - `x-access` says who can call the operation: `public`, `viewer` (anyone signed in), `observer`, `project` (a project
   token for its own environment can also call it), or `admin`. For a few rows, that label is not the whole story. The
   route table below is more exact for those rows.
@@ -528,6 +529,51 @@ seconds.
 - `op` is `add`, `update`, `delete`, `deploy`, `create`, or `retry-provision`.
 
 Geass coalesces bursts for 250 milliseconds. So treat an event as "something changed, reload".
+
+### Audit records
+
+These routes read the [audit log](/docs/guides/audit-log/). Only an admin can call them.
+
+| Route | Does |
+| --- | --- |
+| `GET /audit-records` | Returns `{"items": [...], "cursor": "..."}`, newest first. |
+| `GET /audit-records/export` | Returns every record that matches, as a file. `format` is `csv` (the default) or `jsonl`. |
+
+Both routes take these query parameters:
+
+| Parameter | Meaning |
+| --- | --- |
+| `from`, `to` | A time, for example `2026-01-31T15:04:05Z`. `from` is included, and `to` is not. |
+| `actor` | A part of the email of the person or of the name of the token, or the full ID. |
+| `action` | An action, for example `apps.deploy`. `apps` matches every action that starts with `apps.`. |
+| `project` | The ID of a project. |
+| `result` | `succeeded`, `failed`, or `refused`. |
+
+The list also takes `limit`, from 1 to 500, and `cursor`. The default `limit` is 100. To read the next page, send the `cursor` of the last page.
+An empty `cursor` means that there are no older records.
+
+```json title="A record"
+{
+  "id": "5f0c1d3e9a7b4c21",
+  "time": "2026-12-24T10:15:04.120Z",
+  "actorType": "user",
+  "actorId": "usr_1a2b3c",
+  "actor": "ada@example.com",
+  "channel": "dashboard",
+  "action": "apps.config.set",
+  "targetKind": "apps",
+  "target": "storefront",
+  "project": "proj-1a2b3c4d",
+  "environment": "production",
+  "result": "succeeded",
+  "status": 200,
+  "sourceIp": "203.0.113.5",
+  "fields": ["key", "value"]
+}
+```
+
+If the connection of an export closes before the end, the file is not complete. Send the request again. In a CSV file, Geass puts `'` before a cell that a
+spreadsheet could run as a formula.
 
 ### Usage
 
