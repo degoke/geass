@@ -19,3 +19,6 @@ each call says its scope.
 
 The package has no dependencies. It needs Go 1.24 or later. Read the
 [guide](https://rungeass.com/docs/guides/sdks/).
+
+Each release of Geass publishes this repository again, with the same version number. A change that is made only here is
+lost at the next release.

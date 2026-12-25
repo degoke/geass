@@ -3,7 +3,8 @@ name: Release
 # A release is a version tag. Pushing v0.2.0 (or v0.2.0-rc.1, for a pre-release) checks the tag, checks that CI passed
 # on the commit, builds the command line (which carries the MCP server) and its install script, and publishes them with a
 # SHA256SUMS file and signed build provenance. It also builds the installer for Geass's management servers, which it
-# keeps as a workflow artifact and does not publish. docs/releasing.md says how to cut one.
+# keeps as a workflow artifact and does not publish. Then it publishes the Go SDK, with the same version, to its own
+# repository. docs/releasing.md says how to cut one.
 #
 # Run it by hand (Actions > Release > Run workflow) with a version such as v0.0.0-dryrun to rehearse: it builds every
 # file, attests them, and creates the GitHub release as a draft that it deletes again, so every step that publishes runs
@@ -301,3 +302,44 @@ jobs:
           }
           upload "$VERSION"
           if [ "$PRERELEASE" != true ]; then upload latest; fi
+
+  # After the release, because a published version of the SDK cannot be taken back. If this fails, run the job again.
+  go-sdk:
+    name: Publish the Go SDK
+    needs: [verify, publish]
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      # The secret GO_SDK_DEPLOY_KEY is the private half of a deploy key that can write to degoke/geass-go only.
+      - name: Publish sdk/go to its repository
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          PUBLISH: ${{ needs.verify.outputs.publish }}
+          DEPLOY_KEY: ${{ secrets.GO_SDK_DEPLOY_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "::error::the secret GO_SDK_DEPLOY_KEY is not set, so the Go SDK was not published: set it (docs/releasing.md), then run this job again"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/go-sdk-key"
+          hosts="$RUNNER_TEMP/go-sdk-hosts"
+          (umask 077; printf '%s\n' "$DEPLOY_KEY" >"$key")
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' >"$hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes"
+          options=()
+          if [ "$PUBLISH" != true ]; then options=(--dry-run); fi
+          hack/publish-go-sdk.sh "$VERSION" "${options[@]}"

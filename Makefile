@@ -213,6 +213,7 @@ api-compat: ## Fail when the API would break programs written for the baseline r
 sdk-test: ## Test the Go and TypeScript SDKs, on their own and against the real API. It needs Node.
 	go run ./hack/gensdk --check
 	cd sdk/go && go vet ./... && go test ./...
+	bash test/scripts/publish-go-sdk-test.sh
 	cd sdk/typescript && npm ci && npm test
 	GEASS_SDK_TEST=1 go test ./internal/dashboard -run 'TestTheSDKs$$' -count=1
 

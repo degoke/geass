@@ -1,6 +1,6 @@
 {
   "name": "@geass/sdk",
-  "version": "0.2.0",
+  "version": "0.0.0-dev",
   "description": "The TypeScript SDK of Geass, for servers: projects, services, databases, buckets and templates.",
   "license": "MIT",
   "type": "module",
