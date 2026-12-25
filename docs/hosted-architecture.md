@@ -273,7 +273,7 @@ The test used one m7i.large management server and two t3.small customer servers 
 
 The test found one bug, which is fixed: the operator applied the stub CRDs that controller-gen writes for other projects' kinds. It now applies only the files `geass.geass.dev_*.yaml`.
 
-The customer's servers must reach each other on the K3s ports, for example UDP 8472 for flannel. Without this, Traefik on one server cannot reach a pod on another server.
+The customer's servers must reach each other on the K3s ports, for example UDP 8472 for flannel. Without this, Traefik on one server cannot reach a pod on another server. New organizations use WireGuard on UDP 51820 instead. See [Network between the servers](#network-between-the-servers-2026-12-24).
 
 The test did not check these items:
 
@@ -908,6 +908,79 @@ What is left:
 - A control plane from before the disk limit has no alert, because its volume has no limit.
 - The customer's operator has no network policy for outgoing connections.
 - The test did not cover a real management server, Traefik, a bucket, or a shared PostgreSQL.
+
+## Network between the servers (2026-12-24)
+
+Each organization has one private network. The console sets `spec.serverNetwork: WireGuard` on each new
+GeassControlPlane. The K3s server then runs with `--flannel-backend=wireguard-native --flannel-external-ip`, and the join
+command gives the server `--node-external-ip` with the address that its request came from. The control plane does not
+join this network. It reaches the servers through the agent tunnels.
+
+Flannel gives each server one address for all other servers. That does not work for two servers behind one router, because
+they have the same public address. The DaemonSet `geass-network` (`pkg/servernet`, in the image of the secrets agent)
+changes the endpoint of a peer that does not answer:
+
+1. The private address first, when the two servers are likely at one site. They are when they have the same public
+   address, or private addresses in one /20.
+2. The public address.
+3. The endpoints that other servers use for the peer. These come from the ConfigMap `geass-server-network`, where each
+   agent writes a report.
+4. The private address, for all other servers.
+
+A wrong address is safe, because WireGuard accepts a peer by its key. The dashboard reads the same reports to name the
+servers that cannot reach each other.
+
+The join command runs K3s with `--with-node-id`, because K3s refuses a second server with a name that is taken. A server that
+joined without an ID keeps its name, because its volumes are bound to the name.
+
+An existing control plane keeps the VXLAN network. To change it, set the field and join each server again.
+
+### Test
+
+`hack/server-network-test.sh` runs the agent's logic on real WireGuard interfaces in one container. It has a cloud server,
+two servers behind an office router, and one behind a clinic router that changes the source port. The clinic server has
+the private address of an office server.
+
+| Check | Result |
+|---|---|
+| Office server to the other office server, without the agent | No connection |
+| Office server to the clinic server, without the agent | No connection |
+| Servers behind one router, with the agent | Connected in 3 s, on their private addresses |
+| Office server to the clinic server, with the agent | Connected in 33 s |
+
+### Test on real servers (2026-12-24)
+
+`make test-server-network-aws` joins five EC2 machines to one organization with the console's command. Two are in separate
+VPCs with public addresses, as two clouds. Two are behind an office router. One is behind a clinic router that changes the
+source port, and has the private address of an office server. All AWS resources were deleted after the test.
+
+| Check | Result |
+|---|---|
+| Pods on each server reach pods on each other server (20 directions) | All connected, 52 s after the test pods started |
+| The two office servers | They use their private addresses |
+| Download of 20 MB between servers | 811 to 1,258 Mbit/s |
+| A marked request between the clouds | Readable in the tunnel, and not in what leaves the server |
+| Service names, logs, terminals, and metrics on each server | They work |
+| Restart of an office server | All directions work 28 s after its pod runs again |
+| UDP blocked between the two clouds | The dashboard names the two servers |
+| UDP open again | Connected in 9 s. The warning went away in 17 s |
+| Memory of the agent | 9 MB on each server |
+
+The test found two problems. Both are fixed:
+
+| Problem | Fix |
+|---|---|
+| Flannel took the packet size of AWS's network, 9001 bytes. The packets were cut in pieces on the way, and the office got 1.3 MB/s | The agent limits the MTU of `flannel-wg` to 1380 |
+| K3s found kubelets by public address, which the office servers share. Logs, terminals, and metrics of one server came from the other | The API server finds kubelets by name |
+
+The second fix ran on the control plane as a change by hand. A unit test checks that the operator makes the same setting.
+
+The test did not check these items:
+
+- Two different cloud providers. The account can use one region only.
+- Real routers of offices and mobile networks. Two routers that each use a new port for each destination cannot connect
+  without a forwarded port.
+- The test script from start to end in one run. It ran in parts, with corrections between them.
 
 ## Next steps
 

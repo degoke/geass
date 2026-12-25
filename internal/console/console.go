@@ -313,6 +313,8 @@ func (c *Console) ensureControlPlane(ctx context.Context, organizationID string)
 			Address:   c.Config.Address,
 			APIHost:   name + "-api." + c.Config.Domain,
 			Dashboard: &geassv1alpha1.GeassControlPlaneDashboard{Host: c.Config.Host},
+
+			ServerNetwork: geassv1alpha1.ServerNetworkWireGuard,
 		},
 	}
 	if err := c.Client.Create(ctx, cp); err != nil {

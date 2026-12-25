@@ -232,10 +232,8 @@ These network paths must be open:
 | Every server | Every other server | 10250/tcp | Geass, in a firewall that it creates at the cloud. You open it when you name your own firewall. |
 | The new machine | The internet | Outbound TCP | The machine connects to Geass. Clouds allow outbound traffic by default. |
 
-Servers also talk on 8472/udp, and no driver opens it. Then a pool needs one of these setups:
-
-- Your own firewall that allows the port. Name it in the settings of the pool.
-- Machines on the same private network as your other servers, with **Address Geass uses** set to `Private`.
+Servers also talk on 51820/udp. The firewall that Geass creates allows this port from anywhere, because WireGuard answers
+only servers that it knows. If you name your own firewall in the settings of the pool, open the port in that firewall.
 
 The firewall that Geass creates lets SSH in only from the addresses of your servers and of Geass. If Geass found no
 public address for itself, the firewall lets SSH in from the addresses of your servers only, and SSH fails.

@@ -69,6 +69,15 @@ describe("removing a server that joined with a command", () => {
     expect(fetchStub.mock.calls.some(([url]) => String(url) === "/api/servers/laptop/delete")).toBe(true);
   }, 20000);
 
+  it("names servers that cannot reach each other, and leaves other issues to the Usage page", async () => {
+    const data = hostedData(nodes);
+    const message = "laptop and leaving cannot reach each other. Open port 51820/udp on one of them";
+    data.platform.capacity.issues = [{ severity: "warning", kind: "network", message }, { severity: "warning", message: "Memory is low" }];
+    show(<ClusterCapacityPage data={data} embedded />, {}, data);
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.queryByText("Memory is low")).toBeNull();
+  });
+
   it("does not offer to remove a server that is leaving", async () => {
     const data = hostedData(nodes);
     show(<ClusterCapacityPage data={data} embedded />, {}, data);

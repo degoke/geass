@@ -3,12 +3,15 @@ package dashboard
 import (
 	"context"
 	"fmt"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	"github.com/degoke/geass/pkg/platform"
+	"github.com/degoke/geass/pkg/servernet"
 )
 
 type clusterCapacity struct {
@@ -73,7 +76,11 @@ type capacityNode struct {
 type capacityIssue struct {
 	Severity string `json:"severity"`
 	Message  string `json:"message"`
+	// Kind is "network" for servers that cannot reach each other.
+	Kind string `json:"kind,omitempty"`
 }
+
+const capacityIssueNetwork = "network"
 
 func (s *Server) clusterCapacity(ctx context.Context) clusterCapacity {
 	return s.clusterCapacityFor(ctx, platform.Placement{})
@@ -111,6 +118,7 @@ func (s *Server) clusterCapacityFor(ctx context.Context, placement platform.Plac
 			snapshot.Issues = append(snapshot.Issues, capacityIssue{Severity: "warning", Message: fmt.Sprintf("Node %s reports %s", entry.Name, pressure)})
 		}
 	}
+	snapshot.Issues = append(snapshot.Issues, s.unreachableServers(ctx, snapshot.Nodes)...)
 	snapshot.SchedulableNodes = capacity.SchedulableNodes
 	snapshot.CPUAllocatableMillis = capacity.CPUAllocatableMillis
 	snapshot.CPURequestedMillis = capacity.CPURequestedMillis
@@ -153,6 +161,27 @@ func (s *Server) clusterCapacityFor(ctx context.Context, placement platform.Plac
 		}
 	}
 	return snapshot
+}
+
+// unreachableServers are the servers that the network agents report as cut off from each other. A server that is not
+// ready has its own problem.
+func (s *Server) unreachableServers(ctx context.Context, nodes []capacityNode) []capacityIssue {
+	reports := &corev1.ConfigMap{}
+	if err := s.Client.Get(asSystem(ctx), client.ObjectKey{Namespace: servernet.Namespace, Name: servernet.ReportName}, reports); err != nil {
+		return nil
+	}
+	var ready []string
+	for _, node := range nodes {
+		if node.Ready {
+			ready = append(ready, node.Name)
+		}
+	}
+	var issues []capacityIssue
+	for _, pair := range servernet.Unreachable(servernet.ParseReports(reports.Data), ready, time.Now()) {
+		issues = append(issues, capacityIssue{Severity: "warning", Kind: capacityIssueNetwork, Message: fmt.Sprintf(
+			"%s and %s cannot reach each other. Open port %s/udp on one of them", pair[0], pair[1], platform.WireGuardPort)})
+	}
+	return issues
 }
 
 func describeCapacityNode(node corev1.Node) capacityNode {

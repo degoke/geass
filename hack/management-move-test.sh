@@ -271,7 +271,7 @@ phase_customer() {
   on customer env HOME=/root sh -c "$join" 2>&1 | grep '^geass' | sed 's/^/  customer | /' >&2
   CP="$(K old -n geass-customers get geasscontrolplanes -o jsonpath='{.items[0].metadata.name}')"
   CP_UID="$(K old -n geass-customers get geasscontrolplanes "$CP" -o jsonpath='{.metadata.uid}')"
-  CUSTOMER_NODE="$(on customer hostname)"
+  CUSTOMER_NODE="$(on customer sh -c 'echo "$(hostname)-$(cat /etc/rancher/node/id)"')"
   save CP CP_UID CUSTOMER_NODE
   need 600 "the customer's control plane is ready" cp_ready old
   kubeconfig old

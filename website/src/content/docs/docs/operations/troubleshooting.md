@@ -183,8 +183,16 @@ Then ask again with `geass connections verify NAME`. Credentials expire, and Gea
 | "the node's name is longer than 55 characters ..." | The name of a single server is too long. The names in a pool are shorter, because the name of a pool is at most 48 characters. |
 
 **A server stays `Joining`, then fails after 15 minutes.** Geass installed its software, and the server never
-connected. The machine cannot reach Geass, or 8472/udp is closed between your servers. When the server fails, Geass
+connected. The machine cannot reach Geass. When the server fails, Geass
 deletes the machine, so its log is gone. Check the firewall of the machine first.
+
+**A copy of a virtual machine does not show up as a new server.** You copied the machine after it joined, and the copy has
+the identity of the first machine. On the copy, run `sudo /usr/local/bin/k3s-agent-uninstall.sh`, delete the folder
+`/etc/rancher/node`, and run a new command from the console.
+
+**"A and B cannot reach each other."** Your services on one of these servers cannot use databases on the other. Open
+51820/udp on one of the two servers, in the firewall of the provider and on the server. If both are behind routers,
+forward the port on one router to its server. The message goes away when the servers connect.
 
 **Machines are left at the cloud that belong to no server.** A pool reports these machines in
 `geass pools show NAME`, on its page, and in its message. The pool deletes them only when **Machines no node owns** is
