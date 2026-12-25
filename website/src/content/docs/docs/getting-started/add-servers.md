@@ -23,17 +23,39 @@ You must be an owner or an admin of the organization. A server that you have nee
 
 - A Linux server that meets the [requirements](/docs/getting-started/requirements/).
 - Access as `root`, or as a user that can run `sudo`.
-- These network paths, open in the firewall of your provider and on the server. Geass does not open them:
+- These network paths, open in the firewall of your provider and on the server. For a server that you connect with the command, open them yourself:
 
 | From | To | Port | Why |
 | --- | --- | --- | --- |
 | The new server | The internet | Outbound HTTPS | The server connects to Geass, and downloads the software and the container images. |
 | The internet | The new server | 80/tcp and 443/tcp | Web traffic to your services. |
-| Every server | Every other server | 8472/udp | The private network between servers. |
+| Every server | Every other server | 51820/udp | The [private network](#the-private-network-between-your-servers) between servers. |
 | Every server | Every other server | 10250/tcp | Metrics of the services on each server. |
 
 The server needs no inbound port for Geass itself. It opens an outbound connection to Geass. You need the last two paths
 only when you have more than one server.
+
+## The private network between your servers
+
+All servers of your organization share one private network. Your services and databases use it to talk to each other.
+WireGuard encrypts the traffic. The servers can be at different clouds, or in your own building.
+
+Open 51820/udp to the internet on each server that has a public address. WireGuard does not answer a sender that it does
+not know. A server behind a router needs no open port, if it can reach one of your servers that has a public address.
+
+Geass tries the addresses of each server until one works:
+
+- Servers behind the same router use their private addresses.
+- Servers at different sites use their public addresses.
+- For two servers behind different routers, Geass uses the address that another of your servers sees. Some routers do not
+  permit this. Then forward 51820/udp on one of the two routers to its server.
+
+If two servers cannot reach each other for three minutes, the page of your servers shows their names.
+
+:::note
+Geass tested this network with servers at separate sites on AWS, and not yet with two different cloud providers. Test your
+own mix of clouds before you put important services on it.
+:::
 
 ## Connect your first server
 
@@ -47,6 +69,9 @@ Before your organization has a server, the console shows **Add your first server
 4. On the server, run the command as root.
 5. Wait until the console shows your projects. The first server takes a few minutes, because Geass also
    prepares your organization.
+
+Geass names the server after its host name and adds a short ID, for example `ubuntu-6c806c46`. So servers can have the same
+host name. A server keeps its name when you run a new command on it.
 
 To add more servers, open **Settings** → **Usage**, and click **Add server** under **Nodes**. Then click **Show the
 command**, and do steps 3 and 4 again. Each server needs a new command.

@@ -136,6 +136,11 @@ test-customer-recovery: ## Overload a customer's server, then destroy it and res
 	$(MAKE) --no-print-directory build-geass docker-build-secrets GEASS_VERSION=v0.0.0-recovery GEASS_GOARCH=amd64
 	hack/customer-recovery-test.sh
 
+.PHONY: test-server-network-aws
+test-server-network-aws: ## Join five EC2 machines in four places to one organization, and check the encrypted network between them. It spends money: see hack/server-network-aws-test.sh for the variables it needs.
+	$(MAKE) --no-print-directory build-geass docker-build-secrets GEASS_VERSION=v0.0.0-network GEASS_GOARCH=amd64
+	hack/server-network-aws-test.sh
+
 .PHONY: loadtest
 loadtest: ## Measure what the operator costs as a cluster grows. Use: make loadtest LOADTEST_ARGS="-apps 250,500,1000" (see hack/loadtest/main.go).
 	go run ./hack/loadtest $(LOADTEST_ARGS)
