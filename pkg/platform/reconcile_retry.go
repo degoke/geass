@@ -122,6 +122,11 @@ func ReconcileFailureShouldCount(message string) bool {
 	if strings.Contains(msg, strings.ToLower(MessageQuotaUsedUp)) || strings.Contains(msg, "exceeded quota") {
 		return false
 	}
+	// Servers with no room, or no server at all, get room when a server is added or something else stops. Counting it gave a
+	// database up 30 seconds after it was restored on a new server, while the lost databases were still asking for room.
+	if isCapacityShortage(msg) {
+		return false
+	}
 	// A copy that is stopped for memory and started again is a crash loop, and a service in one waits to be fixed
 	// without being given up on.
 	if strings.Contains(msg, strings.ToLower(MessageOutOfMemory)) {

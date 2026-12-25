@@ -53,6 +53,7 @@ count as failures. These are the waiting states:
 - An install in progress.
 - "is starting".
 - A restore.
+- Not enough capacity.
 - "High availability requires …".
 - A service that sleeps when idle and is starting after a request.
 
@@ -283,7 +284,7 @@ add-on is `Failed`, click **Retry install**, or run `geass addons retry ADD-ON`.
 
 The message begins "This service needs about …" or "There is no ready node in …". Open **Usage** to see how full your
 servers are. Then add a server, lower the size, or free something. [Scaling and placement](/docs/guides/scaling-and-placement/)
-gives the messages and fixes. If the resource is already **Failed**, click **Retry** after the capacity exists. A
+gives the messages and fixes. The resource waits, and starts when there is room. A
 [server pool](/docs/guides/node-pools/) can add the room itself. Geass lets a service in when an autoscaling pool could
 make room, and refuses the service when the pool is at its maximum.
 
@@ -388,6 +389,8 @@ run `geass build web`.
 | `failureReason` "GitHub API returned <status>" or "GitHub did not return a commit for branch …" | Before it builds, Geass gets the commit for the branch from GitHub. When **Wait for CI** is on, Geass also reads the checks of the commit. The branch name, the token of the GitHub connection, or its access to the repository is wrong. See [GitHub and builds](/docs/guides/github-and-builds/). |
 | The `git` step fails | The branch or repository name is wrong, or the connection cannot read a private repository. |
 | `failureReason` "kaniko Job failed" | The build itself failed. Read the `kaniko` log. Look for a Dockerfile error, a wrong **Dockerfile path** or root directory, or a failed push. |
+| `failureReason` "The build ran out of memory …" | The build used more memory than its limit, or its server had too little free memory. Make the build use less memory, or add a larger server. See [Build limits](/docs/guides/github-and-builds/#build-limits). |
+| The service shows "Waiting for another build to finish" | Your servers run as many builds as they can. The build starts when another build ends. |
 | `failureReason` "Kaniko completed without an immutable image digest" | The build finished, but Geass found no image from it. Read the `kaniko` log for a push error. Then run the build again with a push or `geass build <service>`. |
 | `failureReason` "no container registry is set for builds" | No registry is set under **Settings** → **Registry**. See below. |
 | No `geass/build/<service>` status, GitHub Deployment or pull request comment on GitHub | The build and the deploy are fine. Geass reports back to GitHub on the side, and never holds up the build or the deploy for the report. The most likely cause is that the GitHub App lacks permissions. The app was registered before Geass reported to GitHub, and it lacks **Commit statuses**, **Deployments**, or **Pull requests** at read and write. **Test GitHub App** in **Settings** → **Connectors** lists them. See [Give an existing GitHub App the new permissions](/docs/guides/github-and-builds/#give-an-existing-github-app-the-new-permissions). Also make sure that **Report to GitHub** is on in **GitHub** for the project. |
@@ -429,8 +432,8 @@ A database with backups on shows one of four states on its **Backups** tab:
 
 | State | Message | Cause and fix |
 | --- | --- | --- |
-| **Needs storage** | "Choose where backups are stored to protect this database" | The project has no backup storage. Open **Settings** for the project, then **Backups**, and select an AWS connection. |
-| **Needs storage** | "Backup storage is not working: …" | The bucket or its credentials fail. Read the reason after the colon, and check the connection under **Settings**, and then **Connectors**. |
+| **Needs storage** | "Choose where backups are stored to protect this database" | The project has no backup storage. Open **Settings** for the project, then **Backups**, and select a storage connection. |
+| **At risk** | "Backup storage is not working: …" | The bucket or its credentials fail. Read the reason after the colon, and check the connection under **Settings**, and then **Connectors**. |
 | **Starting** | "Taking the first backup" | The first backup has not finished. Wait. |
 | **At risk** | "Recent changes are not being saved to backup storage" | Postgres is not archiving its log to the bucket. Check storage and connectivity. |
 | **At risk** | "The latest backup failed" | The last scheduled backup failed. Check storage, and then wait for the next backup. |
@@ -438,7 +441,7 @@ A database with backups on shows one of four states on its **Backups** tab:
 
 To read the backup status from the command line, run `geass databases get orders`, and read `status.backup`.
 
-Postgres backs up continuously. MySQL and SQLite take a copy daily, between 02:00 and 02:59 UTC, at a minute that
+Postgres backs up continuously. MySQL, SQLite, and MariaDB with one server take a copy every hour, at a minute that
 depends on the database. See [Backups and restore](/docs/guides/backups-and-restore/).
 
 ## Volumes do not attach

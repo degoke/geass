@@ -17,7 +17,8 @@ A connection holds the credentials that Geass uses to call another service for y
 - **Server clouds**: [connections for machines](/docs/guides/connectors/clouds/). With these connections, Geass can
   create and delete servers at Amazon EC2, DigitalOcean, and Hetzner Cloud, or through a webhook of your own. These connections belong to
   your organization. This feature is experimental. To add a connection, click **Configure** on the card of the cloud.
-- **Storage and databases**: [**AWS**](/docs/guides/connectors/aws/) for S3 buckets and database backups, and
+- **Storage and databases**: [**AWS**](/docs/guides/connectors/aws/) for S3 buckets and database backups,
+  [**S3-compatible storage**](/docs/guides/connectors/s3/) for database backups somewhere else, and
   [**PlanetScale**](/docs/guides/connectors/planetscale/) for a managed database. Each of these connections belongs
   to one project.
 
@@ -38,6 +39,7 @@ is the real test.
 | --- | --- | --- | --- |
 | [Clouds for machines](/docs/guides/connectors/clouds/) | Creating and deleting servers for [pools](/docs/guides/node-pools/) and single servers | Your organization, never a project | The credentials of each cloud: an API token, a pair of keys, or a service account |
 | [AWS](/docs/guides/connectors/aws/) | S3 buckets and project database backups | One project | Access key ID, secret access key, and region |
+| [S3-compatible storage](/docs/guides/connectors/s3/) | Project database backups on Cloudflare R2, Backblaze B2, and others | One project | Address, access key ID, and secret access key |
 | [PlanetScale](/docs/guides/connectors/planetscale/) | Creating a database and a login on it | One project | Service token and organization |
 | [Cloudflare](/docs/guides/connectors/cloudflare/) | Publishing services on your domain, with DNS records or a Cloudflare Tunnel | Your organization | API token, account, and zone |
 | [GitHub](/docs/guides/connectors/github/) | Repository deploys, pull request environments, and reports back to GitHub | Your organization, linked to each project | GitHub App credentials |

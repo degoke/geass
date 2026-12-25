@@ -15,6 +15,20 @@ new version.
 
 ### Added
 
+- **Servers keep memory for their operating system.** Each server keeps the memory that its system needs (about 1.1 GB
+  of 4 GB), and stops a service before all of the memory is used. A busy service can no longer make a server stop
+  answering. Geass changes the servers that you already connected one at a time, and only when their workloads still
+  fit. The **Usage** page names each server that it cannot change.
+- **Low memory alert.** Geass sends a warning when a server has less than 10% of its memory free for 10 minutes. The Geass
+  team gets alerts for the management server.
+- **No backup storage alert.** Geass sends a warning when a database has backups on, but has no backup storage for one hour.
+- **Backups in any S3-compatible storage.** **Settings** → **Connectors** has a new card, **S3-compatible storage**. Use it
+  to keep backups in Cloudflare R2, Backblaze B2, or other storage that has a public HTTPS address. Geass writes, reads,
+  and deletes a test file before it saves the storage. It shows a warning when the storage is on one of your own servers.
+- **The size and cost of backups.** The **Backups** tab of a database shows the size of its backups. For Amazon S3 and
+  Cloudflare R2, it also shows an estimate of the cost for each month.
+- **Clear words about what is not backed up.** Geass says so for Redis and for shared database servers. When you add a
+  database to a project that has no backup storage, a link opens the setting.
 - **Management servers for hosted Geass.** `geass install --management` installs the control plane host. The host runs
   each customer's K3s server as a pod, and each customer's Geass operator beside it.
 - **Move a management server.** `geass move export` stops a management server and packs its state in one file.
@@ -109,6 +123,11 @@ new version.
 
 ### Changed
 
+- **Builds have limits.** A build can use up to half of the memory and CPU of your largest server, from 1 to 4 GiB and from
+  1 to 4 CPUs. Each server runs one build, and a large server can run more. Other builds wait, and the service shows the
+  reason.
+- **Hourly backups for MySQL, MariaDB, and SQLite.** Geass made one copy each day. Now it makes one each hour, keeps the
+  last 24, and then keeps one for each day. Replicated MariaDB keeps its continuous backups.
 - **Support is by email.** The **Support** link in the dashboard opens a message to `support@rungeass.com`. It opened the GitHub
   issues of the Geass repository, which is now private.
 - **The documentation uses plain words.** It says what you can do with your servers, apps, and databases, and it describes
@@ -149,6 +168,14 @@ new version.
 
 ### Fixed
 
+- **A build that runs out of memory says so.** The reason gives the limit and what to do. Before, it was "kaniko Job failed".
+- **Backup storage that stops working sends an alert.** The database shows **At risk**, and the **Backups failing** alert
+  arrives after 5 minutes. Before, there was no alert.
+- **A restore waits for room.** When a server was lost, its databases still counted as work on the new server. A restore
+  could then fail after 30 seconds with "Provisioning failed after repeated errors". Now they do not count, and work that
+  needs more room waits for it.
+- **Backups larger than 5 GB.** Geass sends a large copy of MySQL, MariaDB, or SQLite in parts. Before, storage refused a
+  copy that was larger than 5 GB.
 - **Alerts work on hosted Geass.** A customer could add a channel in **Settings** → **Alerts**, but no alert arrived.
   Now each customer's operator sends the alerts of that customer, with no add-on on their servers. Only the alert for a
   read-only disk, and the check of disks that are not the system disk, need the **Metrics** add-on. **Send test** answers

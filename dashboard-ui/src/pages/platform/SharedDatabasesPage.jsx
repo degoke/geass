@@ -109,6 +109,7 @@ function SetupForm({ data, reload, onDone }) {
           disabled={!haAvailable}
           onChange={(event) => setHa(event.currentTarget.checked)}
         />
+        <Muted size="sm">Shared servers are not backed up.</Muted>
         <Button type="submit" loading={busy}>Set up server</Button>
       </Stack>
     </form>

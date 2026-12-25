@@ -39,7 +39,7 @@ server.
 - **Start from a template**, or save your own. See [Templates](/docs/guides/templates/).
 - **Run databases.** Run PostgreSQL, MySQL, MariaDB, Redis, and SQLite on your servers, or connect a database that you
   host somewhere else. Geass gives your services the connection details. See [Databases](/docs/guides/databases/).
-- **Back up your data** to a bucket in your own AWS account, and restore a backup to a new database. See
+- **Back up your data** to a bucket that you own, and restore a backup to a new database. See
   [Backups and restore](/docs/guides/backups-and-restore/).
 - **Store files** in buckets on your servers or in AWS S3. See [Object storage](/docs/guides/object-storage/).
 - **Publish on your domain** with HTTPS. See

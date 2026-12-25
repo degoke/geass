@@ -103,6 +103,10 @@ func (s *Server) clusterCapacityFor(ctx context.Context, placement platform.Plac
 		if entry.Ready {
 			snapshot.HealthyNodes++
 		}
+		if reason := node.Annotations[platform.AnnotationNodeReserveOff]; reason != "" {
+			snapshot.Issues = append(snapshot.Issues, capacityIssue{Severity: "warning", Message: fmt.Sprintf(
+				"Server %s keeps no memory for its operating system: %s", entry.Name, reason)})
+		}
 		for _, pressure := range entry.Pressure {
 			snapshot.Issues = append(snapshot.Issues, capacityIssue{Severity: "warning", Message: fmt.Sprintf("Node %s reports %s", entry.Name, pressure)})
 		}

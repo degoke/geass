@@ -2,6 +2,7 @@ package controller
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -24,7 +25,7 @@ const xfsMagic = 0x58465342
 
 var errNoCustomerDisk = errors.New("the customers' disk is not mounted")
 
-// CustomerDiskReporter sends how full each customer's datastore volume is to the metrics store. It needs no privileges:
+// CustomerDiskReporter sends how full each customer's datastore volume and the server's memory are to the metrics store. It needs no privileges:
 // statfs of a folder with an XFS project quota gives the quota as the size.
 type CustomerDiskReporter struct {
 	// Dir is where the customers' disk is mounted (config/control-plane-host/storage.yaml).
@@ -33,6 +34,8 @@ type CustomerDiskReporter struct {
 	Node  string
 	Store string
 	HTTP  *http.Client
+	// Meminfo is the kernel's file about memory. Tests replace it.
+	Meminfo string
 	// Usage is statfs. Tests replace it.
 	Usage func(path string) (diskUsage, error)
 }
@@ -58,7 +61,7 @@ func RunCustomerDiskReporter(ctx context.Context, args []string) error {
 	defer ticker.Stop()
 	for {
 		if err := r.Report(ctx); err != nil {
-			logf.FromContext(ctx).Error(err, "Could not send the use of the customers' disk")
+			logf.FromContext(ctx).Error(err, "Could not send the use of the server's disk and memory")
 		}
 		select {
 		case <-ctx.Done():
@@ -68,8 +71,37 @@ func RunCustomerDiskReporter(ctx context.Context, args []string) error {
 	}
 }
 
-// Report sends one round of the use of the disk and of each customer's volume.
+// Report sends one round of the server's memory, the use of the disk, and the use of each customer's volume. What can be
+// read is sent when the rest cannot.
 func (r *CustomerDiskReporter) Report(ctx context.Context) error {
+	var body bytes.Buffer
+	failed := errors.Join(r.memory(&body), r.disks(&body))
+	if body.Len() == 0 {
+		return failed
+	}
+	return errors.Join(failed, importMetrics(ctx, r.HTTP, r.Store, &body))
+}
+
+// memory reads the server's memory. /proc/meminfo in a container is that of the machine.
+func (r *CustomerDiskReporter) memory(body *bytes.Buffer) error {
+	raw, err := os.ReadFile(cmp.Or(r.Meminfo, "/proc/meminfo"))
+	if err != nil {
+		return err
+	}
+	var total, available uint64
+	for line := range strings.Lines(string(raw)) {
+		_, _ = fmt.Sscanf(line, "MemTotal: %d kB", &total)
+		_, _ = fmt.Sscanf(line, "MemAvailable: %d kB", &available)
+	}
+	if total == 0 {
+		return errors.New("the size of the server's memory is not known")
+	}
+	fmt.Fprintf(body, "geass_host_memory_available_bytes{node=%q} %d\n", r.Node, available*1024)
+	fmt.Fprintf(body, "geass_host_memory_total_bytes{node=%q} %d\n", r.Node, total*1024)
+	return nil
+}
+
+func (r *CustomerDiskReporter) disks(out *bytes.Buffer) error {
 	usage := r.Usage
 	if usage == nil {
 		usage = statfs
@@ -110,7 +142,8 @@ func (r *CustomerDiskReporter) Report(ctx context.Context) error {
 		fmt.Fprintf(&body, "geass_control_plane_disk_used_bytes{%s} %d\n", label, volume.used)
 		fmt.Fprintf(&body, "geass_control_plane_disk_limit_bytes{%s} %d\n", label, volume.size)
 	}
-	return importMetrics(ctx, r.HTTP, r.Store, &body)
+	_, err = body.WriteTo(out)
+	return err
 }
 
 // volumeTenant is the control plane whose datastore is in a volume's folder: <volume>_<namespace>_data-<name>-0.

@@ -3,6 +3,8 @@ package dashboard
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -18,6 +20,7 @@ import (
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	"github.com/degoke/geass/pkg/platform"
+	"github.com/degoke/geass/pkg/webhooks"
 )
 
 const (
@@ -289,10 +292,10 @@ func TestProjectBackupStorageRejectsBadChoices(t *testing.T) {
 		form url.Values
 		want string
 	}{
-		"missing connection":      {url.Values{"connection": {""}}, "Choose an AWS connection"},
+		"missing connection":      {url.Values{"connection": {""}}, "Choose a storage connection"},
 		"unknown connection":      {url.Values{"connection": {"nope"}}, "cloud connection was not found"},
 		"another project's":       {url.Values{"connection": {"elsewhere"}}, "scoped to project"},
-		"not an AWS connection":   {url.Values{"connection": {"ps"}}, "Backups need an AWS connection"},
+		"not an AWS connection":   {url.Values{"connection": {"ps"}}, "Backups need an AWS or S3-compatible connection"},
 		"illegal bucket name":     {url.Values{"connection": {"aws"}, "bucket": {"Not_A_Bucket"}}, "bucket name"},
 		"bucket named like an IP": {url.Values{"connection": {"aws"}, "bucket": {"192.168.0.1"}}, "bucket name"},
 	}
@@ -305,6 +308,128 @@ func TestProjectBackupStorageRejectsBadChoices(t *testing.T) {
 			require.Nil(t, getProjectBackupStorage(t, srv.Client))
 		})
 	}
+}
+
+type fakeProbe struct {
+	objects                   map[string][]byte
+	putErr, getErr, deleteErr error
+	key                       storageKey
+}
+
+func (p *fakeProbe) PutObject(bucket, key string, body []byte) error {
+	if p.putErr == nil {
+		p.objects[bucket+"/"+key] = body
+	}
+	return p.putErr
+}
+
+func (p *fakeProbe) GetObject(bucket, key string, _ int64) ([]byte, error) {
+	return p.objects[bucket+"/"+key], p.getErr
+}
+
+func (p *fakeProbe) DeleteObject(bucket, key string) error {
+	if p.deleteErr == nil {
+		delete(p.objects, bucket+"/"+key)
+	}
+	return p.deleteErr
+}
+
+const testStorageAddress = "https://acc.r2.cloudflarestorage.com"
+
+// compatibleStorage is a project with a connection to a storage that is not AWS, whose name resolves to address.
+func compatibleStorage(t *testing.T, probe *fakeProbe, address string, more ...client.Object) *Server {
+	t.Helper()
+	lookup := webhooks.LookupIP
+	webhooks.LookupIP = func(context.Context, string) ([]net.IP, error) { return []net.IP{net.ParseIP(address)}, nil }
+	t.Cleanup(func() { webhooks.LookupIP = lookup })
+	probe.objects = map[string][]byte{}
+	objects := append(backupObjects(), append(more,
+		&geassv1alpha1.GeassCloudConnection{
+			ObjectMeta: metav1.ObjectMeta{Name: "r2", Namespace: platform.SystemNamespace},
+			Spec: geassv1alpha1.GeassCloudConnectionSpec{
+				Provider: geassv1alpha1.CloudProviderS3, Project: testProjectName, Endpoint: testStorageAddress,
+				SecretRef: corev1.LocalObjectReference{Name: "r2-credentials"},
+			},
+		},
+		&corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "r2-credentials", Namespace: platform.SystemNamespace},
+			Data:       map[string][]byte{platform.SecretKeyAccessKeyID: []byte("key"), platform.SecretKeySecretAccessKey: []byte("secret")},
+		})...)
+	return &Server{Client: newFakeClient(objects...), newStorageProbe: func(key storageKey) storageProbe {
+		probe.key = key
+		return probe
+	}}
+}
+
+func TestProjectBackupStorageOnAnotherStorageIsTriedFirst(t *testing.T) {
+	probe := &fakeProbe{}
+	srv := compatibleStorage(t, probe, "203.0.113.7")
+	rec := apiPost(t, srv, "/projects/"+testProjectName+"/backup-storage", url.Values{"connection": {"r2"}, "bucket": {"acme-backups"}})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.NotContains(t, rec.Body.String(), "warning")
+	require.Equal(t, storageKey{AccessKey: "key", SecretKey: "secret", Region: "auto", Endpoint: testStorageAddress}, probe.key)
+	require.Empty(t, probe.objects, "the file it was tried with is gone")
+
+	storage := getProjectBackupStorage(t, srv.Client)
+	require.Equal(t, "acme-backups", storage.Bucket)
+	require.Equal(t, "auto", storage.Region)
+	require.Equal(t, testStorageAddress, storage.Endpoint)
+}
+
+func TestProjectBackupStorageThatDoesNotWorkIsNotSaved(t *testing.T) {
+	tests := map[string]struct {
+		probe  fakeProbe
+		bucket string
+		want   string
+	}{
+		"no bucket":       {fakeProbe{}, "", "Enter the name of a bucket"},
+		"unknown bucket":  {fakeProbe{putErr: errors.New("AWS S3 404 Not Found: <Code>NoSuchBucket</Code>")}, "acme-backups", "no bucket named acme-backups"},
+		"wrong key":       {fakeProbe{putErr: errors.New("AWS S3 403 Forbidden: <Code>SignatureDoesNotMatch</Code>")}, "acme-backups", "did not accept the access key"},
+		"read-only key":   {fakeProbe{putErr: errors.New("AWS S3 403 Forbidden: <Code>AccessDenied</Code>")}, "acme-backups", "not allowed to write to"},
+		"write-only key":  {fakeProbe{getErr: errors.New("AWS S3 403 Forbidden: <Code>AccessDenied</Code>")}, "acme-backups", "not allowed to read from"},
+		"cannot delete":   {fakeProbe{deleteErr: errors.New("AWS S3 403 Forbidden: <Code>AccessDenied</Code>")}, "acme-backups", "not allowed to delete from"},
+		"cannot be found": {fakeProbe{putErr: &url.Error{Op: "Put", URL: testStorageAddress, Err: errors.New("no such host")}}, "acme-backups", "could not be reached"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			srv := compatibleStorage(t, &tt.probe, "203.0.113.7")
+			rec := apiPost(t, srv, "/projects/"+testProjectName+"/backup-storage", url.Values{"connection": {"r2"}, "bucket": {tt.bucket}})
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			require.Contains(t, errorOf(t, rec), tt.want)
+			require.Nil(t, getProjectBackupStorage(t, srv.Client))
+		})
+	}
+}
+
+func TestProjectBackupStorageOnOneOfTheServersIsWarnedAbout(t *testing.T) {
+	node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "one"}, Status: corev1.NodeStatus{Addresses: []corev1.NodeAddress{{Type: corev1.NodeExternalIP, Address: "203.0.113.7"}}}}
+	srv := compatibleStorage(t, &fakeProbe{}, "203.0.113.7", node)
+	rec := apiPost(t, srv, "/projects/"+testProjectName+"/backup-storage", url.Values{"connection": {"r2"}, "bucket": {"acme-backups"}})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), "on one of your own servers")
+	require.NotNil(t, getProjectBackupStorage(t, srv.Client), "a warning does not stop it")
+}
+
+func TestStorageConnectionNeedsAPublicSecureAddress(t *testing.T) {
+	form := func(endpoint string) url.Values {
+		return url.Values{"name": {"b2"}, "provider": {"S3"}, "project": {testProjectName}, "endpoint": {endpoint}, "accessKeyId": {"key"}, "secretAccessKey": {"secret"}}
+	}
+	srv := compatibleStorage(t, &fakeProbe{}, "10.0.0.5")
+	rec := apiPost(t, srv, "/cloud-connections/create", form("https://s3.internal.example.com"))
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Contains(t, errorOf(t, rec), "private network address")
+	rec = apiPost(t, srv, "/cloud-connections/create", form("http://s3.example.com"))
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+
+	srv = compatibleStorage(t, &fakeProbe{}, "203.0.113.7")
+	rec = apiPost(t, srv, "/cloud-connections/create", form("s3.eu-central-003.backblazeb2.com/"))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var connection geassv1alpha1.GeassCloudConnection
+	require.NoError(t, srv.Client.Get(context.Background(), client.ObjectKey{Name: "b2", Namespace: platform.SystemNamespace}, &connection))
+	require.Equal(t, "https://s3.eu-central-003.backblazeb2.com", connection.Spec.Endpoint)
+	require.Equal(t, "eu-central-003", connection.Spec.Region)
+	require.True(t, connection.HasPurpose(geassv1alpha1.CloudPurposeStorage))
+	require.False(t, connection.HasPurpose(geassv1alpha1.CloudPurposeCompute))
 }
 
 func TestProjectBackupStorageCanBeCleared(t *testing.T) {

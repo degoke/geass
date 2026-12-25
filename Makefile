@@ -131,6 +131,11 @@ test-management-rebuild: ## Cut the power of a management server that has a cust
 	$(MAKE) --no-print-directory build-geass docker-build-secrets GEASS_VERSION=v0.0.0-rebuild GEASS_GOARCH=amd64
 	hack/management-rebuild-test.sh
 
+.PHONY: test-customer-recovery
+test-customer-recovery: ## Overload a customer's server, then destroy it and restore each type of database on a new one. It spends money: see hack/customer-recovery-test.sh for the variables it needs.
+	$(MAKE) --no-print-directory build-geass docker-build-secrets GEASS_VERSION=v0.0.0-recovery GEASS_GOARCH=amd64
+	hack/customer-recovery-test.sh
+
 .PHONY: loadtest
 loadtest: ## Measure what the operator costs as a cluster grows. Use: make loadtest LOADTEST_ARGS="-apps 250,500,1000" (see hack/loadtest/main.go).
 	go run ./hack/loadtest $(LOADTEST_ARGS)

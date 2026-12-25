@@ -201,6 +201,8 @@ func installSteps(opts installer.Options) ([]installer.Step, func() installer.Ne
 		// Ask whether the cluster's state is kept off this machine, and if so tell K3s so before it starts.
 		&installer.AskEtcdSnapshots{Choice: snapshots, Flag: opts.EtcdSnapshots.Enable, K3sVersion: k3sVersion},
 		&installer.WriteEtcdSnapshotsDropIn{Choice: snapshots, FirstServer: true},
+		// Keep some of the machine's memory for its system, which K3s reads at its first start.
+		&installer.NodeMemoryReserve{},
 		// Download the get.k3s.io installer and run it in server mode.
 		&installer.K3sInstall{Network: network, Version: k3sVersion},
 		// Poll until /etc/rancher/k3s/k3s.yaml exists.

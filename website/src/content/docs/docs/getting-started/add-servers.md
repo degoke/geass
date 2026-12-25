@@ -327,7 +327,9 @@ The command and Geass do the same work on a new server. Over SSH, Geass shows th
 2. `install-iscsi`: installs the iSCSI initiator for replicated volumes. A failure does not stop the join.
 3. `check-cluster-reachable`: checks that the server reaches Geass.
 4. `write-k3s-config`: writes `/etc/rancher/k3s/config.yaml` with the placement of the server.
-5. `install-k3s` and `enable-k3s`: install and start the software that connects the server, with the join token of your
+5. `reserve-memory`: keeps some memory for the operating system. A failure does not stop the join. See
+   [Memory and disk](/docs/getting-started/requirements/#memory-and-disk).
+6. `install-k3s` and `enable-k3s`: install and start the software that connects the server, with the join token of your
    organization.
 
 The join token is on the command line of the install, so local users of the new server can see it while the install

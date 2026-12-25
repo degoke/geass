@@ -154,14 +154,15 @@ A push or a rebuild runs the current build again from the start.
 1. **Resolve the commit.** Geass asks GitHub for the head commit of the branch, unless the service pins a commit.
 2. **Wait for CI**, if the service asks for it. See [Wait for CI](#wait-for-ci).
 3. **Build.** Geass clones the commit, builds the Dockerfile, and pushes the image. The build runs in the region of the
-   project, on the servers that the project requires. A failed build gets up to two more tries.
+   project, on the servers that the project requires. A failed build gets up to two more tries. A build that ran out
+   of memory gets none.
 4. **Run.** Geass records the digest of the image, and the service rolls to it.
 
 A build is in one of these states:
 
 | State | Meaning |
 | --- | --- |
-| `Pending` | Created, or set back to the start to run again. |
+| `Pending` | Created, set back to the start to run again, or waits for another build to finish. |
 | `WaitingForCI` | Waits for GitHub checks. |
 | `Running` | The build is running. |
 | `Succeeded` | The image is pushed and has a digest. |
@@ -169,6 +170,18 @@ A build is in one of these states:
 | `Cancelled` | Someone cancelled it. |
 
 Geass keeps the newest 10 finished builds of a service, and always the build that the service runs.
+
+### Build limits
+
+A build shares your servers with your services. So Geass limits what a build can use:
+
+- **Memory and CPU.** A build can use up to half of the memory and half of the CPU of your largest server. The limit is
+  from 1 to 4 GiB of memory, and from 1 to 4 CPUs.
+- **Builds at the same time.** Each server can run one build. A server with more than 16 GiB of memory can run more than
+  one. The maximum is 10 for all your servers. Other builds wait in the state `Pending`, and the service shows the reason.
+
+If a build needs more memory than its limit, it fails with "The build ran out of memory". To fix this problem, make the
+build use less memory, or add a larger server. For a Node.js build, set a lower `--max-old-space-size`.
 
 ### Build logs
 

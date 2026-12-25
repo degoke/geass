@@ -1,6 +1,8 @@
 package platform
 
 import (
+	"strings"
+
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -74,7 +76,7 @@ func ComputeClusterSnapshotFromUsage(nodes []corev1.Node, usage PodUsage, placem
 		requestedMem += requested.MemoryBytes
 	}
 	for _, pod := range usage.Unplaced {
-		if podCouldRunOnAny(pod, eligible) {
+		if podCouldRunOnAny(pod, eligible) && !volumeIsElsewhere(pod) {
 			cpu, memory := PodRequests(pod)
 			requestedCPU += cpu
 			requestedMem += memory
@@ -90,6 +92,18 @@ func ComputeClusterSnapshotFromUsage(nodes []corev1.Node, usage PodUsage, placem
 		snapshot.Known = true
 	}
 	return snapshot
+}
+
+// volumeIsElsewhere reports whether the scheduler found that the pod's volume is on none of the servers that are up, such as
+// the disk of a server that was lost. The pod waits for that server, and takes no room on the others.
+func volumeIsElsewhere(pod *corev1.Pod) bool {
+	for _, condition := range pod.Status.Conditions {
+		if condition.Type == corev1.PodScheduled && condition.Status == corev1.ConditionFalse {
+			elsewhere := strings.Contains(condition.Message, volumeElsewhere) || strings.Contains(condition.Message, volumeElsewhereOld)
+			return elsewhere && !strings.Contains(condition.Message, "Insufficient ")
+		}
+	}
+	return false
 }
 
 // podCouldRunOnAny reports whether a pod that has no node yet could be placed on one of the nodes,

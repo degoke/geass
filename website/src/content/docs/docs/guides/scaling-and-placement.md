@@ -251,7 +251,7 @@ The check is a sum, not an exact plan. Work can pass the check and still wait, i
 
 Instead of "service", a message can say "PostgreSQL database" or "Object storage server".
 
-When Geass refuses work after the dashboard check, the work shows **Unavailable**. For a shortage, the dashboard adds "Not enough capacity for this size. Choose a smaller one or add capacity." After about two minutes of shortage, the work shows **Failed**, and Geass stops. When you have added room, click **Retry**. See [Troubleshooting](/docs/operations/troubleshooting/).
+When Geass refuses work after the dashboard check, the work shows **Unavailable**. For a shortage, the dashboard adds "Not enough capacity for this size. Choose a smaller one or add capacity." The work waits, and Geass tries again every 30 seconds. When there is room, the work starts. See [Troubleshooting](/docs/operations/troubleshooting/).
 
 ## Add capacity
 

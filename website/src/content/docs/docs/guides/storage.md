@@ -49,7 +49,7 @@ Geass selects the kind of storage for a database when it first creates the disk.
 The object storage server follows the same rules. See [The object storage server's volume](#the-object-storage-servers-volume).
 
 :::note
-Databases created on local storage stay there. Geass does not move a disk to another kind of storage. To move a database to replicated storage, restore a backup into a new database. See [Backups and restore](/docs/guides/backups-and-restore/). A MySQL or SQLite restore loses the changes made after the last daily backup.
+Databases created on local storage stay there. Geass does not move a disk to another kind of storage. To move a database to replicated storage, restore a backup into a new database. See [Backups and restore](/docs/guides/backups-and-restore/). A MySQL or SQLite restore loses the changes made after the last hourly backup.
 :::
 
 :::tip

@@ -95,6 +95,7 @@ export default defineConfig({
             "docs/guides/connectors/github",
             "docs/guides/connectors/cloudflare",
             "docs/guides/connectors/aws",
+            "docs/guides/connectors/s3",
             "docs/guides/connectors/planetscale",
             "docs/guides/connectors/clouds",
           ],

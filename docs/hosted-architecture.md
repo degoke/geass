@@ -393,11 +393,32 @@ Limits:
 - Sealed secrets are also environment variables. An init container copies `geass-secrets` from the agent's image into an emptyDir. The app starts as `geass-secrets exec -- <command>`, which sets each file in `/secrets` as a variable and runs the command. The operator reads the image's ENTRYPOINT and CMD from its registry with the service's pull secret, unless the service sets **Command**. A sealed secret replaces any other variable of the same name.
 - Customer servers pull the secrets agent from `ghcr.io/degoke/geass-secrets`, a public image of the agent alone. The host takes its tag from the operator image. `--secrets-agent-image` sets another image, such as a mirror.
 
+### Memory kept for the system
+
+K3s keeps no memory for the operating system, and it stops no pod when memory runs out. Geass sets both, in `/etc/rancher/k3s/config.yaml.d/45-geass-reserve.yaml` on each server. `pkg/platform/nodereserve.go` has the sizes and the script.
+
+| Setting | Value |
+| --- | --- |
+| `system-reserved` memory, on a worker | 500 MiB and 3/32 of the server, up to 2,560 MiB |
+| `system-reserved` memory, on a control plane server | The same, and 1/8 of the server, from 512 MiB to 2 GiB |
+| `system-reserved` CPU | 100m |
+| `eviction-hard` `memory.available` | 5% of the server, from 100 MiB to 250 MiB |
+| `eviction-hard` disks | 5%, as in K3s. The kubelet turns off each signal that the setting does not name |
+| `eviction-pressure-transition-period` | 1 minute. After the server stops a pod, no pod can start on it for this time |
+
+- **Why these sizes.** `system-reserved` also caps what all pods together can use. The cap protects the server only when the system uses less than what is kept. Then the pods reach their cap before the server is out of memory. In tests on 24 and 25 December 2026, an app leaked 20 MB each second on a server with 4 GB. With 383 MiB kept, the server stopped for 5 minutes, and no pod was stopped. With 639 MiB, one run of three failed, and in another run only 74 MB was left when the pod was stopped. With 859 MiB, six runs of six passed. The system of that server needs about 850 MiB with four databases. A management server with 8 GB used 1,590 MiB for its system.
+- **New servers.** The join script, the SSH steps, and the installer write the file before K3s starts. They do nothing on a server that has K3s.
+- **Connected servers.** A controller in the customer's operator runs a privileged Job on each worker. The Job writes the file, and systemd restarts `k3s-agent`. Containers continue to run. If the kubelet is not healthy after two minutes, the script removes the file and restarts K3s again.
+- **Control plane servers.** `geass upgrade` does the same on the server that it runs on.
+- **Order.** The controller changes one server at a time. It waits while a server is not ready, a volume has lost a copy, or K3s is being upgraded.
+- **Full servers.** A kubelet that restarts refuses pods that no longer fit. So Geass does not change a server whose workloads reserve too much. The annotation `geass.dev/memory-reserve-off` on the node gives the reason, and the **Usage** page shows it. Geass looks again every 30 minutes.
+- **Own settings.** Geass does not change a server whose K3s configuration already sets `system-reserved` or `eviction-hard`. To try a server again, remove the annotation `geass.dev/memory-reserve-tried`.
+
 ### Fleet alerts
 
 The management server runs `geass-fleet-alerts`: vmalert, which reads `geass-metrics`, and Alertmanager. The host operator sends the state of each control plane to `geass-metrics` every 30 seconds: `geass_control_plane_ready`, `geass_control_plane_backups_on`, `geass_control_plane_secrets_encrypted`, and `geass_control_plane_backup_age_seconds`. It finds the age by listing the datastore copies in the bucket every 5 minutes.
 
-The DaemonSet `geass-customer-disk` sends how full each customer's disk is: `geass_control_plane_disk_used_bytes` and `geass_control_plane_disk_limit_bytes`. It also sends `geass_customer_disk_used_bytes` and `geass_customer_disk_size_bytes` for the disk that all customers share. It runs without root, because `statfs` of a folder with an XFS project quota gives the quota as the size. To raise a customer's limit, see "Limits on each control plane".
+The DaemonSet `geass-customer-disk` sends how full each customer's disk is: `geass_control_plane_disk_used_bytes` and `geass_control_plane_disk_limit_bytes`. It also sends `geass_customer_disk_used_bytes` and `geass_customer_disk_size_bytes` for the disk that all customers share, and `geass_host_memory_available_bytes` and `geass_host_memory_total_bytes` for the server's memory. It runs without root, because `statfs` of a folder with an XFS project quota gives the quota as the size. To raise a customer's limit, see "Limits on each control plane".
 
 | Alert | When |
 | --- | --- |
@@ -410,6 +431,8 @@ The DaemonSet `geass-customer-disk` sends how full each customer's disk is: `gea
 | `GeassFleetCustomerDiskFilling` | A customer's disk is more than 80% full for 10 minutes |
 | `GeassFleetCustomerDiskAlmostFull` | A customer's disk is more than 90% full for 2 minutes |
 | `GeassFleetAllCustomersDiskFilling` | The disk that all customers share is more than 80% full for 10 minutes |
+| `GeassFleetHostMemoryLow` | The management server has less than 15% of its memory free for 10 minutes |
+| `GeassFleetHostMemoryAlmostOut` | The management server has less than 8% of its memory free for 2 minutes |
 | `GeassFleetDiskReporterSilent` | No server reported the use of customers' disks for 10 minutes |
 | `GeassFleetSecretsNotEncrypted` | A customer's Secrets are not rewritten with the key after 1 hour |
 | `GeassFleetCustomerProblem` | A customer's deploy, backup, server, or cluster problem lasts 15 minutes |
@@ -433,6 +456,7 @@ Each customer's operator finds what is wrong in that customer's cluster every 30
 | Builds, deploys, services, backups, servers, cluster problems | What the operator already finds for `geass_problem` |
 | Crash loops | The status of the pods |
 | Storage filling | The kubelet of each server, through the API server. For other disks, the Metrics add-on |
+| Low memory | The kubelet of each server, through the API server |
 | Volume that lost copies | The Longhorn volumes |
 | Read-only disk | The Metrics add-on, because only its node exporter knows |
 

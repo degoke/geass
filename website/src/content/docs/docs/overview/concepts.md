@@ -257,7 +257,7 @@ the command line a workspace token one time. See [Sign up and sign in](/docs/get
   do. See [Server pools](/docs/guides/node-pools/#what-runs-on-a-pools-servers).
 - **Orphan machine:** a machine at a cloud that belongs to a pool but is not one of its servers. It might still
   cost you money. See [Server pools](/docs/guides/node-pools/#machines-that-no-server-owns).
-- **Backup:** a copy of a database in a bucket in your AWS account. See
+- **Backup:** a copy of a database in a bucket that you own. See
   [Backups and restore](/docs/guides/backups-and-restore/).
 - **Network isolation:** each project is private to other projects unless you allow them. See
   [Network isolation](/docs/guides/network-isolation/).

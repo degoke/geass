@@ -33,10 +33,12 @@ const (
 	BackupSecretKeyAccessKeyID     = "ACCESS_KEY_ID"
 	BackupSecretKeySecretAccessKey = "ACCESS_SECRET_KEY"
 	BackupSecretKeyRegion          = "REGION"
+	// BackupSecretKeyEndpoint is there only for a storage that is not AWS.
+	BackupSecretKeyEndpoint = "ENDPOINT"
 
 	// MaxRestorePoints is how many restore points an archive lists. It matches the limit on the
 	// archive's status field.
-	MaxRestorePoints = 100
+	MaxRestorePoints = 400
 
 	dumpTimestampLayout = "20060102T150405Z"
 
@@ -163,7 +165,7 @@ type BackupHealth struct {
 func DatabaseBackupState(health BackupHealth) (geassv1alpha1.GeassDatabaseBackupState, string) {
 	if !health.StorageReady {
 		if health.StorageError != "" {
-			return geassv1alpha1.BackupStateNeedsStorage, "Backup storage is not working: " + health.StorageError
+			return geassv1alpha1.BackupStateAtRisk, "Backup storage is not working: " + health.StorageError
 		}
 		return geassv1alpha1.BackupStateNeedsStorage, "Choose where backups are stored to protect this database"
 	}
@@ -326,6 +328,12 @@ func ExpiredBinlogs(objects []StoredObject, physicalKeys []string) []string {
 	return expired
 }
 
+// HourlyDumpSchedule is an hourly Kubernetes cron expression, at the minute of DumpSchedule.
+func HourlyDumpSchedule(uid types.UID) string {
+	minute, _, _ := strings.Cut(DumpSchedule(uid), " ")
+	return minute + " * * * *"
+}
+
 // DumpSchedule is a daily Kubernetes cron expression at 02:xx UTC. It uses the same minute as
 // BackupSchedule so one database has one backup window, and it never changes between reconciles.
 func DumpSchedule(uid types.UID) string {
@@ -342,8 +350,11 @@ func BackupObjectBaseURL(bucket, region string) string {
 	return "https://" + bucket + ".s3." + region + ".amazonaws.com"
 }
 
-// ExpiredDumpKeys picks the snapshots that are older than the retention. The newest snapshot is
-// never one of them: a database whose backups have been failing for weeks should keep the last copy
+// HourlyDumpsKept is how long every hourly snapshot is kept. After that the newest of each day is.
+const HourlyDumpsKept = 24 * time.Hour
+
+// ExpiredDumpKeys picks the snapshots that are older than the retention, and of those older than a day, all but the
+// newest of each day (UTC). The newest snapshot is never one of them: a database whose backups have been failing for weeks should keep the last copy
 // it has, which is worth more than any retention rule. Objects that are not snapshots are ignored.
 func ExpiredDumpKeys(keys []string, retentionDays int32, now time.Time) []string {
 	if retentionDays <= 0 {
@@ -364,9 +375,13 @@ func ExpiredDumpKeys(keys []string, retentionDays int32, now time.Time) []string
 	}
 	slices.SortFunc(snapshots, func(a, b snapshot) int { return b.at.Compare(a.at) })
 	cutoff := now.AddDate(0, 0, -int(retentionDays))
+	hourly := now.Add(-HourlyDumpsKept)
+	day := func(at time.Time) string { return at.Format(time.DateOnly) }
 	var expired []string
-	for _, candidate := range snapshots[1:] {
-		if candidate.at.Before(cutoff) {
+	for i, candidate := range snapshots[1:] {
+		// The list is newest first, so a snapshot whose neighbor is of the same day is not the newest of it.
+		superseded := candidate.at.Before(hourly) && day(candidate.at) == day(snapshots[i].at)
+		if superseded || candidate.at.Before(cutoff) {
 			expired = append(expired, candidate.key)
 		}
 	}

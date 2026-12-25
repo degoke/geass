@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Group, Modal, Text } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -68,7 +68,8 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
   const name = resourceName(project);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [section, setSection] = useState("general");
+  const opened = useSearch({ strict: false }).view;
+  const [section, setSection] = useState(opened === "backups" ? opened : "general");
   const [displayName, setDisplayName] = useState(project.spec?.displayName || name);
   const [region, setRegion] = useState(project.spec?.region || "");
   const [newEnvironment, setNewEnvironment] = useState("");

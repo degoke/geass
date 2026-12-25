@@ -104,7 +104,7 @@ func (b *fakeBucket) manifestFor(t *testing.T, project, serverName, database str
 func newRecoveryServer(bucket *fakeBucket, objects ...client.Object) (*Server, client.Client) {
 	cluster := &geassv1alpha1.GeassCluster{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: platform.SystemNamespace}}
 	c := newFakeClient(append([]client.Object{cluster}, objects...)...)
-	return &Server{Client: c, newRecoveryStorage: func(_, _, _ string) recoveryStorage { return bucket }}, c
+	return &Server{Client: c, newRecoveryStorage: func(storageKey) recoveryStorage { return bucket }}, c
 }
 
 func recover(srv *Server, form url.Values) *httptest.ResponseRecorder {

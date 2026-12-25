@@ -129,6 +129,7 @@ func TestAPodThatNoNewNodeCanHelpIsNotDemand(t *testing.T) {
 	}
 	pods := []*corev1.Pod{
 		refused("no-room", "0/2 nodes are available: 2 Insufficient cpu. preemption: not eligible."),
+		refused("volume-elsewhere-1.36", "0/1 nodes are available: 1 node(s) didn't match PersistentVolume's node affinity."),
 		refused("volume-elsewhere", "0/2 nodes are available: 1 node(s) had volume node affinity conflict, 1 Insufficient cpu."),
 		refused("unbound", "0/2 nodes are available: pod has unbound immediate PersistentVolumeClaims."),
 		tolerating(unschedulable(asPod("no-message", 100, 128), old)),
@@ -250,7 +251,7 @@ func TestTemplateUsesARealNodesAllocatableAndOtherwiseTheMachinesSizeLessTheSyst
 
 	planned := TemplateFor(nil, nil, nil, 2, 4096)
 	require.Equal(t, int64(2000-NodeSystemCPUMillis), planned.CPUMillis)
-	require.Equal(t, int64(4096<<20-NodeSystemMemoryBytes), planned.MemoryBytes)
+	require.Equal(t, 4096<<20-NodeReserveFor(4096<<20, false).Bytes()-nodeDaemonSetMemoryBytes, planned.MemoryBytes)
 
 	tiny := TemplateFor(nil, nil, nil, 0, 512)
 	require.Zero(t, tiny.CPUMillis, "a machine smaller than the system's share offers nothing, never a negative number")

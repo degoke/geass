@@ -233,10 +233,11 @@ func (c *AWSClient) ListKeys(bucket, prefix string) ([]string, error) {
 	return keys, nil
 }
 
-// S3Object is one object of a listing: its key, and when it was last written.
+// S3Object is one object of a listing: its key, when it was last written, and its size in bytes.
 type S3Object struct {
 	Key          string
 	LastModified time.Time
+	Size         int64
 }
 
 // ListObjects is ListKeys with the time each object was written, which is how the age of an object is known when its
@@ -368,6 +369,7 @@ func (c *AWSClient) listBucketObjects(bucket, prefix, continuation string) ([]S3
 		Contents []struct {
 			Key          string `xml:"Key"`
 			LastModified string `xml:"LastModified"`
+			Size         int64  `xml:"Size"`
 		} `xml:"Contents"`
 		IsTruncated           bool   `xml:"IsTruncated"`
 		NextContinuationToken string `xml:"NextContinuationToken"`
@@ -381,7 +383,7 @@ func (c *AWSClient) listBucketObjects(bucket, prefix, continuation string) ([]S3
 			continue
 		}
 		modified, _ := time.Parse(time.RFC3339, item.LastModified)
-		objects = append(objects, S3Object{Key: item.Key, LastModified: modified})
+		objects = append(objects, S3Object{Key: item.Key, LastModified: modified, Size: item.Size})
 	}
 	if parsed.IsTruncated {
 		if parsed.NextContinuationToken == "" {

@@ -368,6 +368,11 @@ func (r *GeassCloudConnectionReconciler) cloudConnectionState(ctx context.Contex
 		default:
 			reason, message = "CredentialsMissing", "AWS access key and secret key are required"
 		}
+	case geassv1alpha1.CloudProviderS3:
+		ready = connection.Spec.Endpoint != "" && secretValue(secret, platform.SecretKeyAccessKeyID) != "" && secretValue(secret, platform.SecretKeySecretAccessKey) != ""
+		if !ready {
+			reason, message = "CredentialsMissing", "The address, access key, and secret key of the storage are required"
+		}
 	case geassv1alpha1.CloudProviderPlanetScale:
 		token, org := platform.PlanetScaleAccess(*connection, secret)
 		ready = token != "" && org != ""

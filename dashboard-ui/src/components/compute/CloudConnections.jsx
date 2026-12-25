@@ -32,14 +32,23 @@ const PLANETSCALE = {
   fields: [{ key: "token", label: "Service token", secret: true }],
 };
 
+/** A storage for backups is not a server cloud either. Its address cannot change: the backups are there. */
+const S3_STORAGE = {
+  id: "S3",
+  label: "S3-compatible storage",
+  noRegion: true,
+  fields: [{ key: "accessKeyId", label: "Access key ID" }, { key: "secretAccessKey", label: "Secret access key", secret: true }],
+};
+
 /** The provider whose form edits a connection. */
 function editableProvider(providers, id) {
-  return providerOf(providers, id) || (id === PLANETSCALE.id ? PLANETSCALE : undefined);
+  return providerOf(providers, id) || [PLANETSCALE, S3_STORAGE].find((provider) => provider.id === id);
 }
 
 /** The cloud's name. Amazon's machine driver is called Amazon EC2, which a connection for buckets and databases is not. */
 function cloudLabel(providers, connection) {
   if (connection.provider === "AWS" && !(connection.purposes || []).includes("Compute")) return "AWS";
+  if (connection.provider === S3_STORAGE.id) return S3_STORAGE.label;
   return providerLabel(providers, connection.provider);
 }
 

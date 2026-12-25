@@ -11,19 +11,26 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// GeassBackupStorage is an S3 bucket reached through an AWS connection.
+// GeassBackupStorage is a bucket on AWS S3 or on another S3-compatible storage.
 type GeassBackupStorage struct {
-	// ConnectionRef is the AWS GeassCloudConnection that owns the bucket.
+	// ConnectionRef is the GeassCloudConnection that reaches the bucket: one of provider AWS or S3.
 	// +kubebuilder:validation:Required
 	ConnectionRef corev1.LocalObjectReference `json:"connectionRef"`
-	// Bucket is the S3 bucket that holds backups. Geass creates it when it does not exist.
+	// Bucket is the bucket that holds backups. Geass creates it on AWS when it does not exist. On another storage it
+	// has to exist.
 	// +kubebuilder:validation:MinLength=3
 	// +kubebuilder:validation:MaxLength=63
 	// +kubebuilder:validation:Pattern=`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`
 	Bucket string `json:"bucket"`
-	// Region is the bucket's AWS region. It defaults to the connection's region.
+	// Region is the bucket's region. It defaults to the connection's region.
 	// +optional
 	Region string `json:"region,omitempty"`
+	// Endpoint is the https address of an S3-compatible storage. It is empty for AWS, and defaults to the
+	// connection's endpoint.
+	// +kubebuilder:validation:MaxLength=300
+	// +kubebuilder:validation:Pattern=`^https://[A-Za-z0-9.:\[\]-]+$`
+	// +optional
+	Endpoint string `json:"endpoint,omitempty"`
 }
 
 // GeassBackupSource records what is needed to recreate a database from its backups after the
@@ -120,9 +127,15 @@ type GeassBackupArchiveStatus struct {
 	// +optional
 	RecoveryWindowEnd *metav1.Time `json:"recoveryWindowEnd,omitempty"`
 	// RestorePoints lists base backups, newest first.
-	// +kubebuilder:validation:MaxItems=100
+	// +kubebuilder:validation:MaxItems=400
 	// +optional
 	RestorePoints []GeassRestorePoint `json:"restorePoints,omitempty"`
+	// SizeBytes is how much storage the backups use, as last measured.
+	// +optional
+	SizeBytes *int64 `json:"sizeBytes,omitempty"`
+	// SizeMeasuredAt is when SizeBytes was measured.
+	// +optional
+	SizeMeasuredAt *metav1.Time `json:"sizeMeasuredAt,omitempty"`
 	// conditions represent the current state of the GeassBackupArchive resource.
 	// +listType=map
 	// +listMapKey=type
