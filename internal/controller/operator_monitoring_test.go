@@ -31,7 +31,7 @@ func TestTheOperatorIsScrapedOverItsAuthenticatedEndpoint(t *testing.T) {
 		"the labels of the operator's metrics Service")
 	endpoint := monitor.Spec.Endpoints[0]
 	require.Equal(t, "https", endpoint.Port, "the name of the Service's metrics port")
-	require.Equal(t, "https", endpoint.Scheme)
+	require.Equal(t, "https", endpoint.Scheme.String())
 	require.NotEmpty(t, endpoint.BearerTokenFile, "the endpoint checks who is asking") //nolint:staticcheck
 
 	require.Zero(t, r.reconcileOperatorMonitoring(context.Background(), telemetryCluster(true, false)), "doing it again is not an error")
