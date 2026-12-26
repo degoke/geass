@@ -20,6 +20,9 @@ type deploymentLogSection struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Lines string `json:"lines"`
+	// Runner and RunURL are where a build ran, for the section of a build.
+	Runner string `json:"runner,omitempty"`
+	RunURL string `json:"runURL,omitempty"`
 }
 
 func parseDeploymentLogsPath(path string) (kind, resourceName, deploymentID string, ok bool) {
@@ -184,6 +187,9 @@ func (s *Server) buildLogSection(ctx context.Context, buildName string) deployme
 		section.Lines = "Build record not found."
 		return section
 	}
+	if run := build.Status.Runner; run != nil {
+		section.Runner, section.RunURL = run.Name, run.URL
+	}
 	if build.Status.FailureReason != "" {
 		section.Lines = build.Status.FailureReason
 	}
@@ -200,6 +206,9 @@ func (s *Server) buildLogSection(ctx context.Context, buildName string) deployme
 	}
 	if waits := platform.BuildWaitsFor(&build); waits != "" && section.Lines == "" {
 		section.Lines = waits
+	}
+	if section.Lines == "" && section.RunURL != "" {
+		section.Lines = "The log of this build is at GitHub: " + section.RunURL
 	}
 	if section.Lines == "" {
 		section.Lines = fmt.Sprintf("Build %s (%s) — logs appear while the build runs or after it finishes.", buildName, build.Status.Phase)

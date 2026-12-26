@@ -40,6 +40,22 @@ export function useConnections() {
   });
 }
 
+/** The cluster's servers, for the platform's administrators. */
+export function useNodes() {
+  return useQuery({ queryKey: [...COMPUTE_KEY, "nodes"], queryFn: () => api("/api/v1/nodes"), select: itemsOf });
+}
+
+/** The build runners, with the one that is selected for a project, or without one, for the organization or the platform. */
+export function useBuildRunners(project = "", enabled = true) {
+  return useQuery({
+    queryKey: [...COMPUTE_KEY, "build-runners", project],
+    queryFn: () => api(`/api/v1/build-runners${project ? `?project=${encodeURIComponent(project)}` : ""}`),
+    enabled,
+    refetchInterval: (query) => (itemsOf(query.state.data).some((runner) => runner.state === "Testing") ? 3000 : 20000),
+    select: (data) => ({ ...data, items: itemsOf(data) }),
+  });
+}
+
 export function usePools() {
   return useQuery({
     queryKey: [...COMPUTE_KEY, "pools"],

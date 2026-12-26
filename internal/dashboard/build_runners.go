@@ -736,8 +736,15 @@ func (s *Server) reserveBuildServers(r *http.Request, runner *geassv1alpha1.Geas
 		return nil
 	}
 	ctx := r.Context()
-	nodes := make([]corev1.Node, 0)
-	for _, name := range splitNames(r.Form[formRunnerNodes]) {
+	names := splitNames(r.Form[formRunnerNodes])
+	if len(names) == 0 {
+		return nil
+	}
+	if err := s.keepsServerForServices(ctx, names); err != nil {
+		return err
+	}
+	nodes := make([]corev1.Node, 0, len(names))
+	for _, name := range names {
 		var node corev1.Node
 		if err := s.Client.Get(ctx, client.ObjectKey{Name: name}, &node); err != nil {
 			if apierrors.IsNotFound(err) {
@@ -769,6 +776,24 @@ func (s *Server) reserveBuildServers(r *http.Request, runner *geassv1alpha1.Geas
 		}
 	}
 	return nil
+}
+
+// keepsServerForServices refuses to keep every server for builds: a service that has no server left cannot start again.
+func (s *Server) keepsServerForServices(ctx context.Context, forBuilds []string) error {
+	var nodes corev1.NodeList
+	if err := s.Client.List(ctx, &nodes); err != nil {
+		return err
+	}
+	for i := range nodes.Items {
+		node := &nodes.Items[i]
+		if slices.Contains(forBuilds, node.Name) || node.Spec.Unschedulable {
+			continue
+		}
+		if !slices.ContainsFunc(node.Spec.Taints, func(t corev1.Taint) bool { return t.Effect != corev1.TaintEffectPreferNoSchedule }) {
+			return nil
+		}
+	}
+	return userInvalid("Keep at least one server for the services")
 }
 
 func (s *Server) changeBuildRunner(r *http.Request, name, verb string) error {
