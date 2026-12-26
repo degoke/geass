@@ -199,6 +199,8 @@ new version.
 
 ### Fixed
 
+- **`geass mcp --listen` stops immediately when an agent is connected.** Before, it waited 5 seconds and then reported an
+  error.
 - **A build that runs out of memory says so.** The reason gives the limit and what to do. Before, it was "kaniko Job failed".
 - **Backup storage that stops working sends an alert.** The database shows **At risk**, and the **Backups failing** alert
   arrives after 5 minutes. Before, there was no alert.
