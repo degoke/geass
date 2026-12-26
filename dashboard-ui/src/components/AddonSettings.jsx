@@ -15,12 +15,12 @@ export const ADDON_STATES = {
 export const ADDON_COPY = {
   serverless: { what: "Stops a service when nobody uses it and starts it on the next request." },
   longhorn: {
-    what: "Database volumes with copies on more than one node.",
-    on: "Every node needs the iSCSI initiator.",
+    what: "Database volumes with copies on more than one server.",
+    on: "Every server needs the iSCSI initiator.",
     stays: "Cannot be turned off once it is on.",
   },
-  monitoring: { what: "Metrics for services, databases, and nodes.", off: "Removes Prometheus and its metrics history." },
-  logging: { what: "Logs that outlast the pods that wrote them.", off: "Removes the log store and its logs." },
+  monitoring: { what: "Metrics for services, databases, and servers.", off: "Removes Prometheus and its metrics history." },
+  logging: { what: "Keeps logs after a service restarts or is replaced.", off: "Removes the log store and its logs." },
 };
 
 export function addonsAreMoving(settings) {
@@ -101,7 +101,7 @@ function AddonCard({ addon, mutable, busy, retryPending, confirming, onAsk, onCa
 
   return (
     <div data-addon={addon.name}>
-      <PageSection title={addon.title} actions={<Badge tone={state.tone}>{state.label}</Badge>}>
+      <PageSection title={addon.title} actions={state.label === "Off" ? null : <Badge tone={state.tone}>{state.label}</Badge>}>
         <Stack gap="xs">
           <Muted size="sm">{copy.what}</Muted>
           {addon.message ? (
@@ -125,7 +125,7 @@ function AddonCard({ addon, mutable, busy, retryPending, confirming, onAsk, onCa
                 ) : addon.enabled ? (
                   <Button variant="outline" disabled={working} onClick={asksFirst ? onAsk : () => onToggle(false)}>Turn off</Button>
                 ) : (
-                  <Button disabled={working} onClick={asksFirst ? onAsk : () => onToggle(true)}>Turn on</Button>
+                  <Button variant="outline" disabled={working} onClick={asksFirst ? onAsk : () => onToggle(true)}>Turn on</Button>
                 )}
                 {addon.canRetry ? (
                   <Button variant="outline" disabled={working || Boolean(retryPending)} onClick={onRetry}>

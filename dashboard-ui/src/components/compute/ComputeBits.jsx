@@ -17,6 +17,7 @@ export function ComputePage({ children, className }) {
 /** A pool's phase. The word is always there, so the colour is never the only thing that says it. */
 export function PhaseBadge({ pool }) {
   const phase = poolPhase(pool);
+  if (phase === "Ready") return <span title={PHASE_HELP.Ready}>Ready</span>;
   return (
     <span title={PHASE_HELP[phase] || ""}>
       <Badge tone={PHASE_TONE[phase] || "neutral"}>{phase}</Badge>
@@ -25,7 +26,6 @@ export function PhaseBadge({ pool }) {
 }
 
 const NODE_TONE = {
-  Ready: "success",
   Failed: "danger",
   Error: "danger",
   Unknown: "warning",
@@ -33,6 +33,7 @@ const NODE_TONE = {
 
 export function NodePhaseBadge({ node }) {
   const phase = node.deleting ? "Removing" : node.phase || "Pending";
+  if (phase === "Ready") return phase;
   return <Badge tone={NODE_TONE[node.phase] && !node.deleting ? NODE_TONE[node.phase] : "neutral"}>{phase}</Badge>;
 }
 

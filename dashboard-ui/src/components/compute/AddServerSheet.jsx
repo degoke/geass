@@ -160,7 +160,7 @@ function AddServerForm({ providers, connections, onDone, onCancel }) {
                 <Select value={connection} onChange={(event) => setConnection(event.currentTarget.value)} aria-label="Cloud connection">
                   {machineConnections.map((item) => (
                     <option key={item.name} value={item.name}>
-                      {item.name} · {providerLabel(providers, item.provider)}{item.available ? "" : " (not available)"}
+                      {item.name}, {providerLabel(providers, item.provider)}{item.available ? "" : " (not available)"}
                     </option>
                   ))}
                 </Select>

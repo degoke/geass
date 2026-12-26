@@ -55,7 +55,7 @@ describe("the Customers page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Bright Foods" }));
     const sheet = await screen.findByRole("dialog");
     expect(within(sheet).getByText(/84% full/)).toBeTruthy();
-    expect(within(sheet).getByText("Ops · ops@bright.example")).toBeTruthy();
+    expect(within(sheet).getByText("Ops, ops@bright.example")).toBeTruthy();
     expect(within(sheet).getByText("v0.1.0")).toBeTruthy();
     expect(within(sheet).getByText("Off")).toBeTruthy();
   });

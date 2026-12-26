@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Group, NativeSelect, Stack, Text, TextInput } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { api, resourceDisplayName, resourceName } from "@/lib/api";
+import { api, projectDisplayName, resourceName } from "@/lib/api";
 import { formatDateTime } from "@/lib/backups";
 import { alertError } from "@/lib/notify";
 import { apiFetch } from "@/lib/transport";
@@ -22,7 +22,7 @@ const RESULTS = [
   { value: "failed", label: "Failed" },
   { value: "refused", label: "Refused" },
 ];
-const TONES = { succeeded: "success", failed: "danger", refused: "warning" };
+const TONES = { failed: "danger", refused: "warning" };
 const CHANNELS = { dashboard: "Dashboard", api: "API", cli: "Command line", mcp: "AI agent", "deploy-hook": "Deploy hook", github: "GitHub" };
 
 const NO_FILTERS = { days: "7", actor: "", action: "", project: "", result: "" };
@@ -44,16 +44,19 @@ async function download(filters) {
   URL.revokeObjectURL(link.href);
 }
 
-const columns = [
+const columnsFor = (projectNames) => [
   { key: "time", label: "Time", render: (row) => <Text size="sm" style={{ whiteSpace: "nowrap" }}>{formatDateTime(row.time)}</Text> },
   { key: "who", label: "Who", render: (row) => (
     <TwoLines top={row.actor || row.actorId || "Unknown"} bottom={[CHANNELS[row.channel] || row.channel, row.sourceIp].filter(Boolean).join(", ")} />
   ) },
   { key: "what", label: "What", render: (row) => <TwoLines top={row.action} bottom={row.detail || row.fields?.join(", ")} /> },
   { key: "target", label: "Target", render: (row) => (
-    <TwoLines top={row.target || row.targetKind || ""} bottom={[row.project !== row.target && row.project, row.environment].filter(Boolean).join(", ")} />
+    <TwoLines top={row.target || row.targetKind || ""} bottom={[row.project !== row.target && (projectNames[row.project] || row.project), row.environment].filter(Boolean).join(", ")} />
   ) },
-  { key: "result", label: "Result", render: (row) => <Badge tone={TONES[row.result]}>{RESULTS.find((item) => item.value === row.result)?.label || row.result}</Badge> },
+  { key: "result", label: "Result", render: (row) => {
+    const label = RESULTS.find((item) => item.value === row.result)?.label || row.result;
+    return row.result === "succeeded" ? <Text size="sm">{label}</Text> : <Badge tone={TONES[row.result]}>{label}</Badge>;
+  } },
 ];
 
 function TwoLines({ top, bottom }) {
@@ -98,6 +101,7 @@ export function AuditLog({ mutable, projects = [] }) {
       </SettingsSection>
     );
   }
+  const projectNames = Object.fromEntries(projects.map((item) => [resourceName(item), projectDisplayName(item)]));
   const rows = records.data?.pages.flatMap((page) => page.items) || [];
   return (
     <SettingsSection title="Audit log" flat actions={<Button size="sm" variant="outline" loading={exporting} onClick={exportAll}>Export CSV</Button>}>
@@ -109,7 +113,7 @@ export function AuditLog({ mutable, projects = [] }) {
           <NativeSelect
             label="Project"
             size="xs"
-            data={[{ value: "", label: "All" }, ...projects.map((item) => ({ value: resourceName(item), label: resourceDisplayName(item) }))]}
+            data={[{ value: "", label: "All" }, ...projects.map((item) => ({ value: resourceName(item), label: projectDisplayName(item) }))]}
             value={filters.project}
             onChange={set("project")}
           />
@@ -120,7 +124,7 @@ export function AuditLog({ mutable, projects = [] }) {
         ) : records.isError && !rows.length ? (
           <Muted size="sm" className="rw-settings-empty-inline">{records.error.message}</Muted>
         ) : (
-          <DataTable columns={columns} rows={rows} getRowKey={(row) => row.id} empty="No records." />
+          <DataTable columns={columnsFor(projectNames)} rows={rows} getRowKey={(row) => row.id} empty="No records." />
         )}
         {records.isError && rows.length ? <Muted size="sm">{records.error.message}</Muted> : null}
         {records.hasNextPage ? (

@@ -242,14 +242,14 @@ function ConnectionCard({ connection, providers, scope, mutable, canEdit, verify
         {checking ? (
           <Badge tone="neutral">Checking</Badge>
         ) : (
-          <Badge tone={connection.available ? "success" : "danger"}>{connection.available ? "Available" : "Not available"}</Badge>
+          connection.available ? <Muted size="sm">Available</Muted> : <Badge tone="danger">Not available</Badge>
         )}
       </div>
       <p className="cp-conn-line">
-        {scope || (connection.project ? connection.project : "Whole cluster")}
-        {connection.region ? ` · default region ${connection.region}` : ""}
-        {connection.account ? ` · account ${connection.account}` : ""}
-        {connection.verifiedAt ? <> · {connection.available ? "checked" : "last accepted"} <span title={absoluteTime(connection.verifiedAt)}>{relativeTime(connection.verifiedAt)}</span></> : null}
+        {scope || (connection.project ? connection.project : "Whole platform")}
+        {connection.region ? `, default region ${connection.region}` : ""}
+        {connection.account ? `, account ${connection.account}` : ""}
+        {connection.verifiedAt ? <>, {connection.available ? "checked" : "last accepted"} <span title={absoluteTime(connection.verifiedAt)}>{relativeTime(connection.verifiedAt)}</span></> : null}
       </p>
       {!connection.available && connection.message ? <p className="cp-conn-line is-problem">{connection.message}</p> : null}
       {warnings.length ? (

@@ -157,7 +157,6 @@ export function PlatformSettingsPage({ data, page, reload }) {
       <SettingsPanel>
         <KeyValueTable
           items={[
-            { label: "Clusters", value: String(list(data, "clusters").length) },
             ...(isHosted(data) ? [] : [{ label: "Dashboard URL", value: config?.spec?.dashboardURL || "Not configured" }]),
             { label: "Healthy servers", value: String(data?.platform?.healthyNodes ?? 0) },
           ]}

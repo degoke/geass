@@ -63,7 +63,7 @@ describe("Settings > Registry for the platform", () => {
   it("removes a saved registry", async () => {
     const writes = mount({ repository: "ghcr.io/acme/builds", configured: true, hasLogin: true });
 
-    expect(await screen.findByText("Set")).toBeTruthy();
+    expect(await screen.findByText(/Builds push images to ghcr\.io\/acme\/builds/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove registry" }));
 
     await waitFor(() => expect(writes).toHaveLength(1));

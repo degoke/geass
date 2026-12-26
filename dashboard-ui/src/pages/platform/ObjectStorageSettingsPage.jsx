@@ -1,25 +1,15 @@
 import { useState } from "react";
-import { Layers, Warehouse } from "lucide-react";
-import { condition } from "@/lib/api";
 import { CLUSTER_SERVER_ENGINES, clusterObjectStoreServer } from "@/lib/object-storage";
 import { DOCS_URL } from "@/lib/platform-nav";
-import { Badge, Button } from "@/components/geass-ui";
+import { Button } from "@/components/geass-ui";
 import { SettingsSection, SettingsSheet } from "@/layout/SettingsShell";
 import { PlatformPage } from "@/layout/PlatformPage";
 import { ObjectStoragePanel } from "@/pages/platform/ObjectStoragePanel";
 
-const STATUS_LABEL = {
-  connected: "Active",
-  pending: "Pending",
-  disconnected: "Not set up",
-};
-
 /** What an admin reads before choosing: one card per server. */
 const PROVIDERS = {
   SeaweedFS: {
-    icon: Layers,
     tagline: "Broad S3 coverage.",
-    badge: { label: "Recommended", tone: "success" },
     strengths: [
       "Versioning, object lock, tagging and bucket policies",
       "Suits bigger or busier workloads",
@@ -27,9 +17,7 @@ const PROVIDERS = {
     ],
   },
   Garage: {
-    icon: Warehouse,
-    tagline: "A small S3 server for small nodes.",
-    badge: { label: "Lightweight", tone: "neutral" },
+    tagline: "A small S3 server for small servers.",
     strengths: [
       "About 6 MB of memory when idle",
       "One small binary",
@@ -40,16 +28,11 @@ const PROVIDERS = {
 
 function ObjectStorageProviderCard({ engine, onSetUp }) {
   const provider = PROVIDERS[engine];
-  const Icon = provider.icon;
   return (
     <div className="rw-settings-integration-card rw-storage-provider" data-provider={engine}>
-      <div className="rw-settings-integration-icon" aria-hidden="true">
-        <Icon size={22} />
-      </div>
       <div className="rw-settings-integration-body">
         <div className="rw-settings-integration-heading">
           <h3>{engine}</h3>
-          <Badge tone={provider.badge.tone}>{provider.badge.label}</Badge>
         </div>
         <p>{provider.tagline}</p>
         <ul className="rw-storage-list">
@@ -67,10 +50,6 @@ export function ObjectStorageSettingsPage({ data, reload, embedded = false }) {
   const [setupOpen, setSetupOpen] = useState(false);
   const [setupEngine, setSetupEngine] = useState(CLUSTER_SERVER_ENGINES[0]);
   const server = clusterObjectStoreServer(data);
-  const engine = server?.spec?.engine || "";
-  const ready = server ? condition(server) === "True" : false;
-  const status = !server ? "disconnected" : ready ? "connected" : "pending";
-  const statusLabel = STATUS_LABEL[status];
   const hasClusterBackend = Boolean(server);
 
   const openSetup = (nextEngine) => {
@@ -97,11 +76,6 @@ export function ObjectStorageSettingsPage({ data, reload, embedded = false }) {
     <SettingsSection
       title={embedded ? "Object storage" : undefined}
       flat={embedded && !providerPicker}
-      actions={(
-        <span className={`rw-integration-status is-${status}`} title={`${engine} cluster backend`}>
-          {engine} · {statusLabel}
-        </span>
-      )}
     >
       <div className="rw-storage-active">
         <ObjectStoragePanel data={data} reload={reload} />

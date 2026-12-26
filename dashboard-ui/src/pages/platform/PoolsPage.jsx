@@ -52,7 +52,7 @@ export function PoolProblems({ pools, mutable, onResume, resuming, linkToPool = 
           <>
             {open}
             {paused && mutable ? (
-              <Button size="sm" variant="outline" loading={resuming === pool.name} onClick={() => onResume(pool)}>Resume</Button>
+              <Button size="sm" variant="outline" loading={resuming === pool.name} onClick={() => onResume(pool)} aria-label={`Resume ${pool.name}`}>Resume</Button>
             ) : null}
           </>
         )}
@@ -165,7 +165,7 @@ export function PoolsPage({ data }) {
               {cost ? <li>Costing about <strong>{cost}</strong> now</li> : null}
             </ul>
           ) : null}
-          <PageSection title="Pools">
+          <PageSection>
             <div className="cp-table">
             <DataTable
               columns={[
@@ -174,7 +174,7 @@ export function PoolsPage({ data }) {
                   render: (pool) => (
                     <div>
                       <Link className="cp-name-link" to={`/pools/${pool.name}`}>{pool.name}</Link>
-                      <span className="cp-cell-sub">{poolSource(pool, providers)}{pool.region ? ` · ${pool.region}` : ""}</span>
+                      <span className="cp-cell-sub">{poolSource(pool, providers)}{pool.region ? `, ${pool.region}` : ""}</span>
                     </div>
                   ),
                 },
@@ -224,16 +224,9 @@ export function PoolsPage({ data }) {
                   ),
                 },
                 {
-                  label: "Pending pods",
+                  label: "Waiting for room",
                   align: "right",
                   render: (pool) => (pool.pendingPods ? <Badge tone="warning">{pool.pendingPods}</Badge> : <span className="cp-num">0</span>),
-                },
-                {
-                  label: "",
-                  align: "right",
-                  render: (pool) => (mutable && poolPhase(pool) === "Paused" ? (
-                    <Button size="sm" variant="outline" loading={resuming === pool.name} onClick={() => resume(pool)} aria-label={`Resume ${pool.name}`}>Resume</Button>
-                  ) : null),
                 },
               ]}
               rows={rows}

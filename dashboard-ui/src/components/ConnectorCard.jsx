@@ -3,7 +3,6 @@ import { Badge, Button } from "@/components/geass-ui";
 const STATUS_LABEL = {
   connected: "Connected",
   pending: "Pending",
-  disconnected: "Not connected",
 };
 
 export function ConnectorCard({ icon: Icon, name, description, actionLabel, onConfigure, status = "disconnected", experimental = false }) {
@@ -15,7 +14,7 @@ export function ConnectorCard({ icon: Icon, name, description, actionLabel, onCo
       <div className="rw-settings-integration-body">
         <div className="rw-settings-integration-heading">
           <h3>{name}</h3>
-          <span className={`rw-integration-status is-${status}`}>{STATUS_LABEL[status]}</span>
+          {STATUS_LABEL[status] ? <span className={`rw-integration-status is-${status}`}>{STATUS_LABEL[status]}</span> : null}
           {experimental ? <Badge tone="warning">Experimental</Badge> : null}
         </div>
         <p>{description}</p>

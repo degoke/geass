@@ -121,10 +121,10 @@ export function OrganizationPage({ info }) {
       {me?.role === "owner" ? (
         <PageSection title="Delete the organization">
           <form onSubmit={remove}>
-            <Text size="sm" mb="sm">This deletes the cluster and everything in it.</Text>
+            <Text size="sm" mb="sm">This deletes the organization and everything in it.</Text>
             <Group align="end" gap="sm">
               <TextInput label="Organization name" required value={confirmName} onChange={(event) => setConfirmName(event.currentTarget.value)} autoComplete="off" />
-              <Button type="submit" variant="danger" loading={busy} disabled={confirmName.trim() !== full.name}>Delete</Button>
+              <Button type="submit" variant="danger" loading={busy} disabled={confirmName.trim() !== full.name}>Delete organization</Button>
             </Group>
           </form>
         </PageSection>

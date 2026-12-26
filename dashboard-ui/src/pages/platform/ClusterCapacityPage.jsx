@@ -41,9 +41,9 @@ function DefaultRegionSection({ data, reload, mutable }) {
     <PageSection title="Regions" description="A project runs only on nodes in its region." actions={<Badge tone="warning">Experimental</Badge>}>
       <Field label="Default region">
         <Select value={current} onChange={choose} disabled={!mutable || busy} aria-label="Default region">
-          <option value="">No default (any node)</option>
+          <option value="">No default (any server)</option>
           {regions.map((region) => (
-            <option key={region.name} value={region.name}>{region.name} · {region.readyNodes}/{region.nodes} nodes ready</option>
+            <option key={region.name} value={region.name}>{region.name} ({region.readyNodes} of {region.nodes} servers ready)</option>
           ))}
         </Select>
       </Field>
@@ -204,7 +204,7 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
       cpu: node.cpuAllocatable,
       memory: node.memoryAllocatable ? formatBytes(memoryBytes(node.memoryAllocatable)) : "—",
       k3s: node.k3sVersion || "—",
-      region: node.region ? (node.zone ? `${node.region} · ${node.zone}` : node.region) : "—",
+      region: node.region ? (node.zone ? `${node.region}, ${node.zone}` : node.region) : "—",
       tags: describeTags(node.tags) || "—",
       pool: node.pool || "",
       ephemeral: Boolean(node.ephemeral),
@@ -290,7 +290,7 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
   const body = (
     <>
       <PageSection
-        title="Nodes"
+        title="Servers"
         actions={mutable ? (
           <Button size="sm" variant="outline" leftSection={<Plus size={14} />} onClick={() => setAddingServer(true)}>Add server</Button>
         ) : null}
@@ -301,12 +301,12 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
         ))}
         <DataTable
           columns={[
-            { label: "Node", render: (row) => <span className="cp-node-name">{row.name}</span> },
+            { label: "Server", render: (row) => <span className="cp-node-name">{row.name}</span> },
             {
               label: "Status",
               render: (row) => (
                 <div className="cp-node-status">
-                  <Badge tone={row.tone}>{row.status}</Badge>
+                  {row.status === "Ready" ? "Ready" : <Badge tone={row.tone}>{row.status}</Badge>}
                   {row.cordonedBy ? <Muted size="xs">Cordoned by Geass {CORDONED_BY[row.cordonedBy]}</Muted> : null}
                   {row.message ? <Muted size="xs" className="cp-node-message">{row.message}</Muted> : null}
                 </div>
@@ -346,12 +346,12 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
           ]}
           rows={nodeRows}
           getRowKey={(row) => row.name}
-          empty="No servers are visible yet."
+          empty="No servers yet."
         />
         </div>
         {hasEphemeral ? (
           <Muted size="sm">
-            Ephemeral nodes may be removed when the load goes.
+            Ephemeral servers can be removed when the load goes.
           </Muted>
         ) : null}
       </PageSection>
@@ -382,8 +382,8 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
       >
         <p>
           {removing?.server
-            ? <>This removes the server <strong>{removing.serverName}</strong> from the cluster. A machine Geass created at a cloud is deleted there; a server you added yourself is only taken out.</>
-            : <>This moves the services of <strong>{removing?.serverName}</strong> to other servers and takes it out of the cluster.</>}
+            ? <>This removes the server <strong>{removing.serverName}</strong> from Geass. A machine Geass created at a cloud is deleted there; a server you added yourself is only taken out.</>
+            : <>This moves the services of <strong>{removing?.serverName}</strong> to other servers and takes it out of Geass.</>}
         </p>
         {removing ? <ServerImpact name={removing.serverName} hosted={isHosted(data)} /> : null}
       </ConfirmDelete>
@@ -403,7 +403,7 @@ export function ClusterCapacityPage({ data, reload, embedded = false }) {
   }
 
   return (
-    <PlatformPage title="Cluster">
+    <PlatformPage title="Servers">
       {body}
     </PlatformPage>
   );

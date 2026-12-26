@@ -99,7 +99,7 @@ export function CertificateEmailPanel({ mutable }) {
     <SettingsPanel>
       <div className="rw-domain-quick-head">
         <p className="rw-settings-subtitle">Certificate email</p>
-        <Badge tone={state.tone}>{state.label}</Badge>
+        {saved.state === "ready" ? null : <Badge tone={state.tone}>{state.label}</Badge>}
       </div>
       {saved.message ? <Muted size="sm">{saved.message}</Muted> : null}
       <FormStack className="rw-rail-form" onSubmit={save}>
@@ -299,21 +299,11 @@ export function DomainSettingsPage({
       {cloudflareConnected && !useManual ? (
         <>
           <SettingsPanel className="rw-domain-quick">
-            <div className="rw-domain-quick-head">
-              <span className="rw-integration-status is-connected">Cloudflare connected</span>
-              {cloudflareRoot ? (
-                <span className="rw-domain-cf-at">
-                  Zone <strong>{cloudflareRoot}</strong>
-                </span>
-              ) : null}
-            </div>
-            <p className="rw-domain-dashboard-hero-label">Dashboard URL</p>
+            <p className="rw-settings-subtitle">Dashboard URL</p>
             <p className="rw-domain-dashboard-hero-url">
               {cloudflareLoading && !previewURL ? "Loading…" : previewURL || "—"}
             </p>
-            {isActiveDomain ? (
-              <p className="rw-domain-active-badge">This is your active dashboard domain</p>
-            ) : needsApexInput ? (
+            {!isActiveDomain && needsApexInput ? (
               <p className="rw-domain-quick-hint">
                 Could not read the zone name from Cloudflare. Enter the apex domain below, or{" "}
                 <AppLink href="/settings/connectors">reconnect Cloudflare</AppLink>.
@@ -326,7 +316,7 @@ export function DomainSettingsPage({
                   disabled={!canMutate(data) || saving || !previewURL}
                   onClick={quickApply}
                 >
-                  {previewURL ? `Use ${previewURL}` : "Set dashboard domain"}
+                  Use this domain
                 </Button>
               </div>
             ) : null}
@@ -346,10 +336,7 @@ export function DomainSettingsPage({
                 </Field>
               ) : null}
               {showZonePicker ? (
-                <Field
-                  label="Cloudflare zone"
-                  description={zones.length > 1 ? undefined : "Only one zone on this token."}
-                >
+                <Field label="Cloudflare zone">
                   <Select
                     required
                     value={cloudflareZoneId || zones[0]?.id || ""}
@@ -373,7 +360,7 @@ export function DomainSettingsPage({
                   value={exposure}
                   onChange={(event) => setExposure(event.target.value)}
                 >
-                  <option value="ingress">DNS to cluster (proxied A record)</option>
+                  <option value="ingress">DNS record (proxied)</option>
                   <option value="cloudflare-tunnel">Cloudflare Tunnel</option>
                 </Select>
               </Field>
@@ -395,7 +382,7 @@ export function DomainSettingsPage({
         <>
           {!cloudflareConnected ? (
             <SettingsPanel className="rw-domain-connect-cta">
-              <p className="rw-settings-subtitle">Connect Cloudflare</p>
+              <p className="rw-settings-subtitle">With Cloudflare</p>
               <AppLink href="/settings/connectors" className="rw-domain-connect-btn">
                 Connect Cloudflare
               </AppLink>
@@ -409,15 +396,15 @@ export function DomainSettingsPage({
           )}
 
           <SettingsPanel>
-            <p className="rw-settings-subtitle">Manual domain</p>
-            <p className="rw-rail-body rw-domain-manual-lead">DNS must point to your cluster ingress.</p>
+            <p className="rw-settings-subtitle">Without Cloudflare</p>
+            <p className="rw-rail-body rw-domain-manual-lead">DNS must point to your servers.</p>
             {previewURL ? (
               <p className="rw-domain-manual-preview">
                 Dashboard URL: <strong>{previewURL}</strong>
               </p>
             ) : null}
             <FormStack className="rw-rail-form" onSubmit={saveManual}>
-              <Field label="Root domain" description="Apex only.">
+              <Field label="Root domain" >
                 <Input
                   required
                   value={manualRoot}

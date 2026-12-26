@@ -288,7 +288,7 @@ describe("GeassDashboard", () => {
     mount({ fetchStub, path: "/acme/clusters/c1/cluster" });
 
     await screen.findByText("At least three healthy schedulable nodes are required. Now: 2.");
-    const nodes = screen.getByText("Healthy nodes", { selector: "td" }).closest("tr");
+    const nodes = screen.getByText("Healthy servers", { selector: "td" }).closest("tr");
     expect(within(nodes).getByText("Not passed")).toBeTruthy();
     expect(screen.getByText("Every check above must pass.")).toBeTruthy();
     const storage = screen.getByText("Storage for databases").closest("tr");

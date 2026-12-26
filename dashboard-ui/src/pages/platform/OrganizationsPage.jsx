@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Group, Modal, Stack, Text } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
-import { Building2 } from "lucide-react";
 import { action, api } from "@/lib/api";
 import { canMutate, sessionScopes } from "@/lib/dashboard";
 import { alertError, notify } from "@/lib/notify";
@@ -101,15 +100,15 @@ function OrganizationPolicy({ org, refetch }) {
           <Field label="Storage in total">
             <Input value={storage} aria-label="Total storage" placeholder="500Gi" onChange={(event) => setStorage(event.currentTarget.value)} />
           </Field>
-          <Field label="Pods in total">
-            <Input type="number" min="1" value={pods} aria-label="Total pods" placeholder="200" onChange={(event) => setPods(event.currentTarget.value)} />
+          <Field label="Running copies in total">
+            <Input type="number" min="1" value={pods} aria-label="Total running copies" placeholder="200" onChange={(event) => setPods(event.currentTarget.value)} />
           </Field>
         </Group>
         <Field label="Region" description="For projects that name no region.">
           <Input value={region} aria-label="Region" placeholder="eu" onChange={(event) => setRegion(event.currentTarget.value)} />
         </Field>
-        <Field label="Required node tags" description="Comma separated. Workloads run only on nodes with all of them.">
-          <Input value={tags} aria-label="Required node tags" placeholder="acme" onChange={(event) => setTags(event.currentTarget.value)} />
+        <Field label="Required server tags" description="Comma separated. Services run only on servers with all of them.">
+          <Input value={tags} aria-label="Required server tags" placeholder="acme" onChange={(event) => setTags(event.currentTarget.value)} />
         </Field>
         <Field label="Allowed domains" description="Comma separated. Empty allows any free hostname.">
           <Input value={domains} aria-label="Allowed domains" placeholder="acme.com, acme.dev" onChange={(event) => setDomains(event.currentTarget.value)} />
@@ -234,7 +233,7 @@ function EditOrganization({ org, refetch, onClose }) {
           <Input value={confirm} aria-label="Confirm name" onChange={(event) => setConfirm(event.currentTarget.value)} />
           <Group justify="flex-end" gap="sm">
             <Button variant="outline" disabled={Boolean(busy)} onClick={() => setDeleting(false)}>Cancel</Button>
-            <Button variant="danger" loading={busy === "delete"} disabled={confirm !== org.name} onClick={remove}>Delete</Button>
+            <Button variant="danger" loading={busy === "delete"} disabled={confirm !== org.name} onClick={remove}>Delete organization</Button>
           </Group>
         </Stack>
       </Modal>
@@ -268,7 +267,7 @@ export function OrganizationsPage({ data }) {
       <SettingsSection
         title="Organizations"
         flat
-        actions={mutable ? <Button leftSection={<Building2 size={14} />} onClick={() => setCreating(true)}>New organization</Button> : null}
+        actions={mutable ? <Button onClick={() => setCreating(true)}>New organization</Button> : null}
       >
         {!on ? (
           <Muted size="sm" mb="sm">Organizations are off. Everyone who can sign in sees everything.</Muted>
@@ -280,7 +279,7 @@ export function OrganizationsPage({ data }) {
               render: (row) => (
                 <span>
                   {row.displayName}
-                  <Muted size="xs">{(row.workspaces || []).length} {(row.workspaces || []).length === 1 ? "workspace" : "workspaces"} · {row.name}</Muted>
+                  <Muted size="xs">{(row.workspaces || []).length} {(row.workspaces || []).length === 1 ? "workspace" : "workspaces"}</Muted>
                 </span>
               ),
             },
