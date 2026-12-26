@@ -251,7 +251,7 @@ func (r *GeassBuildReconciler) reconcileBuild(ctx context.Context, req ctrl.Requ
 	return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 }
 
-func ptr(t metav1.Time) *metav1.Time { return &t }
+func ptr[T any](v T) *T { return &v }
 
 const (
 	// kanikoJobTTL is how long a finished build Job (and its pod, and so its log) is kept. By then the
