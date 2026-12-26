@@ -110,7 +110,7 @@ into the terminal.
    ```
 
 2. In the browser, sign in to your Geass account if it asks. The page **Sign in the command line** opens, with the
-   code filled in. If you opened the address yourself, enter the code, and click **Continue**.
+   code filled in. If you opened the address yourself, enter the code, and click **Check code**.
 3. Make sure that the code is the code in your terminal. Approve only a code that you started.
 4. Click **Approve**. The page says `Approved. Go back to the command line.` and the terminal finishes:
 
