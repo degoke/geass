@@ -73,7 +73,7 @@ Before your organization has a server, the console shows **Add your first server
 Geass names the server after its host name and adds a short ID, for example `ubuntu-6c806c46`. So servers can have the same
 host name. A server keeps its name when you run a new command on it.
 
-To add more servers, open **Settings** → **Usage**, and click **Add server** under **Nodes**. Then click **Show the
+To add more servers, open **Settings** → **Usage**, and click **Add server** under **Servers**. Then click **Show the
 command**, and do steps 3 and 4 again. Each server needs a new command.
 
 ### Create the server in your AWS account
@@ -173,7 +173,7 @@ apply:
 
 ## Watch the server join
 
-A server takes a few minutes to join. It appears in the **Nodes** table in **Settings** → **Usage** as soon as you add it.
+A server takes a few minutes to join. It appears in the **Servers** table in **Settings** → **Usage** as soon as you add it.
 The **Status** column shows where the server is:
 
 | Status | Meaning |
@@ -200,7 +200,7 @@ you. It does not try again by itself.
 If the command failed on a server that you have, read its output, fix the cause, and run a new command.
 
 1. Open **Settings**, and then **Usage**.
-2. In **Nodes**, find the server. Read the error in the **Status** column.
+2. In **Servers**, find the server. Read the error in the **Status** column.
 3. Fix the cause. See [Troubleshooting](#troubleshooting) for the usual errors.
 4. Click **Retry**. Geass starts again from the first step.
 
@@ -217,7 +217,7 @@ its host key itself.
 
 1. Get the new host key, and compare its fingerprint with the one on the server. See
    [Pin the server's host key](#pin-the-servers-host-key-recommended).
-2. In **Nodes**, click the menu of the server, and select **Update host keys**.
+2. In **Servers**, click the menu of the server, and select **Update host keys**.
 3. Paste the lines that `ssh-keyscan` prints, and click **Save host keys**.
 4. If the server failed, click **Retry**.
 
@@ -243,7 +243,7 @@ Placement groups servers, so that you can keep a project on some of your servers
 - Up to 16 **Tags**, for example `storage` or `gpu`.
 
 1. Open **Settings**, and then **Usage**.
-2. In **Nodes**, find the server, and click **Edit**.
+2. In **Servers**, find the server, and click **Edit**.
 3. Enter the **Region**, the **Site**, and the **Tags**. Separate the tags with a comma.
 4. To keep all other work off the server, turn on **Reserve this node for `<tag>`**. A reserved server runs only work
    that asks for that tag.
@@ -271,9 +271,9 @@ Back up the data on the server first. The command in step 5 deletes the volumes 
 :::
 
 1. Open **Settings**, and then **Usage**.
-2. In **Nodes**, open the menu of the server, and select **Remove**.
+2. In **Servers**, open the menu of the server, and select **Remove**.
 3. Read the list of data that is only on this server. Then enter the name of the server, and click **Remove server**.
-4. Wait until the server is gone from the **Nodes** table. Geass moves the services to your other servers for up to five
+4. Wait until the server is gone from the **Servers** table. Geass moves the services to your other servers for up to five
    minutes. Until then, the **Status** column shows **Removing**.
 5. On the server, run the command that the dashboard shows. It stops everything that Geass runs on the server, and
    removes the software:
@@ -294,7 +294,7 @@ the recovery key in **Settings** → **Secrets key**. Without the key, a new ser
 
 ### A server that Geass added over SSH or created at a cloud
 
-Open the menu of the server in the **Nodes** table, and select **Remove**. Enter the name of the
+Open the menu of the server in the **Servers** table, and select **Remove**. Enter the name of the
 server to confirm. From a terminal, run `geass servers remove NAME`. You can also remove a server that failed to join.
 To remove a server of a pool, change the pool.
 
@@ -322,7 +322,7 @@ a server, run `sudo /usr/local/bin/k3s-agent-uninstall.sh` on it.
 
 ## Troubleshooting
 
-The **Status** column of the **Nodes** table shows the error of a server that failed. `geass servers list` prints the
+The **Status** column of the **Servers** table shows the error of a server that failed. `geass servers list` prints the
 same error. An error has the form `step <name> failed: <error>`, with the output of the command. These are the usual errors:
 
 | Error contains | Fix |

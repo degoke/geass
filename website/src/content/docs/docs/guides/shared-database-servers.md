@@ -51,7 +51,7 @@ See [Databases](/docs/guides/databases/).
 | **Storage** | Disk for each instance, 1 to 500 GB. The dashboard cannot change it after setup | 10 GB |
 | **High availability** | Three instances, so the server survives the loss of a server. Unavailable with "Needs at least three healthy nodes." until your servers are ready | Off |
 
-The server starts immediately. It has no draft or **Deploy** step. The table on the page lists each server with its engine, its region, its usage (for example "2 databases · 2 projects"), and its status (**Starting** or **Ready**).
+The server starts immediately. It has no draft or **Deploy** step. The table on the page lists each server with its engine, its region, its usage (for example "2 databases in 2 projects"), and its status (**Starting** or **Ready**).
 
 A new PostgreSQL server runs version 16. The dashboard has no control yet for the version, or for the tags of the servers that it runs on.
 
@@ -104,7 +104,7 @@ The **Add reference** action of the dashboard does not list logical databases. S
 
    The `uri` field is the connection string. Geass logs each reveal.
 2. Open the **Variables** tab of the app.
-3. Click **New Variable**.
+3. Click **New variable**.
 4. Name the variable `DATABASE_URL`, and paste the value.
 5. Turn on **Secret**.
 6. Click **Add**.

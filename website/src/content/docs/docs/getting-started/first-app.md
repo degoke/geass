@@ -61,7 +61,7 @@ The defaults match the other settings of the demo:
 ## 4. Add the variables
 
 1. Open the **Variables** tab.
-2. Click **Raw Editor**, paste these lines, and click **Update variables**:
+2. Click **Raw editor**, paste these lines, and click **Update variables**:
 
    ```text
    ECHO_INCLUDE_ENV_VARS=1
@@ -70,9 +70,9 @@ The defaults match the other settings of the demo:
    FEATURE_FLAG=true
    ```
 
-   The Raw Editor takes one `KEY=value` on each line. It replaces all plain variables of the service. To add one variable at a time instead, click **New Variable**. Enter the **Variable name** and the **Variable value**, leave **Secret** off, and click **Add**.
+   The raw editor takes one `KEY=value` on each line. It replaces all plain variables of the service. To add one variable at a time instead, click **New variable**. Enter the **Variable name** and the **Variable value**, leave **Secret** off, and click **Add**.
 
-3. The tab now shows `4 Service Variables`. The values are masked. To show them, click the eye icon.
+3. The tab now shows `4 variables`. The values are masked. To show them, click the eye icon.
 
 Geass answers `Variables saved. Deploy to apply them.` Variables, like most settings, take effect on the next deploy.
 
@@ -99,7 +99,7 @@ Click **Deploy changes** in the top bar. This button deploys every pending chang
 
 Geass checks that your servers have room for the service, records a deployment, and starts the service. You get the message `Deployed 1 change`, and you return to the canvas. On the canvas, the card goes from **Draft** to **Setting up** to **Ready**. The first deploy pulls the image from Docker Hub, so it takes longer than later deploys.
 
-To watch the deploy, open the service and its **Deployments** tab. The newest deployment has an **ACTIVE** badge. To read the container output, click **View logs**.
+To watch the deploy, open the service and its **Deployments** tab. The newest deployment says **Active**. To read the container output, click **View logs**.
 
 ## 7. Find the URL
 

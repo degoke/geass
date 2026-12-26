@@ -111,7 +111,7 @@ See [Options](#options), the [REST API reference](/docs/reference/rest-api/#data
 To give an app the connection string of a database:
 
 1. Open the app and select **Variables**.
-2. In the hint "Trying to connect a database?", click **Add Reference**.
+2. Click **Add reference**.
 3. In **Add reference**, select the database under **Resource**. A database that is not ready shows "not ready" and you cannot select it.
 4. Click **Add reference**. The dashboard says "Connection added".
 5. Deploy the app.
@@ -121,7 +121,7 @@ The reference adds the variable `DATABASE_URL`, or `REDIS_URL` for Redis. Its va
 - The list shows only the databases and buckets of the same project and environment.
 - An app can have one `DATABASE_URL` reference. A second database replaces the first.
 - For more than one database, add the values as secret variables yourself. See [Environment variables](/docs/guides/environment-variables/).
-- The hint shows only while the environment has a database or a bucket. If you dismiss the hint, your browser remembers it, and the dashboard has no other **Add Reference** button.
+- **Add reference** appears when the environment has a database or a bucket.
 
 The connection string has this form:
 
@@ -147,7 +147,7 @@ To open the panel of a database, click the database on the project canvas. The p
 | **Overview** | Project, environment, engine, size, storage, backups ("Continuous, restore to any moment", "Hourly copy", or "Off"), and the endpoint after the database is ready |
 | **Deployments** | The deploy attempts, with errors, newest first |
 | **Console** | A query box. See [Run a query](#run-a-query) |
-| **Monitor** | CPU, memory, disk used, and network. Needs the monitoring add-on. See [Observability](/docs/guides/observability/) |
+| **Metrics** | CPU, memory, disk used, and network. Needs the monitoring add-on. See [Observability](/docs/guides/observability/) |
 | **Backups** | Status, settings, and restore. Only for PostgreSQL, MySQL, MariaDB, and SQLite that Geass runs |
 | **Settings** | The sections below |
 
@@ -155,7 +155,7 @@ To open the panel of a database, click the database on the project canvas. The p
 
 | Section | Contents |
 | --- | --- |
-| **General** | The project, the environment, and the resource ID, with a copy button |
+| **General** | The resource ID, with a copy button |
 | **Database** | **Version**, **Resources** (CPU and memory), and **Storage** (**Size**) |
 | **Backups** | The same panel as the **Backups** tab |
 | **Scale** | **Resources** again, and **Run on** if servers have tags |
@@ -224,7 +224,7 @@ To run the check:
 1. Open **Settings**, and then **Usage**.
 2. Under **HA readiness**, click **Run readiness check**.
 
-The section shows **Healthy nodes** and **Ready for HA**.
+The section shows **Ready for HA**, and one row for each check.
 
 :::caution
 Click **Run readiness check** at least one time. Until you do, every HA database waits, and the **High availability** switch for shared servers stays off. After the first check, Geass keeps the result current when servers change. So it is enough to add a third server.
@@ -283,7 +283,7 @@ To list each database of a project with the tags that it is missing, run `geass 
 
 ## External databases
 
-An external database is a database that Geass does not run. Apps connect to it like any other database, with **Add Reference**. You can record a database that you already host, or have Geass create a database in PlanetScale.
+An external database is a database that Geass does not run. Apps connect to it like any other database, with **Add reference**. You can record a database that you already host, or have Geass create a database in PlanetScale.
 
 The dashboard lists two external rows, **AWS RDS** and **PlanetScale**. **AWS RDS** connects to a PostgreSQL or MySQL database that you host. **PlanetScale** always shows "Coming soon". Create a PlanetScale database with the REST API.
 
@@ -335,7 +335,7 @@ When you deploy a `mode=Create` database, Geass does these steps:
 1. Geass creates a PlanetScale database named after `databaseName`, or after the resource ID. If a database of the same kind has that name, Geass uses it. If it has the other kind, Geass reports that it "already exists as" the other kind.
 2. Geass waits while PlanetScale sets up the database. The status shows "PlanetScale database is starting". After 30 minutes, the database fails with "PlanetScale database did not become ready within 30m0s; check the database in PlanetScale".
 3. Geass creates a login on the `main` branch. For Postgres, the login can run migrations.
-4. Geass publishes the connection details, so apps can connect with **Add Reference**.
+4. Geass publishes the connection details, so apps can connect with **Add reference**.
 
 To select the size, send `clusterSize`, for example `PS_10`. If you leave it out, PlanetScale uses its own default. You cannot change the size after Geass creates the database. The dashboard has no control yet to list the sizes that your organization can use. Geass refuses a size that PlanetScale does not offer for the engine.
 

@@ -10,7 +10,7 @@ A service reads its configuration from environment variables. Geass keeps them i
 - **References** point at the connection details of a database or bucket.
 
 You manage service variables on the **Variables** tab of a service. You manage shared variables under **Settings** →
-**Shared Variables** of the project.
+**Shared variables** of the project.
 
 Every change waits for a deploy. When you save a variable, Geass does not change a running service.
 
@@ -34,7 +34,7 @@ the tab. An `observer` API token can list the variables of a service, but it can
 ## Add a variable or a secret
 
 1. Open the service and select the **Variables** tab.
-2. Click **New Variable**.
+2. Click **New variable**.
 3. Enter the **Variable name** and the **Variable value**.
 4. If the value must stay hidden, turn on **Secret**.
 5. Click **Add**. A toast says "Variable saved. Deploy to apply it."
@@ -43,8 +43,8 @@ the tab. An `observer` API token can list the variables of a service, but it can
 Use letters, digits, and underscores in names. Do not start a name with a digit. Geass accepts other names, but the
 service does not receive them.
 
-Each row shows the name, a kind label, and the value, masked as `••••••••`. The kind labels are **Variable**,
-**Secret**, **Reference**, and **Shared**. For a plain variable, the eye button shows or hides the value. The row menu
+Each row shows the name and the value, masked as `••••••••`. A label marks a **Secret**, a **Reference**, and a
+**Shared** variable. For a plain variable, the eye button shows or hides the value. The row menu
 has **Edit** and **Delete**. To change a value, click **Edit**, enter the new value, and click **Save**.
 
 You cannot read a secret back. To change a secret, add a secret with the same name and the new value. To remove a
@@ -54,7 +54,7 @@ secret, open the row menu and click **Delete**. The search icon filters the list
 
 To edit all plain variables as text, do these steps:
 
-1. Click **Raw Editor**.
+1. Click **Raw editor**.
 2. Write one `KEY=value` on each line.
 3. Click **Update variables**.
 
@@ -69,17 +69,14 @@ references, and the save does not change them. A line without `=` gets the messa
 
 A reference puts the connection details of a database or bucket into the service. So you never copy a password.
 
-1. On the **Variables** tab, click **Add Reference**. **Add Reference** is the link in the banner "Trying to connect a
-   database?". The banner appears while the environment has a database or a bucket.
+1. On the **Variables** tab, click **Add reference**. The button appears when the environment has a database or a
+   bucket.
 2. In **Add reference**, select the **Resource**. The list holds the databases and buckets of the same environment. A
    resource that is not ready shows greyed out, with the label "not ready".
 3. Click **Add reference**. A toast says "Connection added. Deploy to apply it."
 4. In the top bar, click **Deploy changes**.
 
 On the canvas, a line now joins the service to the database or bucket.
-
-The banner is the only way to open the dialog. After you dismiss the banner, your browser does not show it again. The
-dashboard has no other control to add a reference yet.
 
 Geass adds these variables for the resource that you select:
 
@@ -113,7 +110,7 @@ Shared variables hold values that several services in one environment need, for 
 
 ### Add a shared variable
 
-1. In the project, open **Settings** → **Shared Variables**.
+1. In the project, open **Settings** → **Shared variables**.
 2. In the **Variable environment** list, select the environment.
 3. Enter a name and a value.
 4. If the value is secret, turn on **Secret**.
@@ -122,7 +119,7 @@ Shared variables hold values that several services in one environment need, for 
 The name uses uppercase letters, digits, and underscores, and does not start with a digit. Otherwise, Geass shows
 "variable name must use uppercase letters, numbers, and underscores".
 
-The list shows the name and the environment of each variable, never the values. **Remove** deletes a variable. To
+The list shows the names of the variables in that environment, never the values. **Remove** deletes a variable. To
 change a value, add the variable again with the same name.
 
 A new environment starts with no shared variables. The exception is a
@@ -136,8 +133,8 @@ text as you enter it.
 
 A service receives all shared variables of its environment, unless you select some:
 
-1. On the **Variables** tab of the service, click **Shared Variable**. The button is disabled while the environment
-   has no shared variables.
+1. On the **Variables** tab of the service, click **Shared variables**. The button appears when the environment has
+   shared variables.
 2. Select the variables for the service. Secret variables have the mark `(secret)`.
 3. Click **Save**.
 4. Deploy. Attached variables appear on the tab as **Shared** rows. **Detach** removes one.
@@ -256,8 +253,8 @@ details only then. For a bucket, the message `couldn't find key uri` means that 
 **The database or bucket is greyed out in Add reference.** It shows "not ready" until it is deployed. Deploy it and
 wait for **Ready**.
 
-**The Shared Variable button is disabled.** The environment has no shared variables yet. Add one under **Settings** →
-**Shared Variables**, in the same environment as the service.
+**There is no Shared variables button.** The environment has no shared variables yet. Add one under **Settings** →
+**Shared variables**, in the same environment as the service.
 
 **A service still receives a shared variable that you detached or never attached.** A service always receives the
 non-secret shared variables. See [Choose which services receive them](#choose-which-services-receive-them).
@@ -265,7 +262,7 @@ non-secret shared variables. See [Choose which services receive them](#choose-wh
 **Services restarted after you added the first shared variable.** The first shared variable of an environment, and the
 first secret one, restart its services. Later changes to a value do not.
 
-**Raw Editor refuses your text.** Each line that is not blank needs a `=`: `Line "…" must look like KEY=value`.
+**Raw editor refuses your text.** Each line that is not blank needs a `=`: `Line "…" must look like KEY=value`.
 
 **You lost the value of a secret.** Geass cannot show it. Set the secret again.
 

@@ -129,7 +129,7 @@ Experimental. This feature has not yet run across two cloud providers.
 
 ### Set them in the dashboard
 
-1. Open **Settings**, and then **Usage**. The **Nodes** table lists every server.
+1. Open **Settings**, and then **Usage**. The **Servers** table lists every server.
 2. On the server, click **Edit**.
 3. Enter values in **Region**, **Site**, and **Tags**. Separate tags with commas. The dialog suggests the regions and tags that you already use.
 4. To keep other work off the server, turn on **Reserve this node for** the tag.
@@ -169,8 +169,8 @@ Experimental. This feature has not yet run across two cloud providers.
 A project runs only on servers in its region. A project without a region uses the default region. If there is no default region, the project can use any server.
 
 - **New project.** On the **Projects** page, select a region in the menu next to **New project**. The menu appears when two or more regions exist.
-- **Existing project.** Open the **Settings** of the project, and then **General**. Under **Project Info**, select a **Region**, and click **Update**. The services restart in the new region.
-- **Default region.** In **Settings** → **Usage**, under **Regions**, select a **Default region**. "No default (any node)" removes the default.
+- **Existing project.** Open the **Settings** of the project, and then **General**. Under **Project**, select a **Region**, and click **Save**. The services restart in the new region.
+- **Default region.** In **Settings** → **Usage**, under **Regions**, select a **Default region**. "No default (any server)" removes the default.
 
 You cannot change the region of a project that has a database on your servers. The data stays in the region where Geass created it. The **Region** field says "Fixed: this project has databases." To move, create a new project in the other region.
 
@@ -257,13 +257,13 @@ When Geass refuses work after the dashboard check, the work shows **Unavailable*
 
 1. Add a server. See [Connect a server](/docs/getting-started/add-servers/), or let an autoscaling [server pool](/docs/guides/node-pools/) add it. For a regional shortage, give the server the region and tags that the work needs.
 2. Or make room free. Lower a size or the copies, delete work that you do not use, or turn off a reservation.
-3. Open **Settings** → **Usage**. The new server is **Ready** in the **Nodes** table when it can take work.
+3. Open **Settings** → **Usage**. The new server is **Ready** in the **Servers** table when it can take work.
 
 New room serves work that starts after you add it. Geass does not move running work.
 
 ### Take a server out of use
 
-To stop new work on a server, open **Settings** → **Usage**, open the menu of the server in **Nodes**, and select **Cordon**. From a terminal, run `geass nodes cordon NODE`. The services on the server continue to run. The server then shows **Cordoned**, and it is not in the totals. A pool never removes this server. To allow new work again, select **Uncordon**, or run `geass nodes uncordon NODE`. See [Usage and capacity](/docs/guides/usage-and-capacity/#stop-new-work-on-a-server).
+To stop new work on a server, open **Settings** → **Usage**, open the menu of the server in **Servers**, and select **Cordon**. From a terminal, run `geass nodes cordon NODE`. The services on the server continue to run. The server then shows **Cordoned**, and it is not in the totals. A pool never removes this server. To allow new work again, select **Uncordon**, or run `geass nodes uncordon NODE`. See [Usage and capacity](/docs/guides/usage-and-capacity/#stop-new-work-on-a-server).
 
 To remove a server, open its menu in **Settings** → **Usage**, and select **Remove**. See [Usage and capacity](/docs/guides/usage-and-capacity/#add-or-remove-a-server). Data that is only on that server is lost.
 
