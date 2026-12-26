@@ -292,7 +292,7 @@ func (r *GeassBuildReconciler) startBuild(ctx context.Context, build *geassv1alp
 	return ctrl.Result{}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildRunning, &now, nil)
 }
 
-func ptr(t metav1.Time) *metav1.Time { return &t }
+func ptr[T any](v T) *T { return &v }
 
 func jobHasFailed(job *batchv1.Job) bool {
 	return slices.ContainsFunc(job.Status.Conditions, func(c batchv1.JobCondition) bool {

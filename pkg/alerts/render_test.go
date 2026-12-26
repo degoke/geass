@@ -13,6 +13,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -206,10 +207,10 @@ func TestSecretsAreReferredToAndNeverCopied(t *testing.T) {
 	require.False(t, *byName[testReceiverName("aaaaaaa1")].SlackConfigs[0].SendResolved, "a test is not announced as resolved when it ends")
 
 	email := byName[receiverName("bbbbbbb2")].EmailConfigs[0]
-	require.Equal(t, "a@example.com, b@example.com", email.To)
-	require.Equal(t, "Geass <alerts@example.com>", email.From)
-	require.Equal(t, "smtp.example.com:587", email.Smarthost)
-	require.Equal(t, "geass", email.AuthUsername)
+	require.Equal(t, ptr.To("a@example.com, b@example.com"), email.To)
+	require.Equal(t, ptr.To("Geass <alerts@example.com>"), email.From)
+	require.Equal(t, ptr.To("smtp.example.com:587"), email.Smarthost)
+	require.Equal(t, ptr.To("geass"), email.AuthUsername)
 	require.Equal(t, &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: SMTPSecretName}, Key: SMTPPasswordKey}, email.AuthPassword)
 	require.True(t, *email.RequireTLS)
 	require.False(t, *email.SendResolved, "the channel asked not to hear when problems end")

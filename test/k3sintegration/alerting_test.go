@@ -359,9 +359,15 @@ func TestAlertingOnK3s(t *testing.T) {
 				loaded[group.Name]++
 			}
 		}
-		for group, want := range map[string]int{"geass-problems": 6, "geass-infrastructure": 6, "geass-operator": 7} {
-			if loaded[group] != want {
-				return false, fmt.Sprintf("group %s has %d of its %d rules loaded", group, loaded[group], want)
+		for _, name := range []string{"geass-alerts", "geass-operator"} {
+			var made monitoringv1.PrometheusRule
+			if err := c.Get(ctx, client.ObjectKey{Name: name, Namespace: platform.MonitoringTargetNS}, &made); err != nil {
+				return false, fmt.Sprintf("the rules %s are not made yet: %v", name, err)
+			}
+			for _, group := range made.Spec.Groups {
+				if want := len(group.Rules); want == 0 || loaded[group.Name] != want {
+					return false, fmt.Sprintf("group %s has %d of its %d rules loaded", group.Name, loaded[group.Name], want)
+				}
 			}
 		}
 		return true, ""
