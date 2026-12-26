@@ -81,7 +81,7 @@ The last job of the workflow publishes `sdk/go` to its public repository,
 `go get github.com/degoke/geass-go@v0.2.0`. The TypeScript SDK is not published yet.
 
 A manual run builds the images but does not push them. The first real tag is therefore the first test of the push and of
-the package visibility. Step 6 checks that anyone can pull the secrets image without a login.
+the package visibility. Step 7 checks that anyone can pull the secrets image without a login.
 
 ## Cutting a release
 
@@ -102,7 +102,14 @@ You need push access to `main` and tags. Nothing in these scripts pushes for you
    git commit -am "Release v0.2.0" && git push -u origin release-v0.2.0   # open a pull request, merge it
    ```
 
-4. **Tag the tip of `main`**, then publish the tag:
+4. **Run all the tests on the tip of `main`, and wait until they pass.** CI skips the jobs that a commit cannot affect,
+   and the end-to-end tests run once a day. The release needs all of them on its commit:
+
+   ```bash
+   gh workflow run ci.yml --ref main && gh workflow run test-e2e.yml --ref main
+   ```
+
+5. **Tag the tip of `main`**, then publish the tag:
 
    ```bash
    git switch main && git pull
@@ -113,11 +120,11 @@ You need push access to `main` and tags. Nothing in these scripts pushes for you
    For a candidate, tag `v0.2.0-rc.1` the same way. It needs no changelog section, but **Unreleased** must not be empty
    (those are its notes). It is published as a pre-release, and is never what `releases/latest` points to.
 
-5. **Watch the Release workflow.** It checks the tag is a version, is on `main` and has release notes, and that CI has
-   passed on the commit (the `Lint`, `Test`, `Build` and end-to-end `Run on Ubuntu` checks), so tag after CI on `main`
-   has finished or run the workflow again. Then it builds the files and publishes. Publishing creates the release, so a
-   failure before the last step leaves nothing public. Tags pushed close together each get their own run.
-6. **Check the release.** From a machine that is not your build machine:
+6. **Watch the Release workflow.** It checks the tag is a version, is on `main` and has release notes, and that CI has
+   passed on the commit (the `Lint`, `Test`, `Build` and end-to-end `Run on Ubuntu` checks). If a check is missing, do
+   step 4 and run the workflow again. Then it builds the files and publishes. Publishing creates the release, so a failure
+   before the last step leaves nothing public. Tags pushed close together each get their own run.
+7. **Check the release.** From a machine that is not your build machine:
 
    ```bash
    gh release download v0.2.0 --repo degoke/geass --dir /tmp/geass-release && cd /tmp/geass-release
@@ -131,14 +138,14 @@ You need push access to `main` and tags. Nothing in these scripts pushes for you
 
    Then download the `geass-installer` artifact of the run, and update a test management server that runs the previous
    release with `sudo ./geass-linux-amd64 upgrade`.
-7. **Move the baseline** of the CRDs and the API, so the next release is held to what this one shipped, in a pull request.
+8. **Move the baseline** of the CRDs and the API, so the next release is held to what this one shipped, in a pull request.
    Remove the entries of `hack/api-compat-exceptions.yaml` in the same change:
 
    ```bash
    make crd-baseline REF=v0.2.0      # writes the tag into hack/crd-baseline-ref
    ```
 
-8. **Tell people**, and if the release changes what an existing cluster does, say it in the notes, not just the
+9. **Tell people**, and if the release changes what an existing cluster does, say it in the notes, not just the
    changelog.
 
 ## When something goes wrong
@@ -154,7 +161,7 @@ You need push access to `main` and tags. Nothing in these scripts pushes for you
   [SECURITY.md](../SECURITY.md).
 - **`tag` says `[Unreleased]` has notes.** A change merged after the release pull request. Move those lines under the
   version's section in `CHANGELOG.md` in a pull request, merge it, and tag again.
-- **You tagged the wrong commit but have not pushed the tag.** `git tag -d v0.2.0` and redo step 4.
+- **You tagged the wrong commit but have not pushed the tag.** `git tag -d v0.2.0` and redo step 5.
 
 ## One-time repository setup
 

@@ -1,15 +1,35 @@
 name: E2E Tests
 
+# Once a day, when main has a commit that these tests have not passed on. Run it by hand on main before a release.
 on:
-  push:
-    branches:
-      - main
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions: {}
 
 jobs:
+  needed:
+    if: github.event_name == 'schedule'
+    permissions:
+      checks: read
+    name: Is there a new commit
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.passed.outputs.run }}
+    steps:
+      - name: Look for a run that passed on this commit
+        id: passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=Run%20on%20Ubuntu&filter=all" \
+            --jq '[.check_runs[] | select(.conclusion == "success")] | length')"
+          if [ "$passed" = 0 ]; then echo "run=true"; else echo "run=false"; fi | tee -a "$GITHUB_OUTPUT"
+
   test-e2e:
+    needs: needed
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.needed.outputs.run == 'true') }}
     permissions:
       contents: read
     name: Run on Ubuntu
