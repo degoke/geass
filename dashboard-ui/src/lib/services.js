@@ -165,7 +165,7 @@ export function deploymentRowHeadline(row) {
   if (candidate && !isGenericProvisionUserCopy(candidate) && candidate.length <= 120) {
     return candidate;
   }
-  if (row.at) return `Deploy · ${formatRelativeTime(row.at)}`;
+  if (row.at) return `Deployed ${formatRelativeTime(row.at)}`;
   return "Deploy";
 }
 
@@ -221,7 +221,7 @@ function rowFromProvisionAttempt(attempt, index) {
     id: attempt.id || `attempt-${index}`,
     logId: attempt.id || `attempt-${index}`,
     title: attempt.summary || (phase === "Failed" ? "Provisioning failed" : "Deploy"),
-    meta: [attempt.buildRef ? `Build ${attempt.buildRef}` : "", attempt.deploymentRef ? `Release ${attempt.deploymentRef}` : ""].filter(Boolean).join(" · "),
+    meta: [attempt.buildRef ? `Build ${attempt.buildRef}` : "", attempt.deploymentRef ? `Release ${attempt.deploymentRef}` : ""].filter(Boolean).join(", "),
     at: attempt.completedAt || attempt.startedAt,
     statusLabel,
     skipped: false,
@@ -242,7 +242,7 @@ function rowFromGeassDeployment(dep, attempt, index) {
     id: resourceName(dep),
     logId: attempt?.id || resourceName(dep),
     title: dep.spec?.changeTitle || dep.spec?.image || "Deploy",
-    meta: [dep.spec?.source, dep.spec?.actor].filter(Boolean).join(" · "),
+    meta: [dep.spec?.source, dep.spec?.actor].filter(Boolean).join(", "),
     at: dep.status?.completedAt || dep.status?.startedAt || dep.metadata?.creationTimestamp,
     statusLabel: skipped ? "Skipped" : phase,
     skipped,
@@ -378,7 +378,7 @@ function formatResources(res) {
   const cpu = res?.requests?.cpu || res?.limits?.cpu;
   const memory = res?.requests?.memory || res?.limits?.memory;
   if (!cpu && !memory) return "";
-  return [cpu, memory].filter(Boolean).join(" · ");
+  return [cpu, memory].filter(Boolean).join(", ");
 }
 
 function diffObjectStoreChanges(item, live, deployed) {

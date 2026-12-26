@@ -29,8 +29,8 @@ function eventSummary(events) {
 function deliveryLabel(delivery) {
   if (!delivery) return "No deliveries yet";
   const when = formatRelativeTime(delivery.time);
-  if (delivery.error) return `${delivery.statusCode ? `HTTP ${delivery.statusCode}` : "Failed"} · ${when}`;
-  return `HTTP ${delivery.statusCode} · ${when}`;
+  if (delivery.error) return `${delivery.statusCode ? `HTTP ${delivery.statusCode}` : "Failed"}, ${when}`;
+  return `HTTP ${delivery.statusCode}, ${when}`;
 }
 
 /** Webhook management for a project: create, edit, pause, test, rotate the signing secret, delete. */
@@ -128,7 +128,7 @@ export function ProjectWebhooks({ project, mutable, reload }) {
                   {hook.disabled ? <span className="rw-vars-kind">Paused</span> : null}
                 </div>
                 <div className="rw-webhook-meta">
-                  {eventSummary(hook.events)} · {deliveryLabel(lastByHook[hook.id])}
+                  {eventSummary(hook.events)}, {deliveryLabel(lastByHook[hook.id])}
                 </div>
               </div>
               {mutable ? (
@@ -180,8 +180,8 @@ export function ProjectWebhooks({ project, mutable, reload }) {
                   <td>{hook ? hostOf(hook.url) : "deleted webhook"}</td>
                   <td>
                     {delivery.error ? delivery.error : `HTTP ${delivery.statusCode}`}
-                    {delivery.attempts > 1 ? ` · ${delivery.attempts} attempts` : ""}
-                    {` · ${delivery.durationMillis} ms`}
+                    {delivery.attempts > 1 ? `, ${delivery.attempts} attempts` : ""}
+                    {`, ${delivery.durationMillis} ms`}
                   </td>
                 </tr>
               );

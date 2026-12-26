@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { VisuallyHidden } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { RefreshCw, Search } from "lucide-react";
 import { api, resourceDisplayName, resourceName } from "@/lib/api";
 import { canMutate } from "@/lib/dashboard";
@@ -60,16 +62,18 @@ export function ProjectLogsPage({ project, data, environment }) {
   );
   const environments = project?.spec?.environments || [];
 
-  const [service, setService] = useState("");
+  const navigate = useNavigate();
+  const opened = useSearch({ strict: false });
+  const [service, setService] = useState(opened.service || "");
   const [env, setEnv] = useState(environment || "");
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-  const [level, setLevel] = useState("");
-  const [range, setRange] = useState("");
+  const [search, setSearch] = useState(opened.q || "");
+  const [query, setQuery] = useState(opened.q || "");
+  const [level, setLevel] = useState(opened.level || "");
+  const [range, setRange] = useState(opened.from === "history" ? "" : opened.range || "");
   const [previous, setPrevious] = useState(false);
   const [follow, setFollow] = useState(false);
-  const [source, setSource] = useState("live");
-  const [historyRange, setHistoryRange] = useState("1h");
+  const [source, setSource] = useState(opened.from === "history" ? "history" : "live");
+  const [historyRange, setHistoryRange] = useState((opened.from === "history" && opened.range) || "1h");
   const [live, setLive] = useState([]);
   const [streamError, setStreamError] = useState("");
   const seen = useRef(new Set());
@@ -99,6 +103,24 @@ export function ProjectLogsPage({ project, data, environment }) {
   }, [params, previous]);
 
   const history = source === "history";
+  const shownRange = history ? historyRange : range;
+
+  useEffect(() => {
+    navigate({
+      to: `/projects/${name}/logs`,
+      search: (current) => ({
+        ...current,
+        service: service || undefined,
+        q: query || undefined,
+        level: level || undefined,
+        range: shownRange || undefined,
+        from: history ? "history" : undefined,
+      }),
+      replace: true,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [name, service, query, level, shownRange, history]);
+
   const historyParams = useMemo(() => {
     const values = new URLSearchParams(params);
     values.set("since", historyRange);
@@ -149,7 +171,7 @@ export function ProjectLogsPage({ project, data, environment }) {
   const historyUnavailable = history && snapshot.data && snapshot.data.available === false ? snapshot.data.message : "";
   const logging = loggingEnabled(data);
   const footnote = streamError || (streaming
-    ? "Following live."
+    ? ""
     : history
       ? (snapshot.data?.note || "")
       : snapshot.data?.truncated
@@ -160,7 +182,7 @@ export function ProjectLogsPage({ project, data, environment }) {
     <ProjectChrome>
       <div className="rw-pad rw-logs">
         <div className="rw-logs-bar">
-          <h1 className="rw-logs-title">Logs</h1>
+          <VisuallyHidden component="h1">Logs</VisuallyHidden>
           <Select value={service} onChange={(event) => setService(event.currentTarget.value)} aria-label="Service">
             <option value="">All services</option>
             {services.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
@@ -183,7 +205,7 @@ export function ProjectLogsPage({ project, data, environment }) {
           </Select>
           {logging ? (
             <Select value={source} onChange={(event) => setSource(event.currentTarget.value)} aria-label="Logs from">
-              <option value="live">What the nodes hold now</option>
+              <option value="live">Live</option>
               <option value="history">History (kept for {logRetentionDays(data)} days)</option>
             </Select>
           ) : null}
@@ -226,7 +248,7 @@ export function ProjectLogsPage({ project, data, environment }) {
               {busy ? "Loading logs…" : failure ? failure : historyUnavailable ? historyUnavailable : lines.length ? lines.map((line, index) => (
                 <div key={`${lineKey(line)}|${index}`} className={`rw-log-line${line.level ? ` is-${line.level}` : ""}${line.previous ? " is-previous" : ""}`}>
                   <span className="rw-log-time">{timeOf(line)}</span>
-                  <span className="rw-log-source" title={`${line.pod} · ${line.container}`}>{line.service}</span>
+                  <span className="rw-log-source" title={`${line.pod}, ${line.container}`}>{line.service}</span>
                   <span className="rw-log-text">{line.line}</span>
                 </div>
               )) : "No logs match."}

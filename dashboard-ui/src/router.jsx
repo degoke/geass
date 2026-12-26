@@ -7,6 +7,11 @@ const projectSearch = (search) => {
   return { environment: value("environment"), view: value("view"), deployment: value("deployment"), create: value("create") };
 };
 
+const logsSearch = (search) => {
+  const value = (key) => (search[key] ? String(search[key]) : undefined);
+  return { ...projectSearch(search), service: value("service"), q: value("q"), level: value("level"), range: value("range"), from: value("from") };
+};
+
 const deviceSearch = (search) => ({ code: typeof search.code === "string" && search.code ? search.code : undefined });
 
 /**
@@ -34,7 +39,7 @@ export function createDashboardRouteTree() {
     route("/projects", "projects"),
     route("/templates", "templates"),
     route("/projects/$projectName/monitor", "project-monitor", projectSearch),
-    route("/projects/$projectName/logs", "project-logs", projectSearch),
+    route("/projects/$projectName/logs", "project-logs", logsSearch),
     route("/projects/$projectName/settings", "project-settings", projectSearch),
     route("/projects/$projectName/apps/$name", "resource:apps", projectSearch),
     route("/projects/$projectName/databases/$name", "resource:databases", projectSearch),

@@ -28,7 +28,7 @@ export function ResourceEvents({ kind, name }) {
         getRowKey={(row, index) => `${row.time}-${row.reason}-${index}`}
         columns={[
           { key: "time", label: "When", render: (row) => <span title={absoluteTime(row.time)}>{relativeTime(row.time)}</span> },
-          { key: "type", label: "Type", render: (row) => <Badge tone={row.type === "Warning" ? "warning" : "neutral"}>{row.type}</Badge> },
+          { key: "type", label: "Type", render: (row) => (row.type === "Warning" ? <Badge tone="warning">Warning</Badge> : row.type) },
           { key: "reason", label: "Reason" },
           { key: "object", label: "Object" },
           { key: "message", label: "Message", render: (row) => (row.count > 1 ? `${row.message} (×${row.count})` : row.message) },

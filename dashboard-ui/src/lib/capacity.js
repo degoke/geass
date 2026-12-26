@@ -78,7 +78,7 @@ export function typicalValue(points, minSamples = 1) {
   return values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
 }
 
-/** "0.25 CPU · 1 GB", with "(up to 1 GB)" after an amount that the workload may use more of than it reserves. */
+/** "0.25 CPU, 1 GB", with "(up to 1 GB)" after an amount that the workload may use more of than it reserves. */
 export function sizeSummary(data, resources) {
   const cpuSizes = data?.platform?.capacity?.cpuSizes || [];
   const memorySizes = data?.platform?.capacity?.memorySizes || [];
@@ -89,7 +89,7 @@ export function sizeSummary(data, resources) {
     const ceiling = ceilingOf(resources, name);
     return ceiling ? `${text} (up to ${sizeLabel(sizes, ceiling, ceiling)})` : text;
   };
-  return `${part(cpuSizes, cpu, "0.1 CPU", "cpu")} · ${part(memorySizes, memory, "128 MB", "memory")}`;
+  return `${part(cpuSizes, cpu, "0.1 CPU", "cpu")}, ${part(memorySizes, memory, "128 MB", "memory")}`;
 }
 
 export function capacityFits(capacity, estimate) {

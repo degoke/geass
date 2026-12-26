@@ -17,9 +17,8 @@ const API_KIND = {
 
 const LOG_TABS = [
   { id: "details", label: "Details" },
-  { id: "build", label: "Build Logs" },
-  { id: "deploy", label: "Deploy Logs" },
-  { id: "network", label: "Network Logs" },
+  { id: "build", label: "Build logs" },
+  { id: "deploy", label: "Deploy logs" },
 ];
 
 function formatLogTimestamp(value) {
@@ -81,12 +80,12 @@ export function DeploymentLogDrawer({ kind, name, data, deploymentId, onClose })
         </div>
       ) : null}
       <div className="rw-deployment-details-block">
-        <Text size="xs" c="dimmed" tt="uppercase" fw={600}>Status</Text>
+        <Text size="xs" c="dimmed" fw={600}>Status</Text>
         <Muted size="sm">{row.outcome || row.statusLabel}</Muted>
       </div>
       {row.resolvedErrors?.length ? (
         <div className="rw-deployment-details-block">
-          <Text size="xs" c="dimmed" tt="uppercase" fw={600}>Resolved during deploy</Text>
+          <Text size="xs" c="dimmed" fw={600}>Resolved during deploy</Text>
           <ul className="rw-deployment-resolved-list">
             {row.resolvedErrors.map((message, index) => (
               <li key={`${index}-${message}`}><Muted size="sm">{message}</Muted></li>
@@ -96,7 +95,7 @@ export function DeploymentLogDrawer({ kind, name, data, deploymentId, onClose })
       ) : null}
       {row.meta ? (
         <div className="rw-deployment-details-block">
-          <Text size="xs" c="dimmed" tt="uppercase" fw={600}>Source</Text>
+          <Text size="xs" c="dimmed" fw={600}>Source</Text>
           <Muted size="sm">{row.meta}</Muted>
         </div>
       ) : null}
@@ -118,9 +117,6 @@ export function DeploymentLogDrawer({ kind, name, data, deploymentId, onClose })
         );
       }
       return detailsBody;
-    }
-    if (logTab === "network") {
-      return <Muted size="sm">Network logs are not available yet.</Muted>;
     }
     const section = bySection[logTab];
     const emptyCopy = logTab === "build" ? "No build logs." : "No deploy logs.";
