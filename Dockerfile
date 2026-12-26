@@ -5,7 +5,7 @@ FROM --platform=$BUILDPLATFORM node:24 AS dashboard
 
 WORKDIR /workspace/dashboard-ui
 COPY dashboard-ui/package.json dashboard-ui/pnpm-lock.yaml ./
-RUN corepack enable && pnpm install --frozen-lockfile
+RUN npm install --global pnpm@10 && pnpm install --frozen-lockfile
 COPY dashboard-ui/ ./
 RUN pnpm build
 
