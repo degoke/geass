@@ -17,6 +17,7 @@ type services struct {
 	Apps             *AppsService
 	AuditRecords     *AuditRecordsService
 	Buckets          *BucketsService
+	BuildRunners     *BuildRunnersService
 	Connections      *ConnectionsService
 	Databases        *DatabasesService
 	LogicalDatabases *LogicalDatabasesService
@@ -37,6 +38,7 @@ func newServices(c *Client) services {
 		Apps:             &AppsService{c},
 		AuditRecords:     &AuditRecordsService{c},
 		Buckets:          &BucketsService{c},
+		BuildRunners:     &BuildRunnersService{c},
 		Connections:      &ConnectionsService{c},
 		Databases:        &DatabasesService{c},
 		LogicalDatabases: &LogicalDatabasesService{c},
@@ -63,6 +65,9 @@ type AuditRecordsService struct{ client *Client }
 
 // BucketsService has the calls about buckets.
 type BucketsService struct{ client *Client }
+
+// BuildRunnersService has the calls about build runners.
+type BuildRunnersService struct{ client *Client }
 
 // ConnectionsService has the calls about connections.
 type ConnectionsService struct{ client *Client }
@@ -250,6 +255,8 @@ type AppUpdateParams struct {
 	Branch *string `json:"branch,omitempty"`
 	// Keep what a build can use again
 	BuildCache *bool `json:"buildCache,omitempty"`
+	// For a Git service: the build runner of the next builds. geass is the built-in one, and an empty string selects the project's. Takes effect at once
+	BuildRunner *string `json:"buildRunner,omitempty"`
 	// The start command, split as a shell splits words: quote an argument that holds a space
 	Command *string `json:"command,omitempty"`
 	// For a Git service: build this commit only, and ignore later pushes. An empty string follows the branch again
@@ -630,6 +637,139 @@ func (s *BucketsService) Deploy(ctx context.Context, name string) (*Done, error)
 // Events: what the cluster reported about the bucket. Scope: buckets:read.
 func (s *BucketsService) Events(ctx context.Context, name string) (*ResourceEventList, error) {
 	return call[ResourceEventList](ctx, s.client, http.MethodGet, "/object-stores/"+url.PathEscape(name)+"/events", nil, nil)
+}
+
+// BuildRunnerListParams are what List can be told.
+type BuildRunnerListParams struct {
+	// Show what this project may use
+	Project *string `url:"project,omitempty"`
+	// For the platform's administrators: show what is selected for this organization
+	Org *string `url:"org,omitempty"`
+}
+
+// List: where images can be built besides the servers that run the services: servers kept for builds, a BuildKit server, Depot, and GitHub Actions. With what is selected for the project of ?project=, or for the organization or the platform. Scope: projects:read.
+func (s *BuildRunnersService) List(ctx context.Context, params *BuildRunnerListParams) (*BuildRunners, error) {
+	return call[BuildRunners](ctx, s.client, http.MethodGet, "/build-runners", queryOf(params), nil)
+}
+
+// BuildRunnerCreateParams are what Create can be told.
+type BuildRunnerCreateParams struct {
+	// For BuildKit: the address of the server, such as tcp://build.example.com:1234
+	Address *string `json:"address,omitempty"`
+	// Let projects with required server tags build here too. For the platform's administrators only
+	AllowRequiredTags *bool `json:"allowRequiredTags,omitempty"`
+	// For BuildKit: the CA certificate, as PEM
+	Ca *string `json:"ca,omitempty"`
+	// For BuildKit: the client certificate, as PEM
+	Cert *string `json:"cert,omitempty"`
+	// For Depot: the ID of the Depot project
+	DepotProject *string `json:"depotProject,omitempty"`
+	// For BuildKit: the key of the client certificate, as PEM
+	Key *string `json:"key,omitempty"`
+	// For Servers: the most CPU a build may use, such as 4. An empty string takes the limit away
+	MaxCPU *string `json:"maxCPU,omitempty"`
+	// The most builds at the same time, 1 to 50. 5 without one. Not for Servers
+	MaxConcurrent *int `json:"maxConcurrent,omitempty"`
+	// For Servers: the most memory a build may use, such as 8Gi. An empty string takes the limit away
+	MaxMemory *string `json:"maxMemory,omitempty"`
+	// A name for the runner
+	Name string `json:"name"`
+	// For Servers: servers to keep for builds. They get the tags, reserved
+	Nodes []string `json:"nodes,omitzero"`
+	// For the platform's administrators: the organization the runner is for
+	Org *string `json:"org,omitempty"`
+	// The project the runner is for. Without one, it is for all projects of the organization, or of the platform
+	Project *string `json:"project,omitempty"`
+	// For GitHubActions: the labels of the GitHub runner. ubuntu-latest without any
+	RunsOn []string `json:"runsOn,omitzero"`
+	// For BuildKit: the name in the server's certificate, when it is not the host of the address
+	ServerName *string `json:"serverName,omitempty"`
+	// For Servers: the server tags a build needs. builds without any
+	Tags []string `json:"tags,omitzero"`
+	// The minutes a build may take, 1 to 360. 60 without one
+	TimeoutMinutes *int `json:"timeoutMinutes,omitempty"`
+	// For Depot: a project token
+	Token *string `json:"token,omitempty"`
+	// Servers, BuildKit, Depot or GitHubActions. It cannot change later
+	Type string `json:"type"`
+	// For GitHubActions: the name of the workflow file. geass-build.yml without one
+	Workflow *string `json:"workflow,omitempty"`
+}
+
+// Create: add a build runner. Its credentials are stored in a Secret and never shown again. Only the platform's administrators add one of the type Servers. Scope: projects:write.
+func (s *BuildRunnersService) Create(ctx context.Context, params *BuildRunnerCreateParams) (*Named, error) {
+	return call[Named](ctx, s.client, http.MethodPost, "/build-runners", nil, bodyOf(params))
+}
+
+// BuildRunnerSelectParams are what Select can be told.
+type BuildRunnerSelectParams struct {
+	// For the platform's administrators: the organization
+	Org *string `json:"org,omitempty"`
+	// The project. Without one, the runner is selected for the organization, or for the platform
+	Project *string `json:"project,omitempty"`
+	// The runner's name. geass is the built-in one, and an empty string selects none, so that the next level decides
+	Runner string `json:"runner"`
+}
+
+// Select: select the runner that a project, an organization or the whole platform builds on. A service can have one of its own: see PATCH /apps/{name}. Scope: projects:write.
+func (s *BuildRunnersService) Select(ctx context.Context, params *BuildRunnerSelectParams) (*Done, error) {
+	return call[Done](ctx, s.client, http.MethodPost, "/build-runners/default", nil, bodyOf(params))
+}
+
+// Delete: remove a build runner and its credentials. Refused while something is set to build on it. Scope: projects:write.
+func (s *BuildRunnersService) Delete(ctx context.Context, name string) (*Done, error) {
+	return call[Done](ctx, s.client, http.MethodDelete, "/build-runners/"+url.PathEscape(name), nil, map[string]any{"confirmName": name})
+}
+
+// Get: one build runner. Scope: projects:read.
+func (s *BuildRunnersService) Get(ctx context.Context, name string) (*BuildRunner, error) {
+	return call[BuildRunner](ctx, s.client, http.MethodGet, "/build-runners/"+url.PathEscape(name), nil, nil)
+}
+
+// BuildRunnerUpdateParams are what Update can be told.
+type BuildRunnerUpdateParams struct {
+	// For BuildKit: the address of the server, such as tcp://build.example.com:1234
+	Address *string `json:"address,omitempty"`
+	// Let projects with required server tags build here too. For the platform's administrators only
+	AllowRequiredTags *bool `json:"allowRequiredTags,omitempty"`
+	// For BuildKit: the CA certificate, as PEM
+	Ca *string `json:"ca,omitempty"`
+	// For BuildKit: the client certificate, as PEM
+	Cert *string `json:"cert,omitempty"`
+	// For Depot: the ID of the Depot project
+	DepotProject *string `json:"depotProject,omitempty"`
+	// For BuildKit: the key of the client certificate, as PEM
+	Key *string `json:"key,omitempty"`
+	// For Servers: the most CPU a build may use, such as 4. An empty string takes the limit away
+	MaxCPU *string `json:"maxCPU,omitempty"`
+	// The most builds at the same time, 1 to 50. 5 without one. Not for Servers
+	MaxConcurrent *int `json:"maxConcurrent,omitempty"`
+	// For Servers: the most memory a build may use, such as 8Gi. An empty string takes the limit away
+	MaxMemory *string `json:"maxMemory,omitempty"`
+	// For Servers: servers to keep for builds. They get the tags, reserved
+	Nodes []string `json:"nodes,omitzero"`
+	// For GitHubActions: the labels of the GitHub runner. ubuntu-latest without any
+	RunsOn []string `json:"runsOn,omitzero"`
+	// For BuildKit: the name in the server's certificate, when it is not the host of the address
+	ServerName *string `json:"serverName,omitempty"`
+	// For Servers: the server tags a build needs. builds without any
+	Tags []string `json:"tags,omitzero"`
+	// The minutes a build may take, 1 to 360. 60 without one
+	TimeoutMinutes *int `json:"timeoutMinutes,omitempty"`
+	// For Depot: a project token
+	Token *string `json:"token,omitempty"`
+	// For GitHubActions: the name of the workflow file. geass-build.yml without one
+	Workflow *string `json:"workflow,omitempty"`
+}
+
+// Update: change a build runner, or replace credentials (send only the ones that change). Scope: projects:write.
+func (s *BuildRunnersService) Update(ctx context.Context, name string, params *BuildRunnerUpdateParams) (*Done, error) {
+	return call[Done](ctx, s.client, http.MethodPatch, "/build-runners/"+url.PathEscape(name), nil, bodyOf(params))
+}
+
+// Test: test a build runner again. Scope: projects:write.
+func (s *BuildRunnersService) Test(ctx context.Context, name string) (*Done, error) {
+	return call[Done](ctx, s.client, http.MethodPost, "/build-runners/"+url.PathEscape(name)+"/test", nil, nil)
 }
 
 // Providers: the clouds Geass can create machines at, and the credentials and settings each takes. Scope: compute:read.
@@ -1703,6 +1843,8 @@ type AppBuild struct {
 	Command []string `json:"command,omitempty"`
 	// Where builds of this service push their image, when it is not the default
 	Repository string `json:"repository,omitempty"`
+	// The build runner that is set for the service. Without one, that of its project is used
+	Runner     string `json:"runner,omitempty"`
 	WorkingDir string `json:"workingDir,omitempty"`
 }
 
@@ -1929,13 +2071,70 @@ type BucketStatus struct {
 
 // Build is part of what the API answers.
 type Build struct {
-	CIState        string     `json:"ciState"`
-	CompletedAt    *time.Time `json:"completedAt"`
-	FailureReason  string     `json:"failureReason"`
-	Name           string     `json:"name"`
-	Phase          string     `json:"phase"`
+	CIState       string     `json:"ciState"`
+	CompletedAt   *time.Time `json:"completedAt"`
+	FailureReason string     `json:"failureReason"`
+	Name          string     `json:"name"`
+	Phase         string     `json:"phase"`
+	// The page of the workflow run, for a build on GitHub Actions
+	RunURL string `json:"runURL,omitempty"`
+	// The build runner the build is on. geass is the built-in one
+	Runner         string     `json:"runner,omitempty"`
 	SourceRevision string     `json:"sourceRevision"`
 	StartedAt      *time.Time `json:"startedAt"`
+	// What the build waits for before it starts
+	WaitingFor string `json:"waitingFor,omitempty"`
+}
+
+// BuildRunner is part of what the API answers.
+type BuildRunner struct {
+	Address           string `json:"address,omitempty"`
+	AllowRequiredTags bool   `json:"allowRequiredTags,omitempty"`
+	// Whether the caller may change, test and remove it
+	CanChange    bool      `json:"canChange"`
+	CreatedAt    time.Time `json:"createdAt"`
+	DepotProject string    `json:"depotProject,omitempty"`
+	MaxCPU       string    `json:"maxCPU,omitempty"`
+	// Left out for the type Servers, which runs one build on each server
+	MaxConcurrent int32  `json:"maxConcurrent,omitempty"`
+	MaxMemory     string `json:"maxMemory,omitempty"`
+	Message       string `json:"message,omitempty"`
+	Name          string `json:"name"`
+	Org           string `json:"org,omitempty"`
+	// With ?project=: why the project cannot use the runner
+	Problem      string                  `json:"problem,omitempty"`
+	Project      string                  `json:"project,omitempty"`
+	Repositories []BuildRunnerRepository `json:"repositories,omitempty"`
+	RunsOn       []string                `json:"runsOn,omitempty"`
+	ServerName   string                  `json:"serverName,omitempty"`
+	// What the last test found: Ready, Failed, Testing or NotUsed
+	State          string     `json:"state"`
+	Tags           []string   `json:"tags,omitempty"`
+	TestedAt       *time.Time `json:"testedAt,omitempty"`
+	TimeoutMinutes int32      `json:"timeoutMinutes"`
+	// Servers, BuildKit, Depot or GitHubActions
+	Type string `json:"type"`
+	// What is set to use the runner, as far as the caller may see
+	UsedBy   []string `json:"usedBy,omitempty"`
+	Workflow string   `json:"workflow,omitempty"`
+}
+
+// BuildRunnerRepository is part of what the API answers.
+type BuildRunnerRepository struct {
+	Message    string `json:"message,omitempty"`
+	Ready      bool   `json:"ready"`
+	Repository string `json:"repository"`
+	// Where to add the workflow file at GitHub, when it is missing
+	WorkflowURL string `json:"workflowURL,omitempty"`
+}
+
+// BuildRunners is part of what the API answers.
+type BuildRunners struct {
+	// The runner that is used when none is set there. geass is the built-in one
+	Inherited string        `json:"inherited"`
+	Items     []BuildRunner `json:"items"`
+	// The runner that is set for the project, the organization or the platform. Empty when none is
+	Selected string `json:"selected"`
 }
 
 // BundleData is part of what the API answers.

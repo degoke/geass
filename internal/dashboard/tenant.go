@@ -168,7 +168,7 @@ func classOf(obj runtime.Object) kindClass {
 	case *geassv1alpha1.GeassProject, *geassv1alpha1.GeassApp, *geassv1alpha1.GeassDatabase, *geassv1alpha1.GeassObjectStore,
 		*geassv1alpha1.GeassLogicalDatabase, *geassv1alpha1.GeassBuild, *geassv1alpha1.GeassDeployment,
 		*geassv1alpha1.GeassConsoleSession, *geassv1alpha1.GeassGitHubConnection, *geassv1alpha1.GeassBackupArchive,
-		*geassv1alpha1.GeassCloudConnection:
+		*geassv1alpha1.GeassCloudConnection, *geassv1alpha1.GeassBuildRunner:
 		return kindProjectOwned
 	case *geassv1alpha1.GeassCluster, *geassv1alpha1.GeassNode, *geassv1alpha1.GeassPlatformConfig,
 		*geassv1alpha1.GeassHAReadiness, *geassv1alpha1.GeassOrganization:
@@ -183,7 +183,7 @@ func classOfList(list runtime.Object) kindClass {
 	case *geassv1alpha1.GeassProjectList, *geassv1alpha1.GeassAppList, *geassv1alpha1.GeassDatabaseList, *geassv1alpha1.GeassObjectStoreList,
 		*geassv1alpha1.GeassLogicalDatabaseList, *geassv1alpha1.GeassBuildList, *geassv1alpha1.GeassDeploymentList,
 		*geassv1alpha1.GeassConsoleSessionList, *geassv1alpha1.GeassGitHubConnectionList, *geassv1alpha1.GeassBackupArchiveList,
-		*geassv1alpha1.GeassCloudConnectionList:
+		*geassv1alpha1.GeassCloudConnectionList, *geassv1alpha1.GeassBuildRunnerList:
 		return kindProjectOwned
 	case *geassv1alpha1.GeassClusterList, *geassv1alpha1.GeassNodeList, *geassv1alpha1.GeassPlatformConfigList,
 		*geassv1alpha1.GeassHAReadinessList, *geassv1alpha1.GeassOrganizationList:
@@ -217,6 +217,8 @@ func ownerOf(obj runtime.Object) owner {
 	case *geassv1alpha1.GeassBackupArchive:
 		return ownedBy(o.Spec.Project)
 	case *geassv1alpha1.GeassCloudConnection:
+		return ownedByProjectOrOrg(o.Spec.Project, o.Spec.Org)
+	case *geassv1alpha1.GeassBuildRunner:
 		return ownedByProjectOrOrg(o.Spec.Project, o.Spec.Org)
 	case *geassv1alpha1.GeassGitHubConnection:
 		// The connection has no project of its own; the dashboard names it after the project that made it.

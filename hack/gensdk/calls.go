@@ -150,6 +150,14 @@ var calls = map[string]call{
 	"GET /compute/providers":          {"connections", "providers", false},
 	"GET /compute/sizes":              {"connections", "sizes", false},
 
+	"GET /build-runners":              {"buildRunners", "list", false},
+	"POST /build-runners":             {"buildRunners", "create", false},
+	"POST /build-runners/default":     {"buildRunners", "select", false},
+	"GET /build-runners/{name}":       {"buildRunners", "get", false},
+	"PATCH /build-runners/{name}":     {"buildRunners", "update", false},
+	"DELETE /build-runners/{name}":    {"buildRunners", "delete", false},
+	"POST /build-runners/{name}/test": {"buildRunners", "test", false},
+
 	"GET /settings/addons":               {"addons", "list", false},
 	"POST /settings/addons/{name}/save":  {"addons", "update", false},
 	"POST /settings/addons/{name}/retry": {"addons", "retry", false},

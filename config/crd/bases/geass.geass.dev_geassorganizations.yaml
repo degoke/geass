@@ -66,6 +66,12 @@ spec:
                 maxItems: 50
                 type: array
                 x-kubernetes-list-type: set
+              buildRunner:
+                description: |-
+                  BuildRunner is the GeassBuildRunner that builds the services of the organization's projects. "geass" is the built-in runner.
+                  Without it, the platform's is used.
+                maxLength: 63
+                type: string
               displayName:
                 description: DisplayName is what the dashboard calls the organization.
                 maxLength: 100

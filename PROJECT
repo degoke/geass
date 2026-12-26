@@ -81,4 +81,13 @@ resources:
   kind: GeassControlPlane
   path: github.com/degoke/geass/api/v1alpha1
   version: v1alpha1
+- api:
+    crdVersion: v1
+    namespaced: true
+  controller: true
+  domain: geass.dev
+  group: geass
+  kind: GeassBuildRunner
+  path: github.com/degoke/geass/api/v1alpha1
+  version: v1alpha1
 version: "3"

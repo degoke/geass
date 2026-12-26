@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -65,14 +66,8 @@ func (b *buildsStarted) unseen(listed map[client.ObjectKey]bool) []*batchv1.Job 
 	return out
 }
 
-// limitBuild gives the containers of a build's Job what they may use, and says whether the build has to wait: for the
-// builds of the servers it may run on, or for those of the whole cluster.
-func (r *GeassBuildReconciler) limitBuild(ctx context.Context, job *batchv1.Job, placement platform.Placement) (wait bool, err error) {
-	var nodes corev1.NodeList
-	if err := r.List(ctx, &nodes); err != nil {
-		return false, err
-	}
-	resources, atOnce := platform.BuildResources(nodes.Items, placement)
+// setBuildResources gives the containers of a build's Job what they may use.
+func setBuildResources(job *batchv1.Job, resources corev1.ResourceRequirements) {
 	pod := &job.Spec.Template.Spec
 	for i := range pod.InitContainers {
 		pod.InitContainers[i].Resources = *resources.DeepCopy()
@@ -85,10 +80,13 @@ func (r *GeassBuildReconciler) limitBuild(ctx context.Context, job *batchv1.Job,
 		Action:      batchv1.PodFailurePolicyActionFailJob,
 		OnExitCodes: &batchv1.PodFailurePolicyOnExitCodesRequirement{Operator: batchv1.PodFailurePolicyOnExitCodesOpIn, Values: []int32{exitCodeKilled}},
 	}}}
+}
 
+// runningBuildJobs are the Jobs of all builds that have not ended, those that were made a moment ago included.
+func (r *GeassBuildReconciler) runningBuildJobs(ctx context.Context) ([]*batchv1.Job, error) {
 	var jobs batchv1.JobList
 	if err := r.List(ctx, &jobs); err != nil {
-		return false, err
+		return nil, err
 	}
 	listed := map[client.ObjectKey]bool{}
 	var running []*batchv1.Job
@@ -98,20 +96,44 @@ func (r *GeassBuildReconciler) limitBuild(ctx context.Context, job *batchv1.Job,
 			running = append(running, &jobs.Items[i])
 		}
 	}
-	running = append(running, r.started.unseen(listed)...)
-	here := 0
+	return append(running, r.started.unseen(listed)...), nil
+}
+
+// limitBuild gives a build on the built-in runner what it may use, and says whether it has to wait: for the builds of the
+// servers it may run on, or for those of the whole cluster.
+func (r *GeassBuildReconciler) limitBuild(ctx context.Context, job *batchv1.Job, placement platform.Placement) (wait bool, err error) {
+	var nodes corev1.NodeList
+	if err := r.List(ctx, &nodes); err != nil {
+		return false, err
+	}
+	resources, atOnce := platform.BuildResources(nodes.Items, placement)
+	setBuildResources(job, resources)
+	running, err := r.runningBuildJobs(ctx)
+	if err != nil {
+		return false, err
+	}
+	here, builtIn, onServers := 0, 0, 0
 	for _, other := range running {
-		if samePlacement(&other.Spec.Template.Spec, pod) {
+		if other.Spec.Template.Spec.Containers[0].Name != kanikoContainerName {
+			continue
+		}
+		onServers++
+		if other.Labels[platform.LabelBuildRunner] != "" {
+			continue
+		}
+		builtIn++
+		if samePlacement(&other.Spec.Template.Spec, &job.Spec.Template.Spec) {
 			here++
 		}
 	}
 	_, everywhere := platform.BuildResources(nodes.Items, platform.Placement{})
-	return here >= atOnce || len(running) >= max(everywhere, atOnce), nil
+	return here >= atOnce || builtIn >= max(everywhere, atOnce) || onServers >= platform.MaxBuildsAtOnce, nil
 }
 
 func isRunningBuild(job *batchv1.Job) bool {
 	containers := job.Spec.Template.Spec.Containers
-	if len(containers) != 1 || containers[0].Name != kanikoContainerName || !job.DeletionTimestamp.IsZero() {
+	if len(containers) != 1 || !job.DeletionTimestamp.IsZero() ||
+		(containers[0].Name != kanikoContainerName && job.Labels[platform.LabelBuildRunner] == "") {
 		return false
 	}
 	for _, condition := range job.Status.Conditions {
@@ -126,9 +148,9 @@ func samePlacement(a, b *corev1.PodSpec) bool {
 	return equality.Semantic.DeepEqual(a.NodeSelector, b.NodeSelector) && equality.Semantic.DeepEqual(a.Affinity, b.Affinity)
 }
 
-// recordBuildQueued says on the build that it waits for others, or stops saying it.
-func (r *GeassBuildReconciler) recordBuildQueued(ctx context.Context, build *geassv1alpha1.GeassBuild, queued bool) error {
-	if queued == meta.IsStatusConditionTrue(build.Status.Conditions, platform.ConditionBuildQueued) {
+// recordBuildQueued says on the build what it waits for, or stops saying it.
+func (r *GeassBuildReconciler) recordBuildQueued(ctx context.Context, build *geassv1alpha1.GeassBuild, wait buildWait) error {
+	if wait.message == platform.BuildWaitsFor(build) {
 		return nil
 	}
 	latest := &geassv1alpha1.GeassBuild{}
@@ -136,9 +158,9 @@ func (r *GeassBuildReconciler) recordBuildQueued(ctx context.Context, build *gea
 		return err
 	}
 	if _, err := platform.PatchStatus(ctx, r.Client, latest, func() {
-		if queued {
+		if wait.waits() {
 			latest.Status.Conditions = platform.SetCondition(latest.Status.Conditions, platform.ConditionBuildQueued,
-				metav1.ConditionTrue, platform.BuildQueuedReason, platform.BuildQueuedMessage)
+				metav1.ConditionTrue, wait.reason, wait.message)
 		} else {
 			meta.RemoveStatusCondition(&latest.Status.Conditions, platform.ConditionBuildQueued)
 		}
@@ -149,18 +171,19 @@ func (r *GeassBuildReconciler) recordBuildQueued(ctx context.Context, build *gea
 	return nil
 }
 
-// buildQueueWait is what a build that waits for others says, for the service that waits for the build.
-func buildQueueWait(build *geassv1alpha1.GeassBuild) string {
-	if condition := meta.FindStatusCondition(build.Status.Conditions, platform.ConditionBuildQueued); condition != nil && condition.Status == metav1.ConditionTrue {
-		return condition.Message
-	}
-	return ""
+func buildTimedOut(minutes int32) error {
+	return fmt.Errorf("the build did not finish in %d minutes, which is the limit of its build runner", minutes)
 }
 
 // buildFailure says why a build's Job failed. Memory is the reason that the log does not show, because the build is
 // stopped before it can write anything.
 func (r *GeassBuildReconciler) buildFailure(ctx context.Context, build *geassv1alpha1.GeassBuild, job *batchv1.Job) error {
 	generic := errors.New(kanikoJobFailedReason)
+	if slices.ContainsFunc(job.Status.Conditions, func(c batchv1.JobCondition) bool {
+		return c.Type == batchv1.JobFailed && c.Reason == batchv1.JobReasonDeadlineExceeded
+	}) && job.Spec.ActiveDeadlineSeconds != nil {
+		return buildTimedOut(int32(*job.Spec.ActiveDeadlineSeconds / 60))
+	}
 	if r.Kube == nil {
 		return generic
 	}
@@ -177,7 +200,13 @@ func (r *GeassBuildReconciler) buildFailure(ctx context.Context, build *geassv1a
 			return fmt.Errorf("%s: its server had too little free memory. Build again later, or add a larger server", buildOutOfMemory)
 		}
 		for _, status := range append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...) {
-			if status.State.Terminated == nil || status.State.Terminated.Reason != "OOMKilled" {
+			if status.State.Terminated == nil {
+				continue
+			}
+			if reason := remoteBuildFailure(build, status.State.Terminated.Message); reason != "" {
+				return errors.New(reason)
+			}
+			if status.State.Terminated.Reason != "OOMKilled" {
 				continue
 			}
 			limit := "its limit"

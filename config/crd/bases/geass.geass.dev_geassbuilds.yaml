@@ -230,6 +230,33 @@ spec:
               retryCount:
                 format: int32
                 type: integer
+              runner:
+                description: |-
+                  Runner is where the build runs. It is recorded when the build starts, so that a later change of the settings does
+                  not move it.
+                properties:
+                  externalID:
+                    description: ExternalID is the ID of the run at the runner.
+                    type: string
+                  name:
+                    description: Name is the GeassBuildRunner, or geass for the built-in
+                      runner.
+                    type: string
+                  requestID:
+                    description: RequestID names the run, so that Geass finds it again
+                      and does not start it twice.
+                    type: string
+                  type:
+                    description: Type is the runner's type, or Geass for the built-in
+                      runner.
+                    type: string
+                  url:
+                    description: URL is where a person sees the run.
+                    type: string
+                required:
+                - name
+                - type
+                type: object
               sourceRevision:
                 type: string
               startedAt:

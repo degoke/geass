@@ -126,13 +126,18 @@ type Replicas struct {
 
 // BuildStatus is how a service's latest build went.
 type BuildStatus struct {
-	Name           string     `json:"name"`
-	Phase          string     `json:"phase"`
-	FailureReason  string     `json:"failureReason,omitempty"`
-	SourceRevision string     `json:"sourceRevision,omitempty"`
-	CIState        string     `json:"ciState,omitempty"`
-	StartedAt      *time.Time `json:"startedAt,omitempty"`
-	CompletedAt    *time.Time `json:"completedAt,omitempty"`
+	Name           string `json:"name"`
+	Phase          string `json:"phase"`
+	FailureReason  string `json:"failureReason,omitempty"`
+	SourceRevision string `json:"sourceRevision,omitempty"`
+	CIState        string `json:"ciState,omitempty"`
+	// Runner is the build runner the build is on, and RunURL the page of its workflow run at GitHub Actions.
+	Runner string `json:"runner,omitempty"`
+	RunURL string `json:"runURL,omitempty"`
+	// WaitingFor is what the build waits for before it starts.
+	WaitingFor  string     `json:"waitingFor,omitempty"`
+	StartedAt   *time.Time `json:"startedAt,omitempty"`
+	CompletedAt *time.Time `json:"completedAt,omitempty"`
 }
 
 // Attempt is one try at deploying.

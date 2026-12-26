@@ -403,6 +403,12 @@ spec:
                         type: array
                     type: object
                 type: object
+              buildRunner:
+                description: |-
+                  BuildRunner is the GeassBuildRunner that builds services when nothing nearer names one. "geass" is the built-in runner.
+                  Without it, the built-in runner is used.
+                maxLength: 63
+                type: string
               cloudflareConnectionRef:
                 description: CloudflareConnectionRef references a Secret with Cloudflare
                   API credentials (apiToken, accountId).

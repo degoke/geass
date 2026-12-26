@@ -47,7 +47,7 @@ func routeScopeOf(method, path string) routeScope {
 			return scopePlatform
 		}
 		return scopeTenant
-	case "token", "tokens", kindProjects, kindApps, "databases", "logical-databases", "cloud-connections", "planetscale", "alerts", "registry":
+	case "token", "tokens", kindProjects, kindApps, "databases", "logical-databases", "cloud-connections", "planetscale", "alerts", "registry", kindBuildRunners:
 		// An organization's own alert channels. The platform's are under settings.
 		return scopeTenant
 	case "secrets":
@@ -78,7 +78,7 @@ func v1RouteScope(parts []string) routeScope {
 	switch parts[0] {
 	case "version", "me", "openapi.json", "auth":
 		return scopeAny
-	case kindProjects, kindApps, kindDatabases, kindObjectStores, kindLogicalDatabases:
+	case kindProjects, kindApps, kindDatabases, kindObjectStores, kindLogicalDatabases, kindBuildRunners:
 		return scopeTenant
 	}
 	return scopePlatform

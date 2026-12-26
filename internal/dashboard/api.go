@@ -223,6 +223,8 @@ func (s *Server) handleAPIMutation(w http.ResponseWriter, r *http.Request) {
 		s.handleHAReadinessCheck(w, mutation)
 	case mutation.URL.Path == "/cloud-connections/create" || mutation.URL.Path == "/connections/create":
 		s.handleConnectionCreate(w, mutation)
+	case strings.HasPrefix(mutation.URL.Path, buildRunnersPath+"/"):
+		s.handleBuildRunnerRoutes(w, mutation)
 	case strings.HasPrefix(mutation.URL.Path, "/connections/"):
 		s.handleConnectionRoutes(w, mutation)
 	case mutation.URL.Path == "/pools/create":

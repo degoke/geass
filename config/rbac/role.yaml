@@ -199,6 +199,7 @@ rules:
   resources:
   - geassapps/status
   - geassbackuparchives/status
+  - geassbuildrunners/status
   - geassbuilds/status
   - geasscloudconnections/status
   - geassclusters/status
@@ -218,6 +219,14 @@ rules:
   - get
   - patch
   - update
+- apiGroups:
+  - geass.geass.dev
+  resources:
+  - geassbuildrunners
+  verbs:
+  - get
+  - list
+  - watch
 - apiGroups:
   - helm.cattle.io
   resources:

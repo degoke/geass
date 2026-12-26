@@ -1,0 +1,334 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: geassbuildrunners.geass.geass.dev
+spec:
+  group: geass.geass.dev
+  names:
+    kind: GeassBuildRunner
+    listKind: GeassBuildRunnerList
+    plural: geassbuildrunners
+    singular: geassbuildrunner
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.type
+      name: Type
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: GeassBuildRunner is a place other than the customer's ordinary
+          servers where Geass builds images.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: GeassBuildRunnerSpec says where builds run, and who may use
+              it.
+            properties:
+              allowRequiredTags:
+                description: |-
+                  AllowRequiredTags lets projects with required tags build on this runner although it is not on servers that carry
+                  the tags. It does not apply to the type Servers, which always keeps to the tags.
+                type: boolean
+              buildKit:
+                description: BuildKit is the configuration of the type BuildKit.
+                properties:
+                  address:
+                    description: Address is where the BuildKit server listens, such
+                      as tcp://build.example.com:1234.
+                    maxLength: 300
+                    pattern: ^tcp://[A-Za-z0-9.:\[\]-]+:[0-9]{1,5}$
+                    type: string
+                  secretRef:
+                    description: SecretRef holds ca.pem, cert.pem and key.pem. The
+                      server must ask for the client certificate.
+                    properties:
+                      name:
+                        default: ""
+                        description: |-
+                          Name of the referent.
+                          This field is effectively required, but due to backwards compatibility is
+                          allowed to be empty. Instances of this type with an empty value here are
+                          almost certainly wrong.
+                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                        type: string
+                    type: object
+                    x-kubernetes-map-type: atomic
+                  serverName:
+                    description: ServerName is the name in the server's certificate,
+                      when it is not the host of the address.
+                    maxLength: 253
+                    pattern: ^[A-Za-z0-9.-]+$
+                    type: string
+                required:
+                - address
+                - secretRef
+                type: object
+              depot:
+                description: Depot is the configuration of the type Depot.
+                properties:
+                  projectID:
+                    description: ProjectID is the ID of the Depot project.
+                    maxLength: 100
+                    pattern: ^[A-Za-z0-9_-]+$
+                    type: string
+                  secretRef:
+                    description: SecretRef holds the Depot token under the key token.
+                    properties:
+                      name:
+                        default: ""
+                        description: |-
+                          Name of the referent.
+                          This field is effectively required, but due to backwards compatibility is
+                          allowed to be empty. Instances of this type with an empty value here are
+                          almost certainly wrong.
+                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                        type: string
+                    type: object
+                    x-kubernetes-map-type: atomic
+                required:
+                - projectID
+                - secretRef
+                type: object
+              githubActions:
+                description: GitHubActions is the configuration of the type GitHubActions.
+                properties:
+                  runsOn:
+                    description: RunsOn are the labels of the GitHub runner. Without
+                      them the workflow runs on ubuntu-latest.
+                    items:
+                      maxLength: 100
+                      pattern: ^[A-Za-z0-9._:/-]+$
+                      type: string
+                    maxItems: 10
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  workflow:
+                    description: Workflow is the name of the file in .github/workflows.
+                      Without it, geass-build.yml.
+                    maxLength: 100
+                    pattern: ^[A-Za-z0-9._-]+\.ya?ml$
+                    type: string
+                type: object
+              maxConcurrent:
+                default: 5
+                description: |-
+                  MaxConcurrent is how many builds the runner runs at the same time. It does not apply to the type Servers, which
+                  runs one build on each server.
+                format: int32
+                maximum: 50
+                minimum: 1
+                type: integer
+              org:
+                description: |-
+                  Org makes a runner with no project an organization's: the name of a GeassOrganization. Every project of the
+                  organization may use it. A runner with neither belongs to the platform, and every project may use it.
+                maxLength: 63
+                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                type: string
+              project:
+                description: Project limits the runner to one project.
+                maxLength: 63
+                type: string
+              servers:
+                description: Servers is the configuration of the type Servers.
+                properties:
+                  maxCPU:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: MaxCPU lowers the CPUs of a build. Without it a build
+                      may use 80% of a server.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  maxMemory:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: MaxMemory lowers the memory of a build. Without it
+                      a build may use 80% of a server.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  tags:
+                    description: Tags are the server tags a build needs. Reserve them,
+                      so that nothing else runs on the servers.
+                    items:
+                      maxLength: 40
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    maxItems: 8
+                    minItems: 1
+                    type: array
+                    x-kubernetes-list-type: set
+                required:
+                - tags
+                type: object
+              timeoutMinutes:
+                default: 60
+                description: TimeoutMinutes is how long a build may take before Geass
+                  stops it.
+                format: int32
+                maximum: 360
+                minimum: 1
+                type: integer
+              type:
+                description: Type is where the runner builds.
+                enum:
+                - Servers
+                - BuildKit
+                - Depot
+                - GitHubActions
+                type: string
+                x-kubernetes-validations:
+                - message: the type of a runner cannot change
+                  rule: self == oldSelf
+            required:
+            - type
+            type: object
+            x-kubernetes-validations:
+            - message: servers is for the type Servers, which needs it
+              rule: (self.type == 'Servers') == has(self.servers)
+            - message: buildKit is for the type BuildKit, which needs it
+              rule: (self.type == 'BuildKit') == has(self.buildKit)
+            - message: depot is for the type Depot, which needs it
+              rule: (self.type == 'Depot') == has(self.depot)
+            - message: githubActions is for the type GitHubActions
+              rule: self.type == 'GitHubActions' || !has(self.githubActions)
+          status:
+            description: GeassBuildRunnerStatus is what the last test of the runner
+              found.
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              observedGeneration:
+                description: ObservedGeneration is the generation the last test was
+                  for.
+                format: int64
+                type: integer
+              repositories:
+                description: Repositories are the repositories that build on the runner,
+                  for the type GitHubActions.
+                items:
+                  description: GeassBuildRunnerRepository is what the last test found
+                    in one repository, for the type GitHubActions.
+                  properties:
+                    defaultBranch:
+                      description: DefaultBranch is the branch the workflow file must
+                        be on.
+                      type: string
+                    message:
+                      description: Message says what is missing.
+                      type: string
+                    missingWorkflow:
+                      description: MissingWorkflow says that the workflow file is
+                        what is missing.
+                      type: boolean
+                    ready:
+                      description: Ready says that the repository can build.
+                      type: boolean
+                    repository:
+                      description: Repository is the repository's owner and name.
+                      type: string
+                  required:
+                  - ready
+                  - repository
+                  type: object
+                maxItems: 50
+                type: array
+                x-kubernetes-list-type: atomic
+              testRequest:
+                description: TestRequest is the request (the annotation geass.dev/test-build-runner)
+                  that the last test answered.
+                type: string
+              testedAt:
+                description: TestedAt is when the last test ended.
+                format: date-time
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

@@ -337,6 +337,7 @@ type (
 		Args       []string `json:"args,omitempty"`
 		WorkingDir string   `json:"workingDir,omitempty"`
 		Cache      bool     `json:"cache,omitempty"`
+		Runner     string   `json:"runner,omitempty" doc:"The build runner that is set for the service. Without one, that of its project is used"`
 		Repository string   `json:"repository,omitempty" doc:"Where builds of this service push their image, when it is not the default"`
 	}
 	v1Autoscaling struct {
@@ -551,6 +552,9 @@ type (
 		FailureReason  string     `json:"failureReason"`
 		SourceRevision string     `json:"sourceRevision"`
 		CIState        string     `json:"ciState"`
+		Runner         string     `json:"runner,omitempty" doc:"The build runner the build is on. geass is the built-in one"`
+		RunURL         string     `json:"runURL,omitempty" doc:"The page of the workflow run, for a build on GitHub Actions"`
+		WaitingFor     string     `json:"waitingFor,omitempty" doc:"What the build waits for before it starts"`
 		StartedAt      *time.Time `json:"startedAt"`
 		CompletedAt    *time.Time `json:"completedAt"`
 	}
@@ -771,7 +775,7 @@ func appSpecView(app *geassv1alpha1.GeassApp, readVariables bool) (v1AppSpec, v1
 		Ingress: v1Ingress{Host: stored.Ingress.Host, Path: stored.Ingress.Path, TLSEnabled: stored.Ingress.TLSEnabled},
 		Build: v1AppBuild{
 			Command: stored.Build.Command, Args: stored.Build.Args, WorkingDir: stored.Build.WorkingDir,
-			Cache: stored.Build.Cache, Repository: stored.Build.Registry.Repository,
+			Cache: stored.Build.Cache, Runner: stored.Build.Runner, Repository: stored.Build.Registry.Repository,
 		},
 		Deploy: v1Enabled{stored.Deploy.Enabled}, Resources: v1ResourcesOf(stored.Resources), RunOn: v1RunOn{stored.RunOn.Tags},
 		SharedVariableRefs: stored.SharedVariableRefs,

@@ -528,7 +528,7 @@ func (s *Server) databasesOnForeignServers(ctx context.Context, project, org str
 }
 
 // organizationOwns says what an organization still owns that is not a project, which has to be deleted before it is: its
-// shared database servers and its cloud connections. It is empty when there are none.
+// shared database servers, its cloud connections and its build runners. It is empty when there are none.
 func (s *Server) organizationOwns(ctx context.Context, org string) (string, error) {
 	var servers geassv1alpha1.GeassDatabaseList
 	if err := s.Client.List(asSystem(ctx), &servers, client.InNamespace(systemNamespace)); err != nil {
@@ -547,6 +547,15 @@ func (s *Server) organizationOwns(ctx context.Context, org string) (string, erro
 	for i := range connections.Items {
 		if connections.Items[i].Spec.Org == org && connections.Items[i].Spec.Project == "" {
 			owned = append(owned, "the cloud connection "+connections.Items[i].Name)
+		}
+	}
+	var runners geassv1alpha1.GeassBuildRunnerList
+	if err := s.Client.List(asSystem(ctx), &runners, client.InNamespace(systemNamespace)); err != nil {
+		return "", err
+	}
+	for i := range runners.Items {
+		if runners.Items[i].Spec.Org == org && runners.Items[i].Spec.Project == "" {
+			owned = append(owned, "the build runner "+runners.Items[i].Name)
 		}
 	}
 	if len(owned) == 0 {

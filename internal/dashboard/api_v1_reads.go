@@ -102,6 +102,8 @@ func (s *Server) v1Router() *http.ServeMux {
 		mux.HandleFunc("GET /api/v1/compute/sizes", s.v1ComputeSizes)
 		mux.HandleFunc("GET /api/v1/connections", s.v1Connections)
 		mux.HandleFunc("GET /api/v1/connections/{name}", s.v1ConnectionGet)
+		mux.HandleFunc("GET /api/v1/build-runners", s.v1BuildRunnersList)
+		mux.HandleFunc("GET /api/v1/build-runners/{name}", s.v1BuildRunnerGet)
 		mux.HandleFunc("GET /api/v1/pools", s.v1Pools)
 		mux.HandleFunc("GET /api/v1/pools/{name}", s.v1PoolGet)
 		mux.HandleFunc("GET /api/v1/openapi.json", s.v1OpenAPIHandler)
@@ -496,11 +498,15 @@ func (s *Server) v1AppStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if build, err := s.currentBuild(r.Context(), app); err == nil && build != nil {
-		status["build"] = map[string]any{
+		shown := map[string]any{
 			pathNameParam: build.Name, "phase": string(build.Status.Phase), "failureReason": build.Status.FailureReason,
 			"sourceRevision": build.Status.SourceRevision, "ciState": build.Status.CIState,
-			"startedAt": build.Status.StartedAt, "completedAt": build.Status.CompletedAt,
+			"startedAt": build.Status.StartedAt, "completedAt": build.Status.CompletedAt, "waitingFor": platform.BuildWaitsFor(build),
 		}
+		if runner := build.Status.Runner; runner != nil {
+			shown["runner"], shown["runURL"] = runner.Name, runner.URL
+		}
+		status["build"] = shown
 	}
 	if attempt := latestProvisionAttempt(app.Status.Provision); attempt != nil {
 		status["lastAttempt"] = map[string]any{

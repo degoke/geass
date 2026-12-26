@@ -10,6 +10,9 @@ const (
 	kindPools            = "pools"
 	kindConnections      = "connections"
 	kindServers          = "servers"
+	kindBuildRunners     = "build-runners"
+	jsonOrg              = "org"
+	jsonKey              = "key"
 
 	// pathNameParam is the {name} of a v1 route, and pathEnvironments the segment that holds a project's environments.
 	pathNameParam    = "name"
@@ -61,6 +64,7 @@ const (
 	tagAuth      = "auth"
 	tagNodes     = "nodes"
 	tagCompute   = "compute"
+	tagBuilds    = "builds"
 	tagTemplates = "templates"
 	tagTokens    = "tokens"
 )
