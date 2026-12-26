@@ -148,7 +148,7 @@ func TestServersAreKeptForBuilds(t *testing.T) {
 	f.add(t, node)
 	var nodes corev1.NodeList
 	require.NoError(t, f.base.List(context.Background(), &nodes))
-	var all []string
+	all := make([]string, 0, len(nodes.Items))
 	for i := range nodes.Items {
 		all = append(all, nodes.Items[i].Name)
 	}
