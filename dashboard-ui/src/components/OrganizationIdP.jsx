@@ -61,7 +61,7 @@ export function OrganizationIdP({ org, refetch }) {
     <Stack gap="xs">
       <Group gap="sm">
         <Text fw={600} size="sm">Sign-in provider of its own</Text>
-        <Badge tone={idp?.enabled ? "success" : "neutral"}>{idp ? (idp.enabled ? "On" : "Saved, not on") : "None"}</Badge>
+        {idp ? <Badge tone={idp.enabled ? "success" : "neutral"}>{idp.enabled ? "On" : "Off"}</Badge> : null}
       </Group>
       {idp ? (
         <Stack gap={4}>

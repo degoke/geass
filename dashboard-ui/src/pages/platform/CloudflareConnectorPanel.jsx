@@ -162,7 +162,6 @@ export function CloudflareConnectorPanel({ reload, info, inSheet = false }) {
   };
 
   const showZoneSelect = zones.length > 0;
-  const connectionStatus = !connected ? "disconnected" : ready ? "connected" : "pending";
 
   const refreshConnection = async () => {
     setRefreshing(true);
@@ -188,8 +187,8 @@ export function CloudflareConnectorPanel({ reload, info, inSheet = false }) {
     }
   };
 
-  const readyLabel = hosted ? "Connected" : "Connected — tunnel active";
-  const summaryItems = [{ label: "Status", value: ready ? readyLabel : "Pending — finishing setup" }];
+  const readyLabel = hosted ? "Connected" : "Connected, tunnel active";
+  const summaryItems = [{ label: "Status", value: ready ? readyLabel : "Pending" }];
   if (zoneDomain) {
     summaryItems.push({ label: "DNS zone", value: zoneDomain });
   }
@@ -311,14 +310,9 @@ export function CloudflareConnectorPanel({ reload, info, inSheet = false }) {
     <div className={inSheet ? "rw-settings-sheet-panel" : undefined}>
       {connected ? (
         <>
-          <div className={`rw-cf-connected-banner is-${connectionStatus}`}>
-            <span className={`rw-integration-status is-${connectionStatus}`}>
-              {ready ? "Connected" : "Pending"}
-            </span>
-            {info?.message || !ready ? (
-              <p className="rw-cf-connected-lead">{info?.message || (hosted ? "Creating the DNS records." : "Creating the tunnel and DNS records.")}</p>
-            ) : null}
-          </div>
+          {info?.message || !ready ? (
+            <p className="rw-cf-connected-lead">{info?.message || (hosted ? "Creating the DNS records." : "Creating the tunnel and DNS records.")}</p>
+          ) : null}
 
           <SettingsPanel className="rw-cf-summary">
             <KeyValueTable items={summaryItems} />

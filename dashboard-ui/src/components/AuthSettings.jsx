@@ -231,7 +231,7 @@ export function AuthSettings({ mutable }) {
         {test ? (
           <Stack gap={4}>
             <Group gap="sm"><Badge tone={test.ok ? "success" : "danger"}>{test.ok ? "Test passed" : "Test failed"}</Badge>
-              {test.email ? <Text size="sm">{test.email}{test.role ? ` · ${test.role}` : ""}</Text> : null}
+              {test.email ? <Text size="sm">{test.email}{test.role ? ` (${test.role})` : ""}</Text> : null}
             </Group>
             {!test.ok && test.detail ? <Muted size="sm">{test.detail}</Muted> : null}
             {test.platformAdmin ? <Muted size="sm">The token makes this person a platform administrator.</Muted> : null}
@@ -239,7 +239,7 @@ export function AuthSettings({ mutable }) {
               <Stack gap={2}>
                 {test.orgs.map((org) => (
                   <Text size="sm" key={org.idpID}>
-                    {org.idpID} · {org.role} · {org.workspaces} {org.workspaces === 1 ? "workspace" : "workspaces"} ·{" "}
+                    {org.idpID}: {org.role}, {org.workspaces} {org.workspaces === 1 ? "workspace" : "workspaces"},{" "}
                     {org.name ? (org.suspended ? "set up, suspended" : "set up here") : "not set up here"}
                   </Text>
                 ))}
@@ -323,10 +323,7 @@ function TenancySettings({ saved, busy, run }) {
 
   return (
     <Stack gap="xs" mt="lg">
-      <Group gap="sm">
-        <Text fw={600} size="sm">Organizations</Text>
-        <Badge tone={on ? "success" : "neutral"}>{on ? "On" : "Off"}</Badge>
-      </Group>
+      <Text fw={600} size="sm">Organizations</Text>
       <Muted size="sm">Everyone signs in again when organizations are turned on or off.</Muted>
       <form onSubmit={save}>
         <Stack gap="sm">
@@ -343,7 +340,7 @@ function TenancySettings({ saved, busy, run }) {
           </Group>
           {!on ? (
             <SettingsFormActions>
-              <Button type="submit" variant="outline" loading={busy === "tenancy"} disabled={Boolean(busy)}>Save how the token names them</Button>
+              <Button type="submit" variant="outline" loading={busy === "tenancy"} disabled={Boolean(busy)}>Save claims</Button>
             </SettingsFormActions>
           ) : null}
         </Stack>
@@ -354,7 +351,7 @@ function TenancySettings({ saved, busy, run }) {
             Turn organizations off
           </Button>
         ) : (
-          <Button type="button" loading={busy === "tenancy-on"} disabled={Boolean(busy) || Boolean(tenancy.enableProblem)} onClick={() => run("tenancy-on", "/settings/auth/tenancy", { enabled: "on" }, "Organizations turned on")}>
+          <Button type="button" variant="outline" loading={busy === "tenancy-on"} disabled={Boolean(busy) || Boolean(tenancy.enableProblem)} onClick={() => run("tenancy-on", "/settings/auth/tenancy", { enabled: "on" }, "Organizations turned on")}>
             Turn organizations on
           </Button>
         )}

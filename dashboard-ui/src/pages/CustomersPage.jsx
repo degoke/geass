@@ -14,7 +14,7 @@ const NONE = "—";
 
 function CustomerStatus({ status }) {
   const { label, tone } = CUSTOMER_STATUS[status] || { label: status };
-  return <Badge tone={tone}>{label}</Badge>;
+  return tone === "success" ? <Text size="sm">{label}</Text> : <Badge tone={tone}>{label}</Badge>;
 }
 
 function Tile({ label, value }) {
@@ -34,7 +34,7 @@ function lastBackup(customer, format) {
 const bytes = (value) => (value === undefined ? NONE : formatBytes(value));
 
 function CustomerDetails({ customer, refetch }) {
-  const owner = [customer.ownerName, customer.ownerEmail].filter(Boolean).join(" · ");
+  const owner = [customer.ownerName, customer.ownerEmail].filter(Boolean).join(", ");
   const connected = customer.controlPlane ? [
     { label: "Servers", value: customer.servers ?? NONE },
     { label: "Geass version", value: customer.version || NONE },

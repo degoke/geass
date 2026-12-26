@@ -5,7 +5,7 @@ import { Copy, MoreVertical, Plus, User } from "lucide-react";
 import { copyToClipboard } from "@/lib/clipboard";
 import { action, api } from "@/lib/api";
 import { alertError, notify } from "@/lib/notify";
-import { Badge, Button, Field, Input, Muted, Select } from "@/components/geass-ui";
+import { Button, Field, Input, Muted, Select } from "@/components/geass-ui";
 
 const ROLE_LABELS = { admin: "Admin", viewer: "Viewer" };
 
@@ -112,10 +112,7 @@ export function UsersSettings({ mutable }) {
   return (
     <>
       <div className="rw-tokens">
-        <Muted size="sm">
-          These users sign in with a username and a password. An admin can change everything. A viewer can only look.
-          {users.data?.identityProvider ? " An identity provider decides who signs in, so only an admin can use a password." : ""}
-        </Muted>
+        {users.data?.identityProvider ? <Muted size="sm">An identity provider decides who signs in, so only an admin can use a password.</Muted> : null}
         {users.isLoading ? (
           <Muted size="sm" className="rw-settings-empty-inline">Loading users…</Muted>
         ) : users.isError ? (
@@ -134,7 +131,6 @@ export function UsersSettings({ mutable }) {
                     </div>
                     <div className="rw-webhook-meta">{ROLE_LABELS[user.role] || user.role}</div>
                   </div>
-                  <Badge tone={user.role === "admin" ? "signal" : "neutral"}>{ROLE_LABELS[user.role] || user.role}</Badge>
                   <Menu position="bottom-end" withinPortal>
                     <Menu.Target>
                       <button type="button" className="rw-icon-btn" aria-label={`Actions for ${user.username}`}>
@@ -167,9 +163,6 @@ export function UsersSettings({ mutable }) {
         </div>
 
         <h3 className="rw-settings-section-title">Sessions</h3>
-        <Muted size="sm">
-          Ending all sessions signs everyone out, you included, and each person signs in again. API tokens keep working.
-        </Muted>
         <div className="rw-webhook-actions">
           <Button variant="outline" onClick={() => setSigningOut(true)}>Sign out everyone</Button>
         </div>

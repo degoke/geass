@@ -329,7 +329,7 @@ export function PoolForm({ pool, providers, connections, mutable = true, onDone,
                   <Select value={connection} onChange={(event) => setConnection(event.currentTarget.value)} aria-label="Cloud connection">
                     {machineConnections.map((item) => (
                       <option key={item.name} value={item.name}>
-                        {item.name} · {providerLabel(providers, item.provider)}{unusable(item) ? " (not available)" : ""}
+                        {item.name}, {providerLabel(providers, item.provider)}{unusable(item) ? " (not available)" : ""}
                       </option>
                     ))}
                   </Select>

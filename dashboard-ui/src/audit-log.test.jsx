@@ -33,7 +33,7 @@ describe("the audit log", () => {
       : { items: [record("1")], cursor: "next" }));
     expect(await screen.findByText("ada@acme.dev")).toBeTruthy();
     expect(screen.getByText("Command line, 203.0.113.5")).toBeTruthy();
-    expect(screen.getByText("shop, production")).toBeTruthy();
+    expect(screen.getByText("Shop, production")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Load older" }));
     expect(await screen.findByText("Role: admin")).toBeTruthy();
     expect(screen.getByText("ada@acme.dev")).toBeTruthy();

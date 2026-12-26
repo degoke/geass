@@ -52,7 +52,7 @@ function CapacityTile({ label, using, reserved, total, format }) {
       <strong>{formatPercent(full)} reserved</strong>
       <UsageMeter label={label} using={using} reserved={reserved} total={total} format={format} />
       <Muted size="xs">
-        {using === undefined ? "" : `${format(using)} in use · `}{format(reserved)} reserved of {format(total)}
+        {using === undefined ? "" : `${format(using)} in use, `}{format(reserved)} reserved of {format(total)}
       </Muted>
       {full >= 0.9 ? <span className="rw-usage-tile-note is-danger">Almost full</span> : full >= 0.7 ? <span className="rw-usage-tile-note is-warning">Filling up</span> : null}
     </div>

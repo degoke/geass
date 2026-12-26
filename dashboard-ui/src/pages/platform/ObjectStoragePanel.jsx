@@ -91,7 +91,7 @@ function ObjectStorageTabs({ view, onChange }) {
     return "Details";
   };
   return (
-    <div className="rw-tabs rw-storage-tabs" role="tablist" aria-label="Cluster object storage">
+    <div className="rw-tabs rw-storage-tabs" role="tablist" aria-label="Object storage">
       {tabs.map((tab) => (
         <button
           key={tab}
@@ -153,7 +153,7 @@ function ObjectStorageRemoveSection({
               {name}
             </Link>
             <span className="rw-storage-blocked-buckets-meta">
-              {project} · {environment}
+              {project}, {environment}
             </span>
           </li>
         );
@@ -196,8 +196,8 @@ function ObjectStorageRemoveSection({
             undone.
           </p>
           <ul>
-            <li>Delete every in-cluster project bucket first.</li>
-            <li>Projects cannot add in-cluster buckets until you set up object storage again.</li>
+            <li>Delete every project bucket on your servers first.</li>
+            <li>Projects cannot add buckets on your servers until you set up object storage again.</li>
             <li>External S3 buckets are not changed.</li>
           </ul>
         </Text>
@@ -369,7 +369,7 @@ function ObjectStorageManagePanel({ server, serverName, ready, data, reload }) {
             {storageBlocked && (
               <div className="rw-storage-capacity-alert">
                 <SettingsAlert tone="danger">
-                  The server&apos;s storage is unavailable, so {provider} can&apos;t start.
+                  The server&apos;s storage is unavailable, so {provider} cannot start.
                 </SettingsAlert>
               </div>
             )}
@@ -391,8 +391,7 @@ function ObjectStorageManagePanel({ server, serverName, ready, data, reload }) {
                 />
                 {!fits && (
                   <Muted size="sm">
-                    Not enough cluster capacity for this size.{" "}
-                    <AppLink href="/usage">Open cluster capacity</AppLink>
+                    Not enough capacity for this size. <AppLink href="/usage">Open usage</AppLink>
                   </Muted>
                 )}
                 {canMutate(data) && (
@@ -410,7 +409,7 @@ function ObjectStorageManagePanel({ server, serverName, ready, data, reload }) {
               description={
                 resizable
                   ? "Can be made bigger, not smaller."
-                  : "This cluster's storage can't be resized."
+                  : "The storage of your servers cannot be resized."
               }
             >
               <FormStack className="rw-storage-form" onSubmit={saveStorage}>
@@ -544,7 +543,7 @@ function ObjectStorageSetupPanel({ engine, data, reload }) {
         {storageProblem && <Muted size="sm">{storageProblem}</Muted>}
         {!fits && (
           <Muted size="sm">
-            Not enough cluster capacity. <AppLink href="/usage">Open cluster capacity</AppLink>
+            Not enough capacity. <AppLink href="/usage">Open usage</AppLink>
           </Muted>
         )}
         <SettingsFormActions>

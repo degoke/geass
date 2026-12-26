@@ -133,8 +133,8 @@ export function SizeListField({ label, hint, value, onChange, sizes, disabled, m
           <option value="">Add a size from the list…</option>
           {options.map((size) => (
             <option key={size.id} value={size.id}>
-              {size.id} · {size.vcpus} vCPU · {formatMemoryMiB(size.memoryMiB)}
-              {size.hourlyPrice ? ` · ${formatPrice(size.hourlyPrice, size.currency)}` : ""}
+              {size.id}, {size.vcpus} vCPU, {formatMemoryMiB(size.memoryMiB)}
+              {size.hourlyPrice ? `, ${formatPrice(size.hourlyPrice, size.currency)}` : ""}
             </option>
           ))}
         </Select>

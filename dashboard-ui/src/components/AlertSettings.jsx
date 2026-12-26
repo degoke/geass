@@ -37,7 +37,7 @@ function describeScope(channel, projectNames) {
   const parts = [];
   parts.push(channel.projects.length ? channel.projects.map((name) => projectNames[name] || name).join(", ") : "all projects");
   if (channel.environments.length) parts.push(channel.environments.join(", "));
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 function describeEvents(channel, kinds) {
@@ -83,7 +83,7 @@ function AlertmanagerNotice({ org, detail }) {
 
 /** Where a firing alert is: the project and environment, or the cluster. */
 function whereIs(alert) {
-  return [alert.projectName || alert.project, alert.environment].filter(Boolean).join(" · ") || "Cluster";
+  return [alert.projectName || alert.project, alert.environment].filter(Boolean).join(", ") || "Your servers";
 }
 
 const INTEGRATIONS = { slack: "Slack", email: "email" };
@@ -265,10 +265,7 @@ export function AlertSettings({ mutable, projects = [], org = false }) {
   return (
     <div className="rw-webhooks rw-alerts">
       <Stack gap="xs">
-        <Group gap="sm">
-          <Text fw={600} size="sm">Alerting</Text>
-          <Badge tone={saved.listening ? "success" : "neutral"}>{saved.listening ? "On" : "Off"}</Badge>
-        </Group>
+        {!saved.listening && saved.alertmanager.ready ? <Muted size="sm">Alerts are off.</Muted> : null}
         {!saved.alertmanager.ready ? <AlertmanagerNotice org={org || saved.alertmanager.builtIn} detail={saved.alertmanager.error} /> : null}
         {failedDeliveries.map(([integration, delivery]) => (
           <Muted size="sm" c="red.4" key={integration}>
@@ -300,7 +297,10 @@ export function AlertSettings({ mutable, projects = [], org = false }) {
                   </div>
                   <div className="rw-webhook-meta">
                     {channel.type === "email" ? channel.recipients.join(", ") : channel.target || "Slack"}
-                    {" · "}{describeEvents(channel, kinds)}{" · "}{describeScope(channel, projectNames)}
+                    
+                  </div>
+                  <div className="rw-webhook-meta">
+                    {describeEvents(channel, kinds)}, {describeScope(channel, projectNames)}
                   </div>
                   {channel.problem ? <Muted size="sm" c="red.4">Last alert not sent: {channel.problem}</Muted> : null}
                 </div>
@@ -342,7 +342,7 @@ export function AlertSettings({ mutable, projects = [], org = false }) {
         {saved.smtp ? (
           <Muted size="sm">
             {saved.smtp.host}:{saved.smtp.port} ({SECURITY_SHORT[saved.smtp.security] || saved.smtp.security})
-            {saved.smtp.username ? ` · signs in as ${saved.smtp.username}` : " · no sign-in"} · from {saved.smtp.from}
+            {saved.smtp.username ? `, signs in as ${saved.smtp.username}` : ", no sign-in"}, from {saved.smtp.from}
           </Muted>
         ) : null}
         {needsMailServer ? <Muted size="sm" c="red.4">Email channels need a mail server.</Muted> : null}
@@ -357,7 +357,7 @@ export function AlertSettings({ mutable, projects = [], org = false }) {
               <div className="rw-webhook-row" key={`${alert.kind}-${alert.resource}-${alert.project}-${alert.environment}-${alert.summary}`}>
                 <div className="rw-webhook-main">
                   <div className="rw-webhook-url"><span>{alert.title}</span>{severityBadge(alert)}</div>
-                  <div className="rw-webhook-meta">{whereIs(alert)} · started {formatRelativeTime(alert.since)}</div>
+                  <div className="rw-webhook-meta">{whereIs(alert)}, started {formatRelativeTime(alert.since)}</div>
                   {alert.summary ? <div className="rw-webhook-meta">{alert.summary}</div> : null}
                 </div>
               </div>
@@ -410,7 +410,7 @@ export function AlertSettings({ mutable, projects = [], org = false }) {
                   ))}
                 </Stack>
               </Field>
-              <Field label="Projects" description={org ? "None checked means all." : "None checked means all. Cluster alerts (nodes, certificates, upgrades) go only to channels with none checked."}>
+              <Field label="Projects" description={org ? "None checked means all." : "None checked means all. Server alerts (servers, certificates, upgrades) go only to channels with none checked."}>
                 <Stack gap={6} className="rw-alert-checks">
                   {projects.length ? projects.map((project) => (
                     <Checkbox
