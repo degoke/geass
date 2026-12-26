@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	monitoringv1alpha1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -176,6 +177,14 @@ func emailHTML(base string) string {
 		`</body></html>`
 }
 
+// optional leaves an empty value out: the Prometheus operator refuses a field that is there and empty.
+func optional(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
 // A receiver that cannot be made says why, so that what a test says and what Render leaves out are one set of checks.
 const (
 	reasonNoSlackURL     = "No Slack webhook URL is saved for this channel."
@@ -217,12 +226,12 @@ func slackReceiver(name string, channel Channel, base string, sendResolved bool)
 		// a host that answered with a redirect would send Alertmanager, from inside the cluster, to wherever it names.
 		HTTPConfig:   &monitoringv1alpha1.HTTPConfig{FollowRedirects: ptr.To(false)},
 		SendResolved: ptr.To(sendResolved),
-		Color:        slackColor(),
-		Title:        slackTitle(),
+		Color:        optional(slackColor()),
+		Title:        optional(slackTitle()),
 		TitleLink:    slackLink(base),
-		Text:         slackText(),
-		Fallback:     slackFallback,
-		Footer:       "Geass",
+		Text:         optional(slackText()),
+		Fallback:     optional(slackFallback),
+		Footer:       optional("Geass"),
 	}}}, ""
 }
 
@@ -239,9 +248,9 @@ func emailReceiver(name string, channel Channel, smtp *SMTP, base string, sendRe
 	}
 	config := monitoringv1alpha1.EmailConfig{
 		SendResolved: ptr.To(sendResolved),
-		To:           strings.Join(channel.Recipients, ", "),
-		From:         smtp.From,
-		Smarthost:    net.JoinHostPort(smtp.Host, strconv.Itoa(smtp.Port)),
+		To:           optional(strings.Join(channel.Recipients, ", ")),
+		From:         optional(smtp.From),
+		Smarthost:    optional(net.JoinHostPort(smtp.Host, strconv.Itoa(smtp.Port))),
 		RequireTLS:   ptr.To(smtp.Security != SecurityNone),
 		Headers: []monitoringv1alpha1.KeyValue{
 			{Key: "Subject", Value: emailSubject()},
@@ -252,7 +261,7 @@ func emailReceiver(name string, channel Channel, smtp *SMTP, base string, sendRe
 		Text: ptr.To(emailText(base)),
 	}
 	if smtp.Username != "" {
-		config.AuthUsername = smtp.Username
+		config.AuthUsername = optional(smtp.Username)
 		config.AuthPassword = &corev1.SecretKeySelector{
 			LocalObjectReference: corev1.LocalObjectReference{Name: smtp.PasswordSecret}, Key: SMTPPasswordKey,
 		}
@@ -306,9 +315,9 @@ func Render(config Config) *monitoringv1alpha1.AlertmanagerConfig {
 			Route: &monitoringv1alpha1.Route{
 				Receiver:       defaultReceiver,
 				GroupBy:        []string{LabelKind, LabelProject, LabelEnvironment},
-				GroupWait:      groupWait,
-				GroupInterval:  groupInterval,
-				RepeatInterval: repeatInterval,
+				GroupWait:      ptr.To(monitoringv1.NonEmptyDuration(groupWait)),
+				GroupInterval:  ptr.To(monitoringv1.NonEmptyDuration(groupInterval)),
+				RepeatInterval: ptr.To(monitoringv1.NonEmptyDuration(repeatInterval)),
 				Routes:         append(tests, channels...),
 			},
 			Receivers: append([]monitoringv1alpha1.Receiver{{Name: defaultReceiver}}, receivers...),

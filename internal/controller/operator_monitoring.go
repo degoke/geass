@@ -49,13 +49,15 @@ func operatorMetricsMonitor() *monitoringv1.ServiceMonitor {
 			Endpoints: []monitoringv1.Endpoint{{
 				Port:   "https",
 				Path:   "/metrics",
-				Scheme: "https",
+				Scheme: ptr(monitoringv1.Scheme("https")),
 				// Prometheus presents its own service account's token. The field is deprecated in favour of one that
 				// can only name a Secret, which would mean copying that token; the monitoring chart this ships with
 				// (and its operator) still honours it.
 				BearerTokenFile: "/var/run/secrets/kubernetes.io/serviceaccount/token", //nolint:staticcheck
-				TLSConfig:       &monitoringv1.TLSConfig{SafeTLSConfig: monitoringv1.SafeTLSConfig{InsecureSkipVerify: ptrBool(true)}},
-				Interval:        "30s",
+				HTTPConfigWithProxyAndTLSFiles: monitoringv1.HTTPConfigWithProxyAndTLSFiles{HTTPConfigWithTLSFiles: monitoringv1.HTTPConfigWithTLSFiles{
+					TLSConfig: &monitoringv1.TLSConfig{SafeTLSConfig: monitoringv1.SafeTLSConfig{InsecureSkipVerify: ptr(true)}},
+				}},
+				Interval: "30s",
 				// geass_project_namespace_info names the namespace of a project's environment in a label called
 				// namespace, and the alerts on pods and volumes join on it. Without this Prometheus would put the
 				// operator's own namespace in that label and keep the exporter's as exported_namespace, no join would
@@ -65,8 +67,6 @@ func operatorMetricsMonitor() *monitoringv1.ServiceMonitor {
 		},
 	}
 }
-
-func ptrBool(b bool) *bool { return &b }
 
 // operatorRules are the alerts on the operator's own health. Each says what is wrong in the terms of what
 // the operator does, and none fires on a blip: they wait for the problem to last.
