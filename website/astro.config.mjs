@@ -62,6 +62,7 @@ export default defineConfig({
             "docs/guides/functions",
             "docs/guides/environment-variables",
             "docs/guides/github-and-builds",
+            "docs/guides/build-runners",
             "docs/guides/pull-request-environments",
             "docs/guides/templates",
             "docs/guides/domains-and-tls",

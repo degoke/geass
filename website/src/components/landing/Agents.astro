@@ -7,7 +7,6 @@ const mcpDocs = withBase("docs/guides/mcp-server/");
   <section class="sec" id="agents" aria-labelledby="agents-title">
     <div class="sec-inner">
       <div class="sec-head">
-        <span class="eyebrow mono">AGENTS AND AUTOMATION</span>
         <h2 id="agents-title">Your agents can run it too</h2>
         <p class="sub">
           A command line, an MCP server and a versioned API. Give an agent a token and it can ship, debug and fix
@@ -17,12 +16,12 @@ const mcpDocs = withBase("docs/guides/mcp-server/");
 
       <div class="agents-grid">
         <ul class="can">
-          <li><span class="mono">SHIP</span><p>Deploy a service and wait until it is ready, or roll back a bad release.</p></li>
-          <li><span class="mono">DEBUG</span><p>Read status, metrics and deployment history, and see what the last deploy left behind.</p></li>
-          <li><span class="mono">FIX</span><p>Change variables and secrets, scale a service, or let it sleep when idle.</p></li>
-          <li><span class="mono">SCHEDULE</span><p>Give a function a schedule, and call it on demand to check it.</p></li>
-          <li><span class="mono">PLAN</span><p>See servers, pools, regions and compliance tags, and how to reach a database.</p></li>
-          <li><span class="mono">GROW</span><p>Create a service from an image or a GitHub repository, as a draft you review, or a small server pool within a cap.</p></li>
+          <li><h3>Ship</h3><p>Deploy a service and wait until it is ready, or roll back a bad release.</p></li>
+          <li><h3>Debug</h3><p>Read status, metrics and deployment history, and see what the last deploy left behind.</p></li>
+          <li><h3>Fix</h3><p>Change variables and secrets, scale a service, or let it sleep when idle.</p></li>
+          <li><h3>Schedule</h3><p>Give a function a schedule, and call it on demand to check it.</p></li>
+          <li><h3>Plan</h3><p>See servers, pools, regions and compliance tags, and how to reach a database.</p></li>
+          <li><h3>Grow</h3><p>Create a service from an image or a GitHub repository, as a draft you review, or a small server pool within a cap.</p></li>
         </ul>
 
         <div class="demo">
@@ -63,7 +62,7 @@ thumbnails  <span class="bad">failed</span>  0/1    -      -    out of memory
 <span class="dim"># Every route is described at /api/v1/openapi.json,</span>
 <span class="dim"># and signed webhooks tell you when a deploy changes.</span></pre>
           </div>
-          <p class="demo-foot mono">One token, the same limits, whichever way an agent connects. <a href={cliDocs}>CLI docs</a> · <a href={mcpDocs}>MCP docs</a></p>
+          <p class="demo-foot"><span>One token, the same limits, whichever way an agent connects.</span> <a href={cliDocs}>CLI docs</a> <a href={mcpDocs}>MCP docs</a></p>
         </div>
       </div>
 
@@ -72,42 +71,35 @@ thumbnails  <span class="bad">failed</span>  0/1    -      -    out of memory
         remove this comment. The tool names must still match internal/mcpserver/tools.go when it returns.
 
       <div class="stories-head">
-        <span class="eyebrow mono">IN PRACTICE</span>
         <h3>What an agent does with it</h3>
       </div>
       <div class="stories">
         <article>
-          <span class="eyebrow mono">INCIDENT</span>
           <h4>Fix it at 3 a.m.</h4>
           <p>Checks status and metrics, finds the failing service, changes a variable, redeploys and tells you what it changed.</p>
           <code class="chain mono">app_status <b>&rarr;</b> app_metrics <b>&rarr;</b> set_variable <b>&rarr;</b> deploy_app</code>
         </article>
         <article>
-          <span class="eyebrow mono">RECOVERY</span>
           <h4>Undo a bad release</h4>
           <p>Checks the deployment history and status, and returns the service to the previous deployment.</p>
           <code class="chain mono">app_deployments <b>&rarr;</b> app_status <b>&rarr;</b> rollback_app</code>
         </article>
         <article>
-          <span class="eyebrow mono">REVIEW</span>
           <h4>Check a pull request properly</h4>
           <p>Finds the pull request's preview environment and checks that every service is up and how it is using resources.</p>
           <code class="chain mono">list_apps <b>&rarr;</b> app_status <b>&rarr;</b> app_metrics</code>
         </article>
         <article>
-          <span class="eyebrow mono">COST</span>
           <h4>Let idle services sleep</h4>
           <p>Finds services that sit unused and makes them stop when idle, then start again on the next request.</p>
           <code class="chain mono">list_apps <b>&rarr;</b> app_metrics <b>&rarr;</b> set_sleep_when_idle</code>
         </article>
         <article>
-          <span class="eyebrow mono">BUILD</span>
           <h4>Stand up a service</h4>
           <p>Describe a repository. The agent creates the service as a draft, sets its variables and deploys it when you agree.</p>
           <code class="chain mono">create_app <b>&rarr;</b> set_variable <b>&rarr;</b> deploy_app</code>
         </article>
         <article>
-          <span class="eyebrow mono">SCHEDULE</span>
           <h4>Run a job every night</h4>
           <p>Gives a function a schedule, deploys it, then calls it once to check that it works.</p>
           <code class="chain mono">set_function_trigger <b>&rarr;</b> deploy_app <b>&rarr;</b> invoke_function</code>

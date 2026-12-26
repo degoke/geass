@@ -208,6 +208,7 @@ func (r *GeassBuildReconciler) holdBuildForRegistry(ctx context.Context, build *
 	if refusal == nil {
 		return false, r.recordBuildRegistry(ctx, build, true, nil)
 	}
+	r.stopGitHubRun(ctx, build)
 	job := &batchv1.Job{}
 	switch err := r.Get(ctx, client.ObjectKey{Name: jobNameOf(build), Namespace: jobNamespaceOf(build)}, job); {
 	case err == nil:

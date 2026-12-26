@@ -56,6 +56,8 @@ export interface AppBuild {
   command?: Array<string>;
   /** Where builds of this service push their image, when it is not the default */
   repository?: string;
+  /** The build runner that is set for the service. Without one, that of its project is used */
+  runner?: string;
   workingDir?: string;
 }
 
@@ -295,9 +297,68 @@ export interface Build {
   failureReason: string;
   name: string;
   phase: string;
+  /** The page of the workflow run, for a build on GitHub Actions */
+  runURL?: string;
+  /** The build runner the build is on. geass is the built-in one */
+  runner?: string;
   sourceRevision: string;
   /** An ISO 8601 time */
   startedAt: string | null;
+  /** What the build waits for before it starts */
+  waitingFor?: string;
+}
+
+/** Part of what the API answers. */
+export interface BuildRunner {
+  address?: string;
+  allowRequiredTags?: boolean;
+  /** Whether the caller may change, test and remove it */
+  canChange: boolean;
+  /** An ISO 8601 time */
+  createdAt: string;
+  depotProject?: string;
+  maxCPU?: string;
+  /** Left out for the type Servers, which runs one build on each server */
+  maxConcurrent?: number;
+  maxMemory?: string;
+  message?: string;
+  name: string;
+  org?: string;
+  /** With ?project=: why the project cannot use the runner */
+  problem?: string;
+  project?: string;
+  repositories?: Array<BuildRunnerRepository>;
+  runsOn?: Array<string>;
+  serverName?: string;
+  /** What the last test found: Ready, Failed, Testing or NotUsed */
+  state: string;
+  tags?: Array<string>;
+  /** An ISO 8601 time */
+  testedAt?: string;
+  timeoutMinutes: number;
+  /** Servers, BuildKit, Depot or GitHubActions */
+  type: string;
+  /** What is set to use the runner, as far as the caller may see */
+  usedBy?: Array<string>;
+  workflow?: string;
+}
+
+/** Part of what the API answers. */
+export interface BuildRunnerRepository {
+  message?: string;
+  ready: boolean;
+  repository: string;
+  /** Where to add the workflow file at GitHub, when it is missing */
+  workflowURL?: string;
+}
+
+/** Part of what the API answers. */
+export interface BuildRunners {
+  /** The runner that is used when none is set there. geass is the built-in one */
+  inherited: string;
+  items: Array<BuildRunner>;
+  /** The runner that is set for the project, the organization or the platform. Empty when none is */
+  selected: string;
 }
 
 /** Part of what the API answers. */
@@ -539,6 +600,8 @@ export interface DeploymentList {
 export interface DeploymentLogSection {
   id: string;
   lines: string;
+  runURL?: string;
+  runner?: string;
   title: string;
 }
 
@@ -1684,6 +1747,8 @@ export interface AppUpdateParams {
   branch?: string;
   /** Keep what a build can use again */
   buildCache?: boolean;
+  /** For a Git service: the build runner of the next builds. geass is the built-in one, and an empty string selects the project's. Takes effect at once */
+  buildRunner?: string;
   /** The start command, split as a shell splits words: quote an argument that holds a space */
   command?: string;
   /** For a Git service: build this commit only, and ignore later pushes. An empty string follows the branch again */
@@ -1908,6 +1973,104 @@ export interface BucketUpdateParams {
   bucket?: string;
   /** For an external bucket: the cloud connection */
   connectionRef?: string;
+}
+
+/** What `buildRunners.list` can be told. */
+export interface BuildRunnerListParams {
+  /** Show what this project may use */
+  project?: string;
+  /** For the platform's administrators: show what is selected for this organization */
+  org?: string;
+}
+
+/** What `buildRunners.create` can be told. */
+export interface BuildRunnerCreateParams {
+  /** For BuildKit: the address of the server, such as tcp://build.example.com:1234 */
+  address?: string;
+  /** Let projects with required server tags build here too. For the platform's administrators only */
+  allowRequiredTags?: boolean;
+  /** For BuildKit: the CA certificate, as PEM */
+  ca?: string;
+  /** For BuildKit: the client certificate, as PEM */
+  cert?: string;
+  /** For Depot: the ID of the Depot project */
+  depotProject?: string;
+  /** For BuildKit: the key of the client certificate, as PEM */
+  key?: string;
+  /** For Servers: the most CPU a build may use, such as 4. An empty string takes the limit away */
+  maxCPU?: string;
+  /** The most builds at the same time, 1 to 50. 5 without one. Not for Servers */
+  maxConcurrent?: number;
+  /** For Servers: the most memory a build may use, such as 8Gi. An empty string takes the limit away */
+  maxMemory?: string;
+  /** A name for the runner */
+  name: string;
+  /** For Servers: servers to keep for builds. They get the tags, reserved */
+  nodes?: Array<string>;
+  /** For the platform's administrators: the organization the runner is for */
+  org?: string;
+  /** The project the runner is for. Without one, it is for all projects of the organization, or of the platform */
+  project?: string;
+  /** For GitHubActions: the labels of the GitHub runner. ubuntu-latest without any */
+  runsOn?: Array<string>;
+  /** For BuildKit: the name in the server's certificate, when it is not the host of the address */
+  serverName?: string;
+  /** For Servers: the server tags a build needs. builds without any */
+  tags?: Array<string>;
+  /** The minutes a build may take, 1 to 360. 60 without one */
+  timeoutMinutes?: number;
+  /** For Depot: a project token */
+  token?: string;
+  /** Servers, BuildKit, Depot or GitHubActions. It cannot change later */
+  type: string;
+  /** For GitHubActions: the name of the workflow file. geass-build.yml without one */
+  workflow?: string;
+}
+
+/** What `buildRunners.select` can be told. */
+export interface BuildRunnerSelectParams {
+  /** For the platform's administrators: the organization */
+  org?: string;
+  /** The project. Without one, the runner is selected for the organization, or for the platform */
+  project?: string;
+  /** The runner's name. geass is the built-in one, and an empty string selects none, so that the next level decides */
+  runner: string;
+}
+
+/** What `buildRunners.update` can be told. */
+export interface BuildRunnerUpdateParams {
+  /** For BuildKit: the address of the server, such as tcp://build.example.com:1234 */
+  address?: string;
+  /** Let projects with required server tags build here too. For the platform's administrators only */
+  allowRequiredTags?: boolean;
+  /** For BuildKit: the CA certificate, as PEM */
+  ca?: string;
+  /** For BuildKit: the client certificate, as PEM */
+  cert?: string;
+  /** For Depot: the ID of the Depot project */
+  depotProject?: string;
+  /** For BuildKit: the key of the client certificate, as PEM */
+  key?: string;
+  /** For Servers: the most CPU a build may use, such as 4. An empty string takes the limit away */
+  maxCPU?: string;
+  /** The most builds at the same time, 1 to 50. 5 without one. Not for Servers */
+  maxConcurrent?: number;
+  /** For Servers: the most memory a build may use, such as 8Gi. An empty string takes the limit away */
+  maxMemory?: string;
+  /** For Servers: servers to keep for builds. They get the tags, reserved */
+  nodes?: Array<string>;
+  /** For GitHubActions: the labels of the GitHub runner. ubuntu-latest without any */
+  runsOn?: Array<string>;
+  /** For BuildKit: the name in the server's certificate, when it is not the host of the address */
+  serverName?: string;
+  /** For Servers: the server tags a build needs. builds without any */
+  tags?: Array<string>;
+  /** The minutes a build may take, 1 to 360. 60 without one */
+  timeoutMinutes?: number;
+  /** For Depot: a project token */
+  token?: string;
+  /** For GitHubActions: the name of the workflow file. geass-build.yml without one */
+  workflow?: string;
 }
 
 /** What `connections.sizes` can be told. */
@@ -2700,6 +2863,46 @@ export class BucketsApi {
   /** What the cluster reported about the bucket. Scope: buckets:read. */
   events(name: string, options?: RequestOptions): Promise<ResourceEventList> {
     return this.transport.request<ResourceEventList>("GET", `/object-stores/${encodeURIComponent(name)}/events`, {  }, options);
+  }
+}
+
+/** The calls about build runners. */
+export class BuildRunnersApi {
+  constructor(protected readonly transport: Transport) {}
+
+  /** Where images can be built besides the servers that run the services: servers kept for builds, a BuildKit server, Depot, and GitHub Actions. With what is selected for the project of ?project=, or for the organization or the platform. Scope: projects:read. */
+  list(params: BuildRunnerListParams = {}, options?: RequestOptions): Promise<BuildRunners> {
+    return this.transport.request<BuildRunners>("GET", `/build-runners`, { query: params }, options);
+  }
+
+  /** Add a build runner. Its credentials are stored in a Secret and never shown again. Only the platform's administrators add one of the type Servers. Scope: projects:write. */
+  create(params: BuildRunnerCreateParams, options?: RequestOptions): Promise<Named> {
+    return this.transport.request<Named>("POST", `/build-runners`, { body: params }, options);
+  }
+
+  /** Select the runner that a project, an organization or the whole platform builds on. A service can have one of its own: see PATCH /apps/{name}. Scope: projects:write. */
+  select(params: BuildRunnerSelectParams, options?: RequestOptions): Promise<Done> {
+    return this.transport.request<Done>("POST", `/build-runners/default`, { body: params }, options);
+  }
+
+  /** Remove a build runner and its credentials. Refused while something is set to build on it. Scope: projects:write. */
+  delete(name: string, options?: RequestOptions): Promise<Done> {
+    return this.transport.request<Done>("DELETE", `/build-runners/${encodeURIComponent(name)}`, { body: { confirmName: name } }, options);
+  }
+
+  /** One build runner. Scope: projects:read. */
+  get(name: string, options?: RequestOptions): Promise<BuildRunner> {
+    return this.transport.request<BuildRunner>("GET", `/build-runners/${encodeURIComponent(name)}`, {  }, options);
+  }
+
+  /** Change a build runner, or replace credentials (send only the ones that change). Scope: projects:write. */
+  update(name: string, params: BuildRunnerUpdateParams = {}, options?: RequestOptions): Promise<Done> {
+    return this.transport.request<Done>("PATCH", `/build-runners/${encodeURIComponent(name)}`, { body: params }, options);
+  }
+
+  /** Test a build runner again. Scope: projects:write. */
+  test(name: string, options?: RequestOptions): Promise<Done> {
+    return this.transport.request<Done>("POST", `/build-runners/${encodeURIComponent(name)}/test`, {  }, options);
   }
 }
 

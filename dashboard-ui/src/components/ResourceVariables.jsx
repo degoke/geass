@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Group, Menu, Modal, Stack, Text } from "@mantine/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Braces, Database, Eye, EyeOff, HardDrive, Link2, MoreVertical, Plus, Search, X } from "lucide-react";
+import { Database, Eye, EyeOff, HardDrive, MoreVertical, Plus, Search } from "lucide-react";
 import { action, api, list, resourceName } from "@/lib/api";
 import { canMutate, isHosted } from "@/lib/dashboard";
 import { seal } from "@/lib/sealed";
@@ -9,15 +9,6 @@ import { alertUser, alertError } from "@/lib/notify";
 import { Button, Checkbox, Field, Input, Muted, Select, Switch, Textarea } from "@/components/geass-ui";
 
 const MASK = "••••••••";
-const HINT_KEY = "geass-variables-connect-hint";
-
-function readHintDismissed() {
-  try {
-    return localStorage.getItem(HINT_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
 
 /** KEY=VALUE lines (dotenv style) to a plain object. Blank lines and # comments are skipped. */
 export function parseEnvText(text) {
@@ -58,10 +49,8 @@ function buildRows(payload) {
 }
 
 const KIND_LABEL = {
-  config: "Variable",
   secret: "Secret",
   reference: "Reference",
-  literal: "Variable",
   shared: "Shared",
 };
 
@@ -83,7 +72,6 @@ export function ResourceVariables({ item, name, project, data, reload }) {
   const [sharedRefs, setSharedRefs] = useState([]);
   const [connectOpen, setConnectOpen] = useState(false);
   const [connectTarget, setConnectTarget] = useState("");
-  const [hintDismissed, setHintDismissed] = useState(readHintDismissed);
   const [busy, setBusy] = useState(false);
 
   const rows = useMemo(() => buildRows(variables.data), [variables.data]);
@@ -198,13 +186,9 @@ export function ResourceVariables({ item, name, project, data, reload }) {
     if (ok) setConnectOpen(false);
   };
 
-  const dismissHint = () => {
-    setHintDismissed(true);
-    try {
-      localStorage.setItem(HINT_KEY, "1");
-    } catch {
-      /* ignore */
-    }
+  const openConnect = () => {
+    setConnectTarget(targets.find((target) => target.ready)?.value || targets[0].value);
+    setConnectOpen(true);
   };
 
   if (!mutable) {
@@ -215,7 +199,7 @@ export function ResourceVariables({ item, name, project, data, reload }) {
     <div className="rw-vars">
       <div className="rw-vars-head">
         <div className="rw-vars-count">
-          <strong>{rows.length}</strong> Service {rows.length === 1 ? "Variable" : "Variables"}
+          <strong>{rows.length}</strong> {rows.length === 1 ? "variable" : "variables"}
           {searching ? (
             <Input
               autoFocus
@@ -233,32 +217,16 @@ export function ResourceVariables({ item, name, project, data, reload }) {
           )}
         </div>
         <div className="rw-vars-actions">
-          <Button variant="ghost" size="sm" leftSection={<Link2 size={14} />} onClick={openShared} disabled={!projectShared.length && !(variables.data?.sharedVariableRefs || []).length}>
-            Shared Variable
-          </Button>
-          <Button variant="ghost" size="sm" leftSection={<Braces size={14} />} onClick={openRaw}>
-            Raw Editor
-          </Button>
+          {targets.length ? <Button variant="ghost" size="sm" onClick={openConnect}>Add reference</Button> : null}
+          {projectShared.length || (variables.data?.sharedVariableRefs || []).length ? (
+            <Button variant="ghost" size="sm" onClick={openShared}>Shared variables</Button>
+          ) : null}
+          <Button variant="ghost" size="sm" onClick={openRaw}>Raw editor</Button>
           <Button variant="outline" size="sm" leftSection={<Plus size={14} />} onClick={() => setAdding(true)}>
-            New Variable
+            New variable
           </Button>
         </div>
       </div>
-
-      {!hintDismissed && targets.length ? (
-        <div className="rw-vars-hint">
-          <Link2 size={15} aria-hidden />
-          <span>
-            Trying to connect a database?{" "}
-            <button type="button" className="rw-vars-link" onClick={() => { setConnectTarget(targets.find((t) => t.ready)?.value || targets[0].value); setConnectOpen(true); }}>
-              Add Reference
-            </button>
-          </span>
-          <button type="button" className="rw-icon-btn" aria-label="Dismiss" onClick={dismissHint}>
-            <X size={14} />
-          </button>
-        </div>
-      ) : null}
 
       {adding ? (
         <form className="rw-vars-new" onSubmit={addVariable}>
@@ -298,9 +266,8 @@ export function ResourceVariables({ item, name, project, data, reload }) {
           const isEditing = editing === row.id;
           return (
             <div className="rw-vars-row" key={row.id}>
-              <Braces size={14} className="rw-vars-row-icon" aria-hidden />
               <code className="rw-vars-name">{row.name}</code>
-              <span className="rw-vars-kind">{KIND_LABEL[row.kind]}</span>
+              {KIND_LABEL[row.kind] ? <span className="rw-vars-kind">{KIND_LABEL[row.kind]}</span> : null}
               {isEditing ? (
                 <form
                   className="rw-vars-edit"
@@ -344,7 +311,7 @@ export function ResourceVariables({ item, name, project, data, reload }) {
       </div>
       <Muted size="xs" className="rw-vars-foot">Changes apply on the next deploy.</Muted>
 
-      <Modal opened={rawOpen} onClose={() => setRawOpen(false)} title="Raw Editor" centered size="lg">
+      <Modal opened={rawOpen} onClose={() => setRawOpen(false)} title="Raw editor" centered size="lg">
         <Stack gap="sm">
           <Text size="sm" c="dimmed">
             One KEY=value per line. Saving replaces all plain variables.
@@ -386,7 +353,7 @@ export function ResourceVariables({ item, name, project, data, reload }) {
             <Select value={connectTarget} onChange={(event) => setConnectTarget(event.currentTarget.value)} aria-label="Resource to connect">
               {targets.map((target) => (
                 <option key={target.value} value={target.value} disabled={!target.ready}>
-                  {target.label}{target.ready ? "" : " — not ready"}
+                  {target.label}{target.ready ? "" : " (not ready)"}
                 </option>
               ))}
             </Select>

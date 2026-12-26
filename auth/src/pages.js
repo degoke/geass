@@ -14,7 +14,7 @@ const style = `@font-face{font-family:"Space Grotesk Variable";font-style:normal
 body{margin:0;font:400 14px/1.45 var(--sans);color:var(--text);background-color:var(--canvas);-webkit-font-smoothing:antialiased;
 background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:48px 48px;background-position:center}
 main{display:grid;place-items:center;min-height:100dvh;padding:20px}
-.card{display:flex;flex-direction:column;gap:22px;width:100%;max-width:420px;padding:36px 36px 28px;border:1px solid var(--border);background:var(--surface)}
+.card{display:flex;flex-direction:column;gap:22px;width:100%;max-width:420px;padding:36px;border:1px solid var(--border);background:var(--surface)}
 .card.wide{max-width:560px}
 .logo{align-self:center;width:auto;height:30px;margin-bottom:4px}
 :root[data-mantine-color-scheme=dark] .logo.light,:root:not([data-mantine-color-scheme=dark]) .logo.dark{display:none}
@@ -57,8 +57,7 @@ a{color:var(--signal-text);text-decoration:none}a:hover{text-decoration:underlin
 pre{margin:0;padding:10px 12px;overflow-x:auto;border:1px solid var(--line);background:var(--subtle);font:400 13px/1.6 var(--mono)}
 #qr{align-self:flex-start;padding:8px;background:#fff;line-height:0}
 table{width:100%;border-collapse:collapse}td{padding:8px 0;border-bottom:1px solid var(--line);vertical-align:middle}td+td{padding-left:12px}
-td.actions{text-align:right;white-space:nowrap}
-.foot{margin:0;padding-top:18px;border-top:1px solid var(--line);color:var(--muted);font:400 11.5px var(--mono);text-align:center}`;
+td.actions{text-align:right;white-space:nowrap}`;
 
 const field = (name, label, type = "text", extra = "") =>
   `<div><label for="${name}">${label}</label><input id="${name}" name="${name}" type="${type}" required ${extra}></div>`;
@@ -106,7 +105,7 @@ ${who}${codeStep}
   },
   "new-organization": {
     title: "Name your organization",
-    form: `${field("name", "Organization name", "text", 'autocomplete="organization"')}<button type="submit">Continue</button>`,
+    form: `${field("name", "Organization name", "text", 'autocomplete="organization"')}<button type="submit">Create organization</button>`,
     links: "",
   },
   "sign-out": { title: "Signing out", app: () => "" },
@@ -120,13 +119,13 @@ ${who}${codeStep}
 <div id="backup-codes" class="stack" hidden><p class="muted">Keep these backup codes. Each one signs you in once.</p><pre id="backup-list"></pre></div>
 <button type="button" id="two-factor-disable" class="default" hidden>Turn off</button></section>
 <section><h2>Passkeys</h2><table><tbody id="passkeys"></tbody></table>
-<form id="passkey-add">${field("passkey-name", "Passkey name", "text", 'autocomplete="off" placeholder="Work laptop"')}<button type="submit">Add a passkey</button></form></section>
+<form id="passkey-add">${field("passkey-name", "Passkey name", "text", 'autocomplete="off" placeholder="Work laptop"')}<button type="submit" class="default">Add a passkey</button></form></section>
 <p class="error" role="alert" hidden></p>
 <p class="links"><a href="/">Back to Geass</a></p>`,
   },
   device: {
     title: "Sign in the command line",
-    app: () => `<form id="device">${field("code", "Code shown by the command line", "text", 'class="code" autocomplete="off"')}<button type="submit">Continue</button></form>
+    app: () => `<form id="device">${field("code", "Code shown by the command line", "text", 'class="code" autocomplete="off"')}<button type="submit">Check code</button></form>
 <p id="device-check" class="note" hidden></p><div id="device-choices" class="row" hidden>
 <button type="button" id="device-deny" class="default">Deny</button><button type="button" id="device-approve">Approve</button></div>
 <p class="error" role="alert" hidden></p>`,
@@ -148,11 +147,11 @@ export function page(name, { social: on = [] } = {}) {
     ? `<form id="main">${p.form}</form><p class="error" role="alert" hidden></p>${p.links ? `<p class="links">${p.links}</p>` : ""}`
     : p.app({ social: on });
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#ffffff"><title>${p.title} · Geass</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#ffffff"><title>${p.title} - Geass</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <script src="/theme-init.js"></script><style>${style}</style><script type="module" src="/auth/assets/app.js"></script></head>
 <body data-page="${name}"><main><div class="card${p.wide ? " wide" : ""}">
 <img class="logo light" src="/geass-logo-light.svg" alt="Geass"><img class="logo dark" src="/geass-logo-dark.svg" alt="Geass">
-<h1>${p.title}</h1>${body}<p class="foot">Absolute command over servers you already own.</p></div></main></body></html>`;
+<h1>${p.title}</h1>${body}</div></main></body></html>`;
 }
 
 export const pageCSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";

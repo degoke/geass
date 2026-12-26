@@ -61,7 +61,7 @@ To add an environment, do these steps:
 
 1. Click **+ Environment**. The **Settings** of the project open.
 2. Select **Environments**.
-3. Click **New Environment**.
+3. Enter a name, and click **Create environment**.
 
 Pull request environments are temporary copies that Geass makes for each pull request. See
 [Pull request environments](/docs/guides/pull-request-environments/).
@@ -137,7 +137,7 @@ See [Sleep when idle](/docs/guides/scale-to-zero/).
 A server is a machine that runs your work. It is a server that you have, or a machine that Geass creates at a cloud.
 You connect a server with one command.
 
-Geass shows your servers in the **Nodes** table in **Settings** → **Usage**. The table shows the role of each server,
+Geass shows your servers in the **Servers** table in **Settings** → **Usage**. The table shows the role of each server,
 its pool, region, tags, CPU, memory, pressure, and status (**Ready**, **Not ready**, or **Cordoned**). See
 [Connect a server](/docs/getting-started/add-servers/).
 

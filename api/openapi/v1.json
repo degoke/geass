@@ -157,6 +157,10 @@
             "description": "Where builds of this service push their image, when it is not the default",
             "type": "string"
           },
+          "runner": {
+            "description": "The build runner that is set for the service. Without one, that of its project is used",
+            "type": "string"
+          },
           "workingDir": {
             "type": "string"
           }
@@ -825,12 +829,24 @@
           "phase": {
             "type": "string"
           },
+          "runURL": {
+            "description": "The page of the workflow run, for a build on GitHub Actions",
+            "type": "string"
+          },
+          "runner": {
+            "description": "The build runner the build is on. geass is the built-in one",
+            "type": "string"
+          },
           "sourceRevision": {
             "type": "string"
           },
           "startedAt": {
             "format": "date-time",
             "nullable": true,
+            "type": "string"
+          },
+          "waitingFor": {
+            "description": "What the build waits for before it starts",
             "type": "string"
           }
         },
@@ -842,6 +858,156 @@
           "ciState",
           "startedAt",
           "completedAt"
+        ],
+        "type": "object"
+      },
+      "BuildRunner": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "allowRequiredTags": {
+            "type": "boolean"
+          },
+          "canChange": {
+            "description": "Whether the caller may change, test and remove it",
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "depotProject": {
+            "type": "string"
+          },
+          "maxCPU": {
+            "type": "string"
+          },
+          "maxConcurrent": {
+            "description": "Left out for the type Servers, which runs one build on each server",
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxMemory": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "org": {
+            "type": "string"
+          },
+          "problem": {
+            "description": "With ?project=: why the project cannot use the runner",
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "repositories": {
+            "items": {
+              "$ref": "#/components/schemas/BuildRunnerRepository"
+            },
+            "type": "array"
+          },
+          "runsOn": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "serverName": {
+            "type": "string"
+          },
+          "state": {
+            "description": "What the last test found: Ready, Failed, Testing or NotUsed",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "testedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "timeoutMinutes": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": {
+            "description": "Servers, BuildKit, Depot or GitHubActions",
+            "type": "string"
+          },
+          "usedBy": {
+            "description": "What is set to use the runner, as far as the caller may see",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "workflow": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "timeoutMinutes",
+          "state",
+          "canChange",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "BuildRunnerRepository": {
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "workflowURL": {
+            "description": "Where to add the workflow file at GitHub, when it is missing",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "ready"
+        ],
+        "type": "object"
+      },
+      "BuildRunners": {
+        "properties": {
+          "inherited": {
+            "description": "The runner that is used when none is set there. geass is the built-in one",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BuildRunner"
+            },
+            "type": "array"
+          },
+          "selected": {
+            "description": "The runner that is set for the project, the organization or the platform. Empty when none is",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "selected",
+          "inherited"
         ],
         "type": "object"
       },
@@ -1524,6 +1690,12 @@
             "type": "string"
           },
           "lines": {
+            "type": "string"
+          },
+          "runURL": {
+            "type": "string"
+          },
+          "runner": {
             "type": "string"
           },
           "title": {
@@ -5123,6 +5295,10 @@
                     "description": "Keep what a build can use again",
                     "type": "boolean"
                   },
+                  "buildRunner": {
+                    "description": "For a Git service: the build runner of the next builds. geass is the built-in one, and an empty string selects the project's. Takes effect at once",
+                    "type": "string"
+                  },
                   "command": {
                     "description": "The start command, split as a shell splits words: quote an argument that holds a space",
                     "type": "string"
@@ -7749,6 +7925,742 @@
           "auth"
         ],
         "x-access": "public"
+      }
+    },
+    "/build-runners": {
+      "get": {
+        "operationId": "getBuild-runners",
+        "parameters": [
+          {
+            "description": "Show what this project may use",
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "For the platform's administrators: show what is selected for this organization",
+            "in": "query",
+            "name": "org",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildRunners"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Where images can be built besides the servers that run the services: servers kept for builds, a BuildKit server, Depot, and GitHub Actions. With what is selected for the project of ?project=, or for the organization or the platform",
+        "tags": [
+          "builds"
+        ],
+        "x-access": "viewer",
+        "x-scope": "projects:read"
+      },
+      "post": {
+        "operationId": "postBuild-runners",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "address": {
+                    "description": "For BuildKit: the address of the server, such as tcp://build.example.com:1234",
+                    "type": "string"
+                  },
+                  "allowRequiredTags": {
+                    "description": "Let projects with required server tags build here too. For the platform's administrators only",
+                    "type": "boolean"
+                  },
+                  "ca": {
+                    "description": "For BuildKit: the CA certificate, as PEM",
+                    "type": "string"
+                  },
+                  "cert": {
+                    "description": "For BuildKit: the client certificate, as PEM",
+                    "type": "string"
+                  },
+                  "depotProject": {
+                    "description": "For Depot: the ID of the Depot project",
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "For BuildKit: the key of the client certificate, as PEM",
+                    "type": "string"
+                  },
+                  "maxCPU": {
+                    "description": "For Servers: the most CPU a build may use, such as 4. An empty string takes the limit away",
+                    "type": "string"
+                  },
+                  "maxConcurrent": {
+                    "description": "The most builds at the same time, 1 to 50. 5 without one. Not for Servers",
+                    "type": "integer"
+                  },
+                  "maxMemory": {
+                    "description": "For Servers: the most memory a build may use, such as 8Gi. An empty string takes the limit away",
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "A name for the runner",
+                    "type": "string"
+                  },
+                  "nodes": {
+                    "description": "For Servers: servers to keep for builds. They get the tags, reserved",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "org": {
+                    "description": "For the platform's administrators: the organization the runner is for",
+                    "type": "string"
+                  },
+                  "project": {
+                    "description": "The project the runner is for. Without one, it is for all projects of the organization, or of the platform",
+                    "type": "string"
+                  },
+                  "runsOn": {
+                    "description": "For GitHubActions: the labels of the GitHub runner. ubuntu-latest without any",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "serverName": {
+                    "description": "For BuildKit: the name in the server's certificate, when it is not the host of the address",
+                    "type": "string"
+                  },
+                  "tags": {
+                    "description": "For Servers: the server tags a build needs. builds without any",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "timeoutMinutes": {
+                    "description": "The minutes a build may take, 1 to 360. 60 without one",
+                    "type": "integer"
+                  },
+                  "token": {
+                    "description": "For Depot: a project token",
+                    "type": "string"
+                  },
+                  "type": {
+                    "description": "Servers, BuildKit, Depot or GitHubActions. It cannot change later",
+                    "type": "string"
+                  },
+                  "workflow": {
+                    "description": "For GitHubActions: the name of the workflow file. geass-build.yml without one",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "type"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Named"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Add a build runner. Its credentials are stored in a Secret and never shown again. Only the platform's administrators add one of the type Servers",
+        "tags": [
+          "builds"
+        ],
+        "x-access": "admin",
+        "x-audit-action": "build-runners.create",
+        "x-scope": "projects:write"
+      }
+    },
+    "/build-runners/default": {
+      "post": {
+        "operationId": "postBuild-runnersDefault",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "org": {
+                    "description": "For the platform's administrators: the organization",
+                    "type": "string"
+                  },
+                  "project": {
+                    "description": "The project. Without one, the runner is selected for the organization, or for the platform",
+                    "type": "string"
+                  },
+                  "runner": {
+                    "description": "The runner's name. geass is the built-in one, and an empty string selects none, so that the next level decides",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "runner"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Select the runner that a project, an organization or the whole platform builds on. A service can have one of its own: see PATCH /apps/{name}",
+        "tags": [
+          "builds"
+        ],
+        "x-access": "admin",
+        "x-audit-action": "build-runners.select",
+        "x-scope": "projects:write"
+      }
+    },
+    "/build-runners/{name}": {
+      "delete": {
+        "operationId": "deleteBuild-runnersName",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "confirmName": {
+                    "description": "The name of the resource, to confirm deleting it",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "confirmName"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Remove a build runner and its credentials. Refused while something is set to build on it",
+        "tags": [
+          "builds"
+        ],
+        "x-access": "admin",
+        "x-audit-action": "build-runners.delete",
+        "x-scope": "projects:write"
+      },
+      "get": {
+        "operationId": "getBuild-runnersName",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildRunner"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "One build runner",
+        "tags": [
+          "builds"
+        ],
+        "x-access": "viewer",
+        "x-scope": "projects:read"
+      },
+      "patch": {
+        "operationId": "patchBuild-runnersName",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "address": {
+                    "description": "For BuildKit: the address of the server, such as tcp://build.example.com:1234",
+                    "type": "string"
+                  },
+                  "allowRequiredTags": {
+                    "description": "Let projects with required server tags build here too. For the platform's administrators only",
+                    "type": "boolean"
+                  },
+                  "ca": {
+                    "description": "For BuildKit: the CA certificate, as PEM",
+                    "type": "string"
+                  },
+                  "cert": {
+                    "description": "For BuildKit: the client certificate, as PEM",
+                    "type": "string"
+                  },
+                  "depotProject": {
+                    "description": "For Depot: the ID of the Depot project",
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "For BuildKit: the key of the client certificate, as PEM",
+                    "type": "string"
+                  },
+                  "maxCPU": {
+                    "description": "For Servers: the most CPU a build may use, such as 4. An empty string takes the limit away",
+                    "type": "string"
+                  },
+                  "maxConcurrent": {
+                    "description": "The most builds at the same time, 1 to 50. 5 without one. Not for Servers",
+                    "type": "integer"
+                  },
+                  "maxMemory": {
+                    "description": "For Servers: the most memory a build may use, such as 8Gi. An empty string takes the limit away",
+                    "type": "string"
+                  },
+                  "nodes": {
+                    "description": "For Servers: servers to keep for builds. They get the tags, reserved",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "runsOn": {
+                    "description": "For GitHubActions: the labels of the GitHub runner. ubuntu-latest without any",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "serverName": {
+                    "description": "For BuildKit: the name in the server's certificate, when it is not the host of the address",
+                    "type": "string"
+                  },
+                  "tags": {
+                    "description": "For Servers: the server tags a build needs. builds without any",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "timeoutMinutes": {
+                    "description": "The minutes a build may take, 1 to 360. 60 without one",
+                    "type": "integer"
+                  },
+                  "token": {
+                    "description": "For Depot: a project token",
+                    "type": "string"
+                  },
+                  "workflow": {
+                    "description": "For GitHubActions: the name of the workflow file. geass-build.yml without one",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Change a build runner, or replace credentials (send only the ones that change)",
+        "tags": [
+          "builds"
+        ],
+        "x-access": "admin",
+        "x-audit-action": "build-runners.update",
+        "x-scope": "projects:write"
+      }
+    },
+    "/build-runners/{name}/test": {
+      "post": {
+        "operationId": "postBuild-runnersNameTest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Test a build runner again",
+        "tags": [
+          "builds"
+        ],
+        "x-access": "admin",
+        "x-audit-action": "build-runners.test",
+        "x-scope": "projects:write"
       }
     },
     "/cluster/metrics": {

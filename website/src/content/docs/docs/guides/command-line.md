@@ -110,7 +110,7 @@ into the terminal.
    ```
 
 2. In the browser, sign in to your Geass account if it asks. The page **Sign in the command line** opens, with the
-   code filled in. If you opened the address yourself, enter the code, and click **Continue**.
+   code filled in. If you opened the address yourself, enter the code, and click **Check code**.
 3. Make sure that the code is the code in your terminal. Approve only a code that you started.
 4. Click **Approve**. The page says `Approved. Go back to the command line.` and the terminal finishes:
 
@@ -581,6 +581,17 @@ geass nodes list                                                     # POOL and 
 Give a secret from a file or from the environment. Never give a secret on the command line. You cannot make a pool
 without `--max`. `--max` is the maximum number of machines that the pool can have, and the limit on what it costs. See
 [Server pools and autoscaling](/docs/guides/node-pools/) and the [reference](/docs/reference/cli/#clouds-and-machines).
+
+## Build runners
+
+With an admin token, `geass` can add a [build runner](/docs/guides/build-runners/) and select it:
+
+```bash
+geass runners add actions --type github-actions
+geass runners use actions --project shop
+geass runners use geass --app web         # the built-in runner for one service
+geass runners list --project shop
+```
 
 ## Anything else: the raw API
 

@@ -7,4 +7,5 @@ resources:
 - geass_v1alpha1_geassobjectstore.yaml
 - geass_v1alpha1_geassorganization.yaml
 - geass_v1alpha1_geassnodepool.yaml
+- geass_v1alpha1_geassbuildrunner.yaml
 # +kubebuilder:scaffold:manifestskustomizesamples

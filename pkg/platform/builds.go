@@ -40,6 +40,10 @@ func ResetBuildStatus(status *geassv1alpha1.GeassBuildStatus) {
 	status.SourceRevision = ""
 	status.CIState = ""
 	status.CIChecks = nil
+	if status.Runner != nil {
+		// The controller stops the old run at the runner before it starts another. The next run is a new request.
+		status.Runner.RequestID = ""
+	}
 }
 
 // NewestBuild is the build that was created last, which is the one for the service's current settings: a

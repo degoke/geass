@@ -295,7 +295,7 @@ greeting = os.environ.get("GREETING", "Hello")
 A variable change applies on the next deploy. A `PORT` variable on the **Variables** tab does not replace the `PORT`
 that Geass sets. To change the port, change the **Port** setting.
 
-To give a function a database connection, use **Add Reference**. See
+To give a function a database connection, use **Add reference**. See
 [Environment variables and secrets](/docs/guides/environment-variables/).
 
 ## How functions differ from apps

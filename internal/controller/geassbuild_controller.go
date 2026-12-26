@@ -32,7 +32,7 @@ import (
 	"github.com/degoke/geass/pkg/platform"
 )
 
-// GeassBuildReconciler creates and observes the short-lived Kaniko build Job.
+// GeassBuildReconciler runs each build on the runner that is selected for it, and records how it went.
 type GeassBuildReconciler struct {
 	client.Client
 	Scheme     *runtime.Scheme
@@ -50,6 +50,7 @@ type GeassBuildReconciler struct {
 	retries reportRetries
 	reports reportDispatcher
 	started buildsStarted
+	runs    githubRunsStarted
 }
 
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geassbuilds,verbs=get;list;watch;create;update;patch;delete
@@ -63,6 +64,7 @@ type GeassBuildReconciler struct {
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geassgithubconnections/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geassprojects;geassapps,verbs=get;list;watch
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geassorganizations,verbs=get;list;watch
+// +kubebuilder:rbac:groups=geass.geass.dev,resources=geassbuildrunners;geassnodepools,verbs=get;list;watch
 // +kubebuilder:rbac:groups=node.k8s.io,resources=runtimeclasses,verbs=get;list;watch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
@@ -105,20 +107,17 @@ func (r *GeassBuildReconciler) reconcileBuild(ctx context.Context, req ctrl.Requ
 		}
 	}
 	if !started && !build.Status.CancelRequested {
-		// A build that has not started yet (new, or put back to the start by a push, a rebuild or a reset) has no
-		// Job of its own. One that exists is the last run's, and its result is not this run's, so it is removed
-		// here and not left to whoever reset the build: that may have failed to, or have had no way to.
-		stale := &batchv1.Job{}
-		err := r.Get(ctx, client.ObjectKey{Name: jobNameOf(build), Namespace: jobNamespaceOf(build)}, stale)
-		if err == nil {
-			if err := r.Delete(ctx, stale, client.PropagationPolicy(metav1.DeletePropagationBackground)); client.IgnoreNotFound(err) != nil {
-				return ctrl.Result{}, err
-			}
-			r.removeBuildSecrets(ctx, build)
-			return ctrl.Result{RequeueAfter: 2 * time.Second}, nil
-		} else if !apierrors.IsNotFound(err) {
+		if removed, err := r.removeLastRun(ctx, build); err != nil {
 			return ctrl.Result{}, err
+		} else if removed {
+			return ctrl.Result{RequeueAfter: 2 * time.Second}, nil
 		}
+	}
+	if started && !build.Status.CancelRequested && onGitHub(build) {
+		if jobRan {
+			return ctrl.Result{}, nil
+		}
+		return r.followGitHubRun(ctx, build)
 	}
 	if build.Spec.Repository != "" && !build.Status.CancelRequested && !started {
 		ready, err := r.refreshGitHubState(ctx, build)
@@ -136,6 +135,7 @@ func (r *GeassBuildReconciler) reconcileBuild(ctx context.Context, req ctrl.Requ
 	}
 	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: jobNameOf(build), Namespace: jobNamespaceOf(build)}}
 	if build.Status.CancelRequested {
+		r.stopGitHubRun(ctx, build)
 		if err := r.Get(ctx, client.ObjectKeyFromObject(job), job); err == nil {
 			if err := r.Delete(ctx, job); err != nil && !apierrors.IsNotFound(err) {
 				return ctrl.Result{}, err
@@ -154,66 +154,7 @@ func (r *GeassBuildReconciler) reconcileBuild(ctx context.Context, req ctrl.Requ
 		if build.Spec.WaitForCI && !strings.EqualFold(build.Status.CIState, "success") {
 			return ctrl.Result{RequeueAfter: 15 * time.Second}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildWaitingForCI, ptr(metav1.Now()), nil)
 		}
-		var jobErr error
-		if job, jobErr = r.jobFor(build); jobErr != nil {
-			// The build cannot run as it is written, and running it again would say the same.
-			return ctrl.Result{}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildFailed, nil, jobErr)
-		}
-		// Builds run in the project's region so a project never spends another region's capacity, or
-		// pulls its source and pushes its image across regions. They never need the tags a single
-		// service asked for, but they check out its source and write its image layers to the node, so
-		// they stay on the nodes the project requires.
-		jobPlacement, err := platform.ProjectJobPlacement(ctx, r.Client, build.Spec.Project)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		jobPlacement.ApplyToPodSpec(&job.Spec.Template.Spec)
-		// An organization's build runs its Dockerfile, which is the organization's code, so it runs under the sandboxed
-		// runtime too. Without the runtime the build waits, before anything of it is copied or made.
-		sandbox, err := platform.ResolveSandbox(ctx, r.Client, build.Spec.Project, job.Spec.Template.Spec.NodeSelector)
-		if missing := sandboxWait(err); missing != nil {
-			if err := r.recordBuildSandbox(ctx, build, sandbox, missing); err != nil {
-				return ctrl.Result{}, err
-			}
-			return ctrl.Result{RequeueAfter: 30 * time.Second}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildPending, nil, nil)
-		} else if err != nil {
-			return ctrl.Result{}, err
-		}
-		sandbox.Apply(&job.Spec.Template.Spec)
-		wait, err := r.limitBuild(ctx, job, jobPlacement)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		if err := r.recordBuildQueued(ctx, build, wait); err != nil {
-			return ctrl.Result{}, err
-		}
-		if wait {
-			return ctrl.Result{RequeueAfter: buildQueueRecheck}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildPending, nil, nil)
-		}
-		// A project of an organization builds in the organization's own namespace, with copies of what the build needs.
-		// Its Job is then in another namespace than the build, which cannot own it.
-		namespace, org, err := r.buildNamespaceFor(ctx, build)
-		if err != nil {
-			return ctrl.Result{}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildFailed, nil, err)
-		}
-		build.Status.JobNamespace = ""
-		if org != nil {
-			if err := r.isolateJob(ctx, build, job, org, namespace); err != nil {
-				return ctrl.Result{RequeueAfter: 30 * time.Second}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildFailed, nil, err)
-			}
-			build.Status.JobNamespace = namespace
-		} else if err := controllerutil.SetControllerReference(build, job, r.Scheme); err != nil {
-			return ctrl.Result{}, err
-		}
-		if err := r.recordBuildSandbox(ctx, build, sandbox, nil); err != nil {
-			return ctrl.Result{}, err
-		}
-		if err := r.Create(ctx, job); err != nil {
-			return ctrl.Result{}, err
-		}
-		r.started.add(job)
-		now := metav1.Now()
-		return ctrl.Result{}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildRunning, &now, nil)
+		return r.startBuild(ctx, build)
 	} else if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -224,7 +165,7 @@ func (r *GeassBuildReconciler) reconcileBuild(ctx context.Context, req ctrl.Requ
 	if job.Status.Succeeded > 0 {
 		phase = geassv1alpha1.GeassBuildSucceeded
 		completed = ptr(metav1.Now())
-	} else if job.Status.Failed > 0 {
+	} else if job.Status.Failed > 0 || jobHasFailed(job) {
 		phase = geassv1alpha1.GeassBuildFailed
 		completed = ptr(metav1.Now())
 		failure = r.buildFailure(ctx, build, job)
@@ -251,7 +192,113 @@ func (r *GeassBuildReconciler) reconcileBuild(ctx context.Context, req ctrl.Requ
 	return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 }
 
+// removeLastRun removes what an earlier run of a build that has not started yet left, and reports whether there was a Job.
+// Its result is not this run's, and whoever put the build back to the start may have failed to remove it, or have had no
+// way to.
+func (r *GeassBuildReconciler) removeLastRun(ctx context.Context, build *geassv1alpha1.GeassBuild) (bool, error) {
+	stale := &batchv1.Job{}
+	err := r.Get(ctx, client.ObjectKey{Name: jobNameOf(build), Namespace: jobNamespaceOf(build)}, stale)
+	if err == nil {
+		if err := r.Delete(ctx, stale, client.PropagationPolicy(metav1.DeletePropagationBackground)); client.IgnoreNotFound(err) != nil {
+			return false, err
+		}
+		r.removeBuildSecrets(ctx, build)
+		return true, nil
+	} else if !apierrors.IsNotFound(err) {
+		return false, err
+	}
+	if run := build.Status.Runner; run != nil && run.ExternalID != "" {
+		r.stopGitHubRun(ctx, build)
+		build.Status.Runner = nil
+	}
+	return false, nil
+}
+
+// startBuild starts a build on its runner: a Job in the cluster, or a workflow run at GitHub.
+func (r *GeassBuildReconciler) startBuild(ctx context.Context, build *geassv1alpha1.GeassBuild) (ctrl.Result, error) {
+	runner, app, err := r.runnerForBuild(ctx, build)
+	if err != nil && !platform.IsBuildRunnerProblem(err) {
+		return ctrl.Result{}, err
+	}
+	if runner.Runner == nil && runner.Name != platform.BuiltInBuildRunner {
+		build.Status.Runner = nil
+	} else if run := build.Status.Runner; run == nil || run.Name != runner.Name || run.Type != runnerType(runner) {
+		build.Status.Runner = &geassv1alpha1.GeassBuildRunRunner{Name: runner.Name, Type: runnerType(runner)}
+	}
+	if err != nil {
+		// Someone has to change a setting, which may be on another object than this one.
+		return ctrl.Result{RequeueAfter: buildRunnerRecheck}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildFailed, nil, err)
+	}
+	arches, err := r.serviceArches(ctx, app, build.Spec.Project)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if runnerType(runner) == geassv1alpha1.BuildRunnerGitHubActions {
+		return r.startGitHubRun(ctx, build, runner, arches)
+	}
+	job, jobErr := r.jobFor(build)
+	if jobErr == nil {
+		jobErr = jobOnRunner(build, job, runner, arches)
+	}
+	if jobErr != nil {
+		// The build cannot run as it is written, and running it again would say the same.
+		return ctrl.Result{}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildFailed, nil, jobErr)
+	}
+	wait, err := r.placeBuild(ctx, build, job, runner, arches)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	// An organization's build runs its Dockerfile, which is the organization's code, so it runs under the sandboxed
+	// runtime too. Without the runtime the build waits, before anything of it is copied or made.
+	sandbox, err := platform.ResolveSandbox(ctx, r.Client, build.Spec.Project, job.Spec.Template.Spec.NodeSelector)
+	if missing := sandboxWait(err); missing != nil {
+		if err := r.recordBuildSandbox(ctx, build, sandbox, missing); err != nil {
+			return ctrl.Result{}, err
+		}
+		return ctrl.Result{RequeueAfter: 30 * time.Second}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildPending, nil, nil)
+	} else if err != nil {
+		return ctrl.Result{}, err
+	}
+	sandbox.Apply(&job.Spec.Template.Spec)
+	if err := r.recordBuildQueued(ctx, build, wait); err != nil {
+		return ctrl.Result{}, err
+	}
+	if wait.waits() {
+		return ctrl.Result{RequeueAfter: buildQueueRecheck}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildPending, nil, nil)
+	}
+	// A project of an organization builds in the organization's own namespace, with copies of what the build needs.
+	// Its Job is then in another namespace than the build, which cannot own it.
+	namespace, org, err := r.buildNamespaceFor(ctx, build)
+	if err != nil {
+		return ctrl.Result{}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildFailed, nil, err)
+	}
+	build.Status.JobNamespace = ""
+	if org != nil {
+		if err := r.isolateJob(ctx, build, job, org, namespace, runner.Runner); err != nil {
+			return ctrl.Result{RequeueAfter: 30 * time.Second}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildFailed, nil, err)
+		}
+		build.Status.JobNamespace = namespace
+	} else if err := controllerutil.SetControllerReference(build, job, r.Scheme); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.recordBuildSandbox(ctx, build, sandbox, nil); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.Create(ctx, job); err != nil {
+		return ctrl.Result{}, err
+	}
+	r.started.add(job)
+	now := metav1.Now()
+	return ctrl.Result{}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildRunning, &now, nil)
+}
+
 func ptr[T any](v T) *T { return &v }
+
+func jobHasFailed(job *batchv1.Job) bool {
+	return slices.ContainsFunc(job.Status.Conditions, func(c batchv1.JobCondition) bool {
+		return c.Type == batchv1.JobFailed && c.Status == corev1.ConditionTrue
+	})
+}
 
 const (
 	// kanikoJobTTL is how long a finished build Job (and its pod, and so its log) is kept. By then the
@@ -347,6 +394,8 @@ const (
 	// termination message, which Kubernetes keeps in the pod's status, so the digest is read from there and
 	// not picked out of the log.
 	kanikoDigestFile = "/dev/termination-log"
+	// registryAuthVolume holds the login a build pushes with.
+	registryAuthVolume = "registry-auth"
 )
 
 // buildTarget is where a build pushes its image and where Kaniko finds what to build in the checkout, or why
@@ -378,8 +427,8 @@ func (r *GeassBuildReconciler) jobFor(build *geassv1alpha1.GeassBuild) (*batchv1
 		podSpec.InitContainers[0].Env = append(podSpec.InitContainers[0].Env, corev1.EnvVar{Name: "GITHUB_TOKEN", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: *build.Spec.GitCredentialRef, Key: "token"}}})
 	}
 	if build.Spec.CredentialRef != nil {
-		podSpec.Volumes = append(podSpec.Volumes, corev1.Volume{Name: "registry-auth", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: build.Spec.CredentialRef.Name, Items: []corev1.KeyToPath{{Key: ".dockerconfigjson", Path: "config.json"}}}}})
-		podSpec.Containers[0].VolumeMounts = append(podSpec.Containers[0].VolumeMounts, corev1.VolumeMount{Name: "registry-auth", MountPath: "/kaniko/.docker", ReadOnly: true})
+		podSpec.Volumes = append(podSpec.Volumes, corev1.Volume{Name: registryAuthVolume, VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: build.Spec.CredentialRef.Name, Items: []corev1.KeyToPath{{Key: ".dockerconfigjson", Path: "config.json"}}}}})
+		podSpec.Containers[0].VolumeMounts = append(podSpec.Containers[0].VolumeMounts, corev1.VolumeMount{Name: registryAuthVolume, MountPath: "/kaniko/.docker", ReadOnly: true})
 	}
 	return &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: build.Name + "-kaniko", Namespace: build.Namespace, Labels: map[string]string{labelGeassName: build.Spec.App}}, Spec: batchv1.JobSpec{BackoffLimit: ptrInt32(2), TTLSecondsAfterFinished: ptrInt32(kanikoJobTTL), Template: corev1.PodTemplateSpec{Spec: podSpec}}}, nil
 }
@@ -397,7 +446,15 @@ func (r *GeassBuildReconciler) updateStatus(ctx context.Context, build *geassv1a
 	retryCount := int32(-1)
 	imageDigest := ""
 	job := &batchv1.Job{}
-	jobFound := r.Get(ctx, client.ObjectKey{Name: jobNameOf(build), Namespace: jobNamespaceOf(build)}, job) == nil
+	external := onGitHub(build)
+	if external {
+		imageDigest = build.Status.ImageDigest
+		// What was read about a run is not written on a build that was put back to the start since.
+		if latest.Status.StartedAt == nil && build.Status.StartedAt != nil {
+			return nil
+		}
+	}
+	jobFound := !external && r.Get(ctx, client.ObjectKey{Name: jobNameOf(build), Namespace: jobNamespaceOf(build)}, job) == nil
 	if jobFound {
 		retryCount = job.Status.Failed
 		if phase == geassv1alpha1.GeassBuildSucceeded {
@@ -421,8 +478,11 @@ func (r *GeassBuildReconciler) updateStatus(ctx context.Context, build *geassv1a
 		latest.Status.JobRef = jobNameOf(build)
 		latest.Status.JobNamespace = build.Status.JobNamespace
 		latest.Status.LogRef = build.Status.LogRef
-		if latest.Status.LogRef == "" {
-			latest.Status.LogRef = "pod-log://" + build.Name + "-kaniko/" + kanikoContainerName
+		latest.Status.Runner = build.Status.Runner.DeepCopy()
+		if external {
+			latest.Status.JobRef = ""
+		} else if latest.Status.LogRef == "" {
+			latest.Status.LogRef = "pod-log://" + jobNameOf(build) + "/" + platform.BuildContainerName(build)
 		}
 		latest.Status.SourceRevision = build.Status.SourceRevision
 		latest.Status.CIState = build.Status.CIState
@@ -446,6 +506,9 @@ func (r *GeassBuildReconciler) updateStatus(ctx context.Context, build *geassv1a
 			if imageDigest == "" {
 				latest.Status.Phase = geassv1alpha1.GeassBuildFailed
 				latest.Status.FailureReason = "Kaniko completed without an immutable image digest"
+				if platform.BuildContainerName(build) != kanikoContainerName {
+					latest.Status.FailureReason = "The build runner did not return an image digest"
+				}
 			}
 			// Once: moving it on every pass made a finished build look different each time it was looked at.
 			if latest.Status.CompletedAt == nil {
@@ -465,8 +528,27 @@ func (r *GeassBuildReconciler) updateStatus(ctx context.Context, build *geassv1a
 	return nil
 }
 
+// archiveBuildLog copies the log of a build's pod to the log store, and returns where it is.
 func (r *GeassBuildReconciler) archiveBuildLog(ctx context.Context, build *geassv1alpha1.GeassBuild) string {
 	if r.Kube == nil || build.Spec.LogStoreRef == nil {
+		return ""
+	}
+	pods, err := r.Kube.CoreV1().Pods(jobNamespaceOf(build)).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + jobNameOf(build)})
+	if err != nil {
+		return ""
+	}
+	for _, pod := range pods.Items {
+		logData, err := r.Kube.CoreV1().Pods(jobNamespaceOf(build)).GetLogs(pod.Name, &corev1.PodLogOptions{Container: platform.BuildContainerName(build)}).Do(ctx).Raw()
+		if err == nil && len(logData) > 0 {
+			return r.storeBuildLog(ctx, build, logData)
+		}
+	}
+	return ""
+}
+
+// storeBuildLog writes a build's log to its log store, and returns where it is.
+func (r *GeassBuildReconciler) storeBuildLog(ctx context.Context, build *geassv1alpha1.GeassBuild, logData []byte) string {
+	if len(logData) == 0 || build.Spec.LogStoreRef == nil {
 		return ""
 	}
 	store := &geassv1alpha1.GeassObjectStore{}
@@ -479,20 +561,6 @@ func (r *GeassBuildReconciler) archiveBuildLog(ctx context.Context, build *geass
 	}
 	secret := &corev1.Secret{}
 	if err := r.Get(ctx, client.ObjectKey{Name: store.Status.ConnectionSecret, Namespace: ns}, secret); err != nil {
-		return ""
-	}
-	pods, err := r.Kube.CoreV1().Pods(jobNamespaceOf(build)).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + jobNameOf(build)})
-	if err != nil {
-		return ""
-	}
-	var logData []byte
-	for _, pod := range pods.Items {
-		logData, err = r.Kube.CoreV1().Pods(jobNamespaceOf(build)).GetLogs(pod.Name, &corev1.PodLogOptions{Container: kanikoContainerName}).Do(ctx).Raw()
-		if err == nil && len(logData) > 0 {
-			break
-		}
-	}
-	if len(logData) == 0 {
 		return ""
 	}
 	bucket := string(secret.Data["bucket"])
@@ -606,6 +674,10 @@ func (r *GeassBuildReconciler) refreshGitHubState(ctx context.Context, build *ge
 		return false, nil
 	}
 	for _, check := range result.CheckRuns {
+		// A build on GitHub Actions is a check of the commit too, and must not wait for itself or for another build.
+		if check.Name == platform.GitHubBuildCheck {
+			continue
+		}
 		build.Status.CIChecks = append(build.Status.CIChecks, check.Name)
 		if check.Status != "completed" {
 			build.Status.CIState = "pending"
@@ -615,6 +687,10 @@ func (r *GeassBuildReconciler) refreshGitHubState(ctx context.Context, build *ge
 			build.Status.CIState = "failure"
 			return false, fmt.Errorf("GitHub check %q concluded %s", check.Name, check.Conclusion)
 		}
+	}
+	if len(build.Status.CIChecks) == 0 {
+		build.Status.CIState = "pending"
+		return false, nil
 	}
 	build.Status.CIState = "success"
 	return true, nil
@@ -706,12 +782,15 @@ func (r *GeassBuildReconciler) digestFromBuildPod(ctx context.Context, build *ge
 			continue
 		}
 		for _, status := range pod.Status.ContainerStatuses {
-			if status.Name != kanikoContainerName || status.State.Terminated == nil || status.State.Terminated.ExitCode != 0 {
+			if status.Name != platform.BuildContainerName(build) || status.State.Terminated == nil || status.State.Terminated.ExitCode != 0 {
 				continue
 			}
 			if digest := strings.TrimSpace(status.State.Terminated.Message); platform.ValidImageDigest(digest) {
 				return digest
 			}
+		}
+		if platform.BuildContainerName(build) != kanikoContainerName {
+			continue
 		}
 		data, err := r.Kube.CoreV1().Pods(jobNamespaceOf(build)).GetLogs(pod.Name, &corev1.PodLogOptions{Container: kanikoContainerName}).Do(ctx).Raw()
 		if err != nil {

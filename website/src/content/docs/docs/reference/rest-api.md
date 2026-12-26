@@ -298,7 +298,8 @@ has these fields:
 - `sleeping`: present, and true, for a service that sleeps when idle and has no copies running.
 - `scaleToZero`: for a service that asked to sleep when idle. It has `idleSeconds` and `maxReplicas`. It also has
   `active` and `message` after Geass has checked whether the service does sleep when idle.
-- `build`: `name`, `phase`, `failureReason`, `sourceRevision`, `ciState`, `startedAt`, and `completedAt`.
+- `build`: `name`, `phase`, `failureReason`, `sourceRevision`, `ciState`, `runner`, `runURL`, `waitingFor`, `startedAt`,
+  and `completedAt`.
 - `lastAttempt`: `id`, `phase`, `startedAt`, `completedAt`, `summary`, and `errors`.
 
 `build` and `lastAttempt` are left out when there is none. Any caller can read the status, including a viewer. So the
@@ -379,6 +380,32 @@ A pool in a response has these fields:
 A server under `members` has `name`, `phase`, `message`, `ready`, `deleting`, `instanceId`, `address`, `size`, `region`,
 `createdAt`, and `readyAt`.
 
+#### Build runners
+
+A [build runner](/docs/guides/build-runners/) is a place where Geass builds images. None of these routes is open to a
+project token.
+
+| Method and path | Who | Body | Returns |
+| --- | --- | --- | --- |
+| `GET /build-runners` | Any (not a project token) | `?project=`, `?org=` | `{"items": [runner, ...], "selected", "inherited"}`. `selected` is the selection at that level, and `inherited` is the runner without it |
+| `GET /build-runners/{name}` | Any (not a project token) | none | One runner |
+| `POST /build-runners` | Admin | `name`*, `type`* (`Servers`, `GitHubActions`, `BuildKit`, or `Depot`), `project`, and the fields of the type | `{"ok": true, "name": "depot"}`. Starts a test |
+| `PATCH /build-runners/{name}` | Admin | The fields to change. A credential that is left out keeps its value | `{"ok": true}` |
+| `POST /build-runners/{name}/test` | Admin | none | `{"ok": true}`. Read `state` for the result |
+| `POST /build-runners/default` | Admin | `runner`*, `project` | `{"ok": true}`. Selects the runner of a project, or of your organization. `geass` is the built-in runner, and an empty string removes the selection |
+| `DELETE /build-runners/{name}` | Admin | `confirmName`* | `{"ok": true}`. `409` while the runner is selected somewhere |
+
+These are the fields of each type:
+
+- All types: `timeoutMinutes` and `allowRequiredTags`. All types except `Servers`: `maxConcurrent`.
+- `Servers`: `nodes`, `tags`, `maxMemory`, and `maxCPU`.
+- `GitHubActions`: `runsOn` and `workflow`.
+- `BuildKit`: `address`, `serverName`, `ca`, `cert`, and `key`.
+- `Depot`: `depotProject` and `token`.
+
+A response also has `state` (`Ready`, `Failed`, `Testing`, or `NotUsed`), `message`, `usedBy`, and `repositories`. It
+never has a credential. To select the runner of a service, send `buildRunner` to `PATCH /apps/{name}`.
+
 #### Templates and project tokens
 
 | Method and path | Who | Body | Returns |
@@ -455,6 +482,8 @@ Then read `GET /api/v1/settings/addons` until its `state` is `Ready` or `Failed`
 - `host`, `tls`, `dnsVerification`, `metrics`, `command`, `args`, `workingDir`, and `buildCache`.
 - `routes`, the routes beside the main host. Send one `host` or `host/path` on each line. An empty string removes all
   of the routes.
+- `buildRunner`, the [build runner](/docs/guides/build-runners/) of a service built from a repository. It applies from the
+  next build. An empty string removes the selection.
 - `commit`, for a service built from a repository. Geass builds only this commit and ignores later pushes. An empty
   string follows the branch again.
 - `registryUsername` and `registryPassword`, a login to the registry of a service that runs an image. Send the two

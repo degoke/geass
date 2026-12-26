@@ -24,7 +24,7 @@ You need these things:
 
 ## Turn it on
 
-1. Open **Settings** → **Environments** of the project. The **PR Environments** block is below the list of
+1. Open **Settings** → **Environments** of the project. The **PR environments** block is below the list of
    environments.
 2. Turn on **Create an environment for each pull request**.
 3. Under **Copy this environment**, select the environment whose services build your repository.

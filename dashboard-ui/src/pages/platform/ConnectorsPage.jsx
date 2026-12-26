@@ -4,6 +4,7 @@ import { list } from "@/lib/api";
 import { canMutate, isHosted } from "@/lib/dashboard";
 import { isDataConnection } from "@/lib/compute";
 import { ConnectorCard } from "@/components/ConnectorCard";
+import { BuildRunners } from "@/components/compute/BuildRunners";
 import { CloudConnections } from "@/components/compute/CloudConnections";
 import { SettingsDivider, SettingsSection, SettingsSheet } from "@/layout/SettingsShell";
 import { GitHubConnectorPanel } from "@/pages/platform/GitHubConnectorPanel";
@@ -60,6 +61,9 @@ export function ConnectorsPage({ data, reload, githubInfo, cloudflareInfo }) {
 
       <SettingsDivider />
       <CloudConnections mutable={canMutate(data)} />
+
+      <SettingsDivider />
+      <BuildRunners mutable={canMutate(data)} hosted={isHosted(data)} />
 
       <SettingsDivider />
       <SettingsSection title="Storage and databases" flat>

@@ -15,6 +15,13 @@ new version.
 
 ### Added
 
+- **Build runners.** Build images on servers that you keep for builds, with GitHub Actions, on your own BuildKit server, or
+  with Depot. Add a runner in **Settings** → **Connectors** → **Build runners**. Then select it for your organization, a
+  project, or a service. `geass runners`, the REST API, the SDKs, and the MCP server can also select a runner. Without a
+  selection, builds run as before.
+- **A new GitHub App permission.** An app that Geass registers now asks for **Actions: Read and write**. Only the GitHub
+  Actions runner uses it. To use this runner with an app that exists, set the permission on GitHub, and accept it on the
+  installation. Other builds need no change.
 - **Servers keep memory for their operating system.** Each server keeps the memory that its system needs (about 1.1 GB
   of 4 GB), and stops a service before all of the memory is used. A busy service can no longer make a server stop
   answering. Geass changes the servers that you already connected one at a time, and only when their workloads still
@@ -151,6 +158,14 @@ new version.
 
 ### Changed
 
+- **Shorter dashboard screens.** Labels, badges, and lines that repeated a fact are gone. A badge now shows only what needs
+  your attention. The dashboard uses the word "servers" in place of "nodes" on the **Usage** pages.
+- **New names for some controls.** In the settings of a project: **Create environment**, **Save as template**, **Save**, and
+  **Delete a resource**. On a service: **Raw editor**, **New variable**, and **Add reference**. On a database, the
+  **Monitor** tab is now **Metrics**.
+- **Links to a section or a filter.** The address in the browser holds the open section of the project settings and the
+  filters of the project logs. So you can share the link.
+- **Plain sign-in pages and emails.** The slogan is gone, and each button names its action.
 - **Builds have limits.** A build can use up to half of the memory and CPU of your largest server, from 1 to 4 GiB and from
   1 to 4 CPUs. Each server runs one build, and a large server can run more. Other builds wait, and the service shows the
   reason.
@@ -189,6 +204,8 @@ new version.
 
 ### Removed
 
+- **Dashboard controls that did nothing.** The disabled **Description**, **Change visibility**, and **Restart policy**
+  fields, and the empty **Network Logs** tab.
 - **The public install script and the install guides.** Geass is a hosted service. Customer dashboards have no
   password sign-in, no **Settings** > **Sign-in**, and no **Settings** > **Users**.
 - **A dashboard address for each customer.** The wildcard certificate, the Ingress of each dashboard, and the sign-in
@@ -199,6 +216,11 @@ new version.
 
 ### Fixed
 
+- **The form for a shared database server opens.** Before, **Set up a server** showed an error page.
+- **Add reference is always available.** Before, you could not add a reference after you closed the hint on the
+  **Variables** tab.
+- **Delete project counts all resources.** Before, the dialog counted only the resources of one environment.
+- **A page that does not exist says so.** It has a link to your projects.
 - **`geass mcp --listen` stops immediately when an agent is connected.** Before, it waited 5 seconds and then reported an
   error.
 - **A build that runs out of memory says so.** The reason gives the limit and what to do. Before, it was "kaniko Job failed".

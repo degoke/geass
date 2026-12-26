@@ -6,7 +6,7 @@ import { Badge, Button, DataTable, KeyValueTable, Muted, PageSection } from "@/c
 
 /** The checks behind "Ready for HA", in the order the readiness report makes them, with what each one is called here. */
 const CHECKS = [
-  ["NodesReady", "Healthy nodes"],
+  ["NodesReady", "Healthy servers"],
   ["StorageReady", "Storage for databases"],
   ["ClusterReady", "Cluster"],
   ["AddonsReady", "Add-ons"],
@@ -35,7 +35,6 @@ export function haCheckRows(report, healthy) {
         // The message states the requirement. For the nodes it is followed by how many there are now, and the last check
         // is every other one at once.
         detail: type === "NodesReady" ? `${condition.message}. Now: ${healthy}.` : type === "Ready" ? "Every check above must pass." : condition.message,
-        since: condition.lastTransitionTime ? new Date(condition.lastTransitionTime).toLocaleString() : "—",
       };
     });
 }
@@ -53,7 +52,7 @@ export function HAReadinessChecks({ data }) {
     <>
       <KeyValueTable
         items={[
-          { label: "Healthy nodes", value: String(healthy) },
+          ...(rows.length ? [] : [{ label: "Healthy servers", value: String(healthy) }]),
           { label: "Ready for HA", value: data?.platform?.haReady ? "Yes" : "No" },
         ]}
       />
@@ -61,9 +60,8 @@ export function HAReadinessChecks({ data }) {
         <DataTable
           columns={[
             { label: "Check", key: "label" },
-            { label: "Result", render: (row) => <Badge tone={row.result.tone}>{row.result.label}</Badge> },
+            { label: "Result", render: (row) => (row.result.tone === "success" ? row.result.label : <Badge tone={row.result.tone}>{row.result.label}</Badge>) },
             { label: "What it needs", key: "detail" },
-            { label: "Since", key: "since" },
           ]}
           rows={rows}
           getRowKey={(row) => row.key}
@@ -73,6 +71,7 @@ export function HAReadinessChecks({ data }) {
       )}
       <Button
         mt="md"
+        variant="outline"
         disabled={!canMutate(data)}
         onClick={() => action("/ha-readiness/check").then(() => queryClient.invalidateQueries({ queryKey: ["dashboard", "bootstrap"] }))}
         leftSection={<RefreshCw size={15} />}
@@ -85,7 +84,7 @@ export function HAReadinessChecks({ data }) {
 
 export function HAReadinessSection({ data }) {
   return (
-    <PageSection title="HA readiness" description="Needs at least three healthy nodes.">
+    <PageSection title="HA readiness" description="Needs at least three healthy servers.">
       <HAReadinessChecks data={data} />
     </PageSection>
   );

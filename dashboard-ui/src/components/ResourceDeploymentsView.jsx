@@ -38,7 +38,7 @@ export function ResourceDeploymentsView({ item, kind, name, deployments, onOpenD
             <Text size="sm" fw={500}>{barLabel}</Text>
           )}
           <Muted size="xs" className="rw-deploy-service-bar-meta">
-            {item?.spec?.environment || "production"} · {replicas} {replicas === 1 ? "Replica" : "Replicas"}
+            {replicas} {replicas === 1 ? "replica" : "replicas"}
           </Muted>
         </div>
       ) : null}
@@ -47,25 +47,23 @@ export function ResourceDeploymentsView({ item, kind, name, deployments, onOpenD
         <DeployActiveCard row={active} onOpen={onOpenDeployment} onViewLogs={onOpenDeployment} />
       ) : null}
 
-      {historyRows.length ? (
+      {history.length ? (
         <div className="rw-deploy-history">
-          <button
-            type="button"
-            className="rw-deploy-history-toggle"
-            onClick={() => setHistoryOpen((open) => !open)}
-            aria-expanded={historyOpen}
-          >
-            {historyOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-            <Text size="xs" fw={600} tt="uppercase" c="dimmed">History ({historyRows.length})</Text>
-            <span className="rw-deploy-history-spacer" />
-            <Switch
-              label="Hide skipped"
-              checked={hideSkipped}
-              onChange={(event) => setHideSkipped(event.currentTarget.checked)}
-              onClick={(event) => event.stopPropagation()}
-            />
-          </button>
-          {historyOpen ? (
+          <div className="rw-deploy-history-head">
+            <button
+              type="button"
+              className="rw-deploy-history-toggle"
+              onClick={() => setHistoryOpen((open) => !open)}
+              aria-expanded={historyOpen}
+            >
+              {historyOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+              <Text size="sm" fw={600}>History</Text>
+            </button>
+            {history.some((row) => row.skipped) ? (
+              <Switch label="Hide skipped" checked={hideSkipped} onChange={(event) => setHideSkipped(event.currentTarget.checked)} />
+            ) : null}
+          </div>
+          {historyOpen && historyRows.length ? (
             <div className="rw-deploy-history-list">
               {historyRows.map((row) => (
                 <DeployHistoryRow key={row.id} row={row} onOpen={onOpenDeployment} />

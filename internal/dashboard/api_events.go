@@ -227,6 +227,7 @@ func (s *Server) runDashboardWatch(ctx context.Context) {
 		{obj: &geassv1alpha1.GeassDeployment{}, kind: "deployments"},
 		{obj: &geassv1alpha1.GeassBuild{}, kind: "builds"},
 		{obj: &geassv1alpha1.GeassCloudConnection{}, kind: "cloud-connections"},
+		{obj: &geassv1alpha1.GeassBuildRunner{}, kind: kindBuildRunners},
 		{obj: &geassv1alpha1.GeassCluster{}, kind: "clusters"},
 		{obj: &geassv1alpha1.GeassPlatformConfig{}, kind: "platform-config"},
 		{obj: &geassv1alpha1.GeassHAReadiness{}, kind: "ha-readiness"},

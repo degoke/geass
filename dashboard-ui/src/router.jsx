@@ -1,9 +1,15 @@
 import { createRootRoute, createRoute, createRouter, Outlet, redirect } from "@tanstack/react-router";
 import { DashboardScreen } from "@/pages/DashboardScreen";
+import { NotFoundPage } from "@/pages/NotFoundPage";
 
 const projectSearch = (search) => {
   const value = (key) => (typeof search[key] === "string" && search[key] ? search[key] : undefined);
   return { environment: value("environment"), view: value("view"), deployment: value("deployment"), create: value("create") };
+};
+
+const logsSearch = (search) => {
+  const value = (key) => (search[key] ? String(search[key]) : undefined);
+  return { ...projectSearch(search), service: value("service"), q: value("q"), level: value("level"), range: value("range"), from: value("from") };
 };
 
 const deviceSearch = (search) => ({ code: typeof search.code === "string" && search.code ? search.code : undefined });
@@ -13,7 +19,7 @@ const deviceSearch = (search) => ({ code: typeof search.code === "string" && sea
  * the dashboard is mounted again (another cluster, another base path) while a host app lives on.
  */
 export function createDashboardRouteTree() {
-  const rootRoute = createRootRoute({ component: () => <Outlet /> });
+  const rootRoute = createRootRoute({ component: () => <Outlet />, notFoundComponent: NotFoundPage });
   const route = (path, mode, validateSearch) => createRoute({
     getParentRoute: () => rootRoute,
     path,
@@ -33,7 +39,7 @@ export function createDashboardRouteTree() {
     route("/projects", "projects"),
     route("/templates", "templates"),
     route("/projects/$projectName/monitor", "project-monitor", projectSearch),
-    route("/projects/$projectName/logs", "project-logs", projectSearch),
+    route("/projects/$projectName/logs", "project-logs", logsSearch),
     route("/projects/$projectName/settings", "project-settings", projectSearch),
     route("/projects/$projectName/apps/$name", "resource:apps", projectSearch),
     route("/projects/$projectName/databases/$name", "resource:databases", projectSearch),

@@ -118,6 +118,11 @@ type GeassOrganizationSpec struct {
 	// +listType=set
 	// +optional
 	RequiredTags []string `json:"requiredTags,omitempty"`
+	// BuildRunner is the GeassBuildRunner that builds the services of the organization's projects. "geass" is the built-in runner.
+	// Without it, the platform's is used.
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
+	BuildRunner string `json:"buildRunner,omitempty"`
 	// IdP is an identity provider of the organization's own, which its people sign in through instead of the platform's.
 	// A person who signs in through it works in this organization, in all of it, as the role its claim maps to; it can never
 	// make anybody an administrator of the platform or put anybody in another organization.

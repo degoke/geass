@@ -26,7 +26,7 @@ This page tells you where to find each one, how long Geass keeps the data, and w
 | --- | --- | --- |
 | A project | The **Metrics** tab of the project. It shows the environment that you select in the environment bar. | CPU, Memory, Network out, Network in |
 | A service | The **Metrics** tab of the service. | CPU, Memory, Network out, Network in, Requests |
-| A database | The **Monitor** tab of the database. | CPU, Memory, Disk used, Network out, Network in |
+| A database | The **Metrics** tab of the database. | CPU, Memory, Disk used, Network out, Network in |
 | All servers | **Usage**, under **Over time**. | CPU used by services, Memory used by services, Machines busy (CPU), Machines memory in use, Network out, Network in |
 | Geass itself | **Usage**, under **Geass health**. | See [Metrics for Geass itself](#metrics-for-geass-itself). |
 
@@ -80,7 +80,7 @@ Open a project, and select its **Logs** tab. The tab shows the output of every s
 | **Environment** | Shows one environment. It appears when the project has more than one environment. |
 | **Search logs** | Shows only the lines that contain the text. Case does not matter. |
 | **Level** | **All levels**, **Warnings and errors**, or **Errors only**. |
-| **Logs from** | **What the nodes hold now**, or **History**. It appears only when the logging add-on is on. |
+| **Logs from** | **Live**, or **History**. It appears only when the logging add-on is on. |
 | **Time range** | For live logs: **Latest** to **Last 24 hours**. For history: **Last hour** to **Last 7 days**. |
 | **Follow** | Live logs only. Shows new lines when they arrive. |
 | **Include logs from before restarts** | Live logs only. Adds the output of the last run of a service that restarted. Use it to see why a service crashed or ran out of memory. |
@@ -96,7 +96,7 @@ A line with no level counts as information.
 
 ### Live logs and history
 
-| | **What the nodes hold now** | **History** |
+| | **Live** | **History** |
 | --- | --- | --- |
 | Needs | Nothing. | The logging add-on. |
 | After a service is replaced, for example by a deploy | The old output is gone. | The old output is kept. |
@@ -183,11 +183,10 @@ For a new organization, **Logs** is on and **Metrics** is off. To change them, y
 2. Find **Metrics** or **Logs**.
 3. Click **Turn on** or **Turn off**. To turn off an add-on, confirm it.
 
-Each add-on shows a state next to its title:
+An add-on that is on shows a state next to its title:
 
 | State | Meaning |
 | --- | --- |
-| **Off** | The add-on is off. |
 | **Installing** | The add-on is on and not up yet. The message under the title says what it waits for. |
 | **Ready** | The add-on runs. |
 | **Failed** | The add-on cannot start without help. The message under the title says why. |

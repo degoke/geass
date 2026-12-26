@@ -122,7 +122,7 @@ Geass runs databases, object storage, and builds at fixed versions. You cannot s
 | SQLite (rqlite) | 8.36.16 |
 | SeaweedFS, for object storage | 4.48 |
 | Garage, for object storage | v2.4.1 |
-| Kaniko, for repository builds | v1.23.2 |
+| Kaniko, for repository builds with the built-in runner | v1.23.2 |
 
 Postgres runs at the major version in the `version` field of the database (default 16).
 

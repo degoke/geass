@@ -82,7 +82,7 @@ export function DeployHook({ project, environment, app, gitSource }) {
               <Webhook size={15} aria-hidden="true" />
               <Text size="sm">
                 A deploy hook exists. Created {formatRelativeTime(hook.createdAt)}
-                {hook.createdBy ? ` by ${hook.createdBy}` : ""} ·{" "}
+                {hook.createdBy ? ` by ${hook.createdBy}` : ""},{" "}
                 {hook.lastUsedAt ? `last called ${formatRelativeTime(hook.lastUsedAt)}` : "never called"}
               </Text>
             </Group>

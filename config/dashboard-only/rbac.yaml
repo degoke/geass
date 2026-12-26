@@ -24,6 +24,7 @@ rules:
   - geassapps
   - geassbackuparchives
   - geassbuilds
+  - geassbuildrunners
   - geasscloudconnections
   - geassclusters
   - geassconsolesessions

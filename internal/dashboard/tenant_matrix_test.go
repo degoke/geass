@@ -292,6 +292,8 @@ func matrixAttacks() []attack {
 		{"create bucket in a project", post, "/api/object-stores/create", form("project", "pa1", "environment", "production", "name", "planted-bucket"), true},
 		{"create logical database in a project", post, "/api/logical-databases/create", form("project", "pa1", "environment", "production", "name", "planted-logical"), true},
 		{"create connection in a project", post, "/api/cloud-connections/create", form("project", "pa1", "provider", "AWS", "name", "planted-conn", "accessKeyId", "AKIA", "secretAccessKey", "s"), true},
+		{"create build runner in a project", post, "/api/build-runners/create", form("project", "pa1", "type", "GitHubActions", "name", "planted-runner"), true},
+		{"select build runner of a project", post, "/api/build-runners/default", form("project", "pa1", "runner", "geass"), true},
 		{"deploy template in a project", post, "/api/templates/gatus/deploy", form("project", "pa1", "environment", "production"), true},
 		// Tokens.
 		{"mint a project token", post, "/api/tokens/create", form("name", "planted", "scope", "project", "project", "pa1", "environment", "production"), false},

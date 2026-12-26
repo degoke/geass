@@ -106,8 +106,8 @@ describe("a token with scopes", () => {
       { id: "1", name: "a", scope: "workspace", scopes: ["apps:read"], projects: ["p-shop/production"], createdAt: "2026-12-01T00:00:00Z" },
       { id: "2", name: "b", scope: "workspace", scopes: ["apps:read", "projects:write"], onlyCreated: true, createdAt: "2026-12-01T00:00:00Z" },
     ] });
-    expect(await screen.findByText(/1 scope · Shop \/ production/)).toBeTruthy();
-    expect(screen.getByText(/2 scopes · Projects it creates/)).toBeTruthy();
+    expect(await screen.findByText(/1 scope, Shop \/ production/)).toBeTruthy();
+    expect(screen.getByText(/2 scopes, Projects it creates/)).toBeTruthy();
   });
 
   it("still makes a token with a role", async () => {

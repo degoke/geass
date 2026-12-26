@@ -12,7 +12,7 @@ const KIND_ICON = { service: Box, function: SquareFunction, database: Database }
 
 function resourceSummary(resource) {
   if (resource.kind === "database") return resource.engine;
-  if (resource.kind === "function") return `Function · ${resource.runtime}`;
+  if (resource.kind === "function") return `${resource.runtime} function`;
   return resource.image || resource.repository || "Service";
 }
 
@@ -36,7 +36,7 @@ function TemplateCard({ template, mutable, onDeploy, onDelete }) {
         })}
       </ul>
       <footer>
-        <Button size="sm" disabled={!mutable} onClick={() => onDeploy(template)}>Deploy</Button>
+        <Button size="sm" variant="outline" disabled={!mutable} onClick={() => onDeploy(template)}>Deploy</Button>
         {!template.builtin && mutable ? (
           <button type="button" className="rw-icon-btn" aria-label={`Delete ${template.name}`} onClick={() => onDelete(template)}>
             <Trash2 size={15} />
@@ -98,7 +98,7 @@ export function TemplatesPage({ data }) {
             ) : (
               <Empty
                 title="No saved templates yet"
-                description="Open a project's settings and choose Generate Template from Project to save its services and databases here."
+                description="Use Save as template in the settings of a project."
               />
             )}
           </section>

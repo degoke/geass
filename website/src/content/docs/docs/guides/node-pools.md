@@ -118,7 +118,7 @@ When **Autoscale** is on, these settings show. **Use the defaults** sets them al
 
 Servers of a pool come and go, so by default they hold no data. **Data on these nodes** has two values:
 
-- `None` (the default): only services run there. Databases, buckets, and volumes never do. The **Nodes** table
+- `None` (the default): only services run there. Databases, buckets, and volumes never do. The **Servers** table
   in **Settings** → **Usage** marks these servers **Ephemeral**.
 - `Allow`: anything runs there, like on any other server. The pool never removes a server that holds a volume.
 

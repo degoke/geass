@@ -6,11 +6,10 @@ import {
   AlertTriangle,
   BarChart3,
   Box,
-  Braces,
-  Check,
   Database,
   Gauge,
   GitBranch,
+  Hammer,
   HardDrive,
   KeyRound,
   Layers,
@@ -23,7 +22,7 @@ import {
 } from "lucide-react";
 import { copyToClipboard } from "@/lib/clipboard";
 import { action, resourceDisplayName, resourceName } from "@/lib/api";
-import { canMutate, sessionScopes } from "@/lib/dashboard";
+import { canMutate, isHosted, sessionScopes } from "@/lib/dashboard";
 import { ProjectOrganization } from "@/components/ProjectOrganization";
 import { alertUser, alertError } from "@/lib/notify";
 import { normalizeProjectName } from "@/lib/project-names";
@@ -32,6 +31,7 @@ import { defaultRegion, platformRegions } from "@/lib/placement";
 import { RailCopyField } from "@/components/rail-controls";
 import { ApiTokens } from "@/components/ApiTokens";
 import { PREnvironments } from "@/components/PREnvironments";
+import { ProjectBuilds } from "@/components/compute/BuildRunners";
 import { ProjectBackups } from "@/components/ProjectBackups";
 import { ProjectCompliance } from "@/components/ProjectCompliance";
 import { ProjectNetwork } from "@/components/ProjectNetwork";
@@ -39,7 +39,7 @@ import { ProjectQuota } from "@/components/ProjectQuota";
 import { ProjectWebhooks } from "@/components/ProjectWebhooks";
 import { ServiceMetrics } from "@/components/ServiceMetrics";
 import { UsagePanel } from "@/components/UsagePanel";
-import { Button, Field, Input, Select, Switch, Textarea } from "@/components/geass-ui";
+import { Button, Field, Input, Muted, Select, Switch } from "@/components/geass-ui";
 import {
   SettingsAlert,
   SettingsDivider,
@@ -53,8 +53,9 @@ const SECTIONS = [
   { id: "general", label: "General", icon: Settings },
   { id: "usage", label: "Usage", icon: BarChart3 },
   { id: "environments", label: "Environments", icon: Layers },
-  { id: "variables", label: "Shared Variables", icon: Variable },
+  { id: "variables", label: "Shared variables", icon: Variable },
   { id: "webhooks", label: "Webhooks", icon: Webhook },
+  { id: "builds", label: "Builds", icon: Hammer },
   { id: "backups", label: "Backups", icon: ShieldCheck },
   { id: "network", label: "Network", icon: Network },
   { id: "limits", label: "Limits", icon: Gauge },
@@ -69,7 +70,7 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const opened = useSearch({ strict: false }).view;
-  const [section, setSection] = useState(opened === "backups" ? opened : "general");
+  const section = SECTIONS.some((item) => item.id === opened) ? opened : "general";
   const [displayName, setDisplayName] = useState(project.spec?.displayName || name);
   const [region, setRegion] = useState(project.spec?.region || "");
   const [newEnvironment, setNewEnvironment] = useState("");
@@ -109,17 +110,16 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
       .finally(() => setDeleting(false));
   };
 
-  const variables = project.spec?.sharedVariables || [];
-  const resources = projectResources(data, name, workspaceEnvironment);
+  const variables = (project.spec?.sharedVariables || []).filter((entry) => entry.environment === variable.environment);
 
   const githubLinked = Boolean(project.spec?.githubConnectionRef?.name);
   const githubReady = Boolean(data?.platform?.hasGitHubApp);
   const allResources = projectResources(data, name);
   const serviceRows = [
-    ...allResources.apps.map((item) => ({ item, segment: "apps", label: "Service", icon: Box })),
-    ...allResources.databases.map((item) => ({ item, segment: "databases", label: item.spec?.engine || "Database", icon: Database })),
-    ...allResources.logical.map((item) => ({ item, segment: "logical-databases", label: "Logical database", icon: Database })),
-    ...allResources.stores.map((item) => ({ item, segment: "object-stores", label: "Bucket", icon: HardDrive })),
+    ...allResources.apps.map((item) => ({ item, segment: "apps", icon: Box })),
+    ...allResources.databases.map((item) => ({ item, segment: "databases", icon: Database })),
+    ...allResources.logical.map((item) => ({ item, segment: "logical-databases", icon: Database })),
+    ...allResources.stores.map((item) => ({ item, segment: "object-stores", icon: HardDrive })),
   ];
 
   const runBusy = (promise, message) => {
@@ -191,14 +191,10 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
   const nav = SECTIONS.map((item) => ({
     ...item,
     active: section === item.id,
-    onClick: () => setSection(item.id),
+    onClick: () => navigate({ to: `/projects/${name}/settings`, search: (current) => ({ ...current, view: item.id }) }),
   }));
 
-  const resourceTotal =
-    resources.apps.length
-    + resources.databases.length
-    + resources.logical.length
-    + resources.stores.length;
+  const resourceTotal = serviceRows.length;
 
   const copyProjectId = () => {
     copyToClipboard(name).then(
@@ -208,10 +204,10 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
   };
 
   return (
-    <SettingsShell title="Project Settings" nav={nav}>
+    <SettingsShell title="Project settings" nav={nav}>
       {section === "general" && (
         <>
-          <SettingsSection title="Project Info" flat>
+          <SettingsSection title="Project" flat>
             <form
               className="rw-rail-form"
               onSubmit={(event) => {
@@ -226,31 +222,27 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
               <Field label="Name">
                 <Input value={displayName} onChange={(event) => setDisplayName(event.target.value)} aria-label="Project name" />
               </Field>
-              <Field label="Description">
-                <Textarea disabled placeholder="Optional description" aria-label="Project description" rows={3} />
-              </Field>
               {regions.length ? (
                 <Field
                   label="Region"
                   description={hasDatabases ? "Fixed: this project has databases." : "Services restart when the region changes."}
                 >
                   <Select value={region} onChange={(event) => setRegion(event.target.value)} disabled={!mutable || hasDatabases} aria-label="Project region">
-                    <option value="">{defaultRegion(data) ? `Cluster default (${defaultRegion(data)})` : "Any region"}</option>
+                    <option value="">{defaultRegion(data) ? `Default region (${defaultRegion(data)})` : "Any region"}</option>
                     {regions.map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}
                   </Select>
                 </Field>
               ) : null}
               <RailCopyField label="Project ID" value={name} onCopy={copyProjectId} />
               <SettingsFormActions>
-                <Button type="submit" disabled={!mutable}>Update</Button>
+                <Button type="submit" disabled={!mutable}>Save</Button>
               </SettingsFormActions>
             </form>
           </SettingsSection>
           <SettingsDivider />
-          <SettingsSection title="Generate Template from Project" flat>
+          <SettingsSection title="Save as template" flat>
             <p className="rw-rail-body">
-              Save the services and in-cluster databases of one environment as a reusable template. Variable values are copied,
-              secret values are not: secrets are generated fresh each time the template is deployed.
+              Copies the services and databases of one environment, with their variables. Secret values are not copied.
             </p>
             <form className="rw-rail-form" onSubmit={saveAsTemplate}>
               <Field label="Template name">
@@ -267,7 +259,7 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
                 </Field>
               ) : null}
               <SettingsFormActions>
-                <Button type="submit" variant="outline" disabled={!mutable || busy}>Generate template</Button>
+                <Button type="submit" variant="outline" disabled={!mutable || busy}>Save template</Button>
                 {templateResult ? <Link to="/templates" className="rw-settings-text-btn">View in Templates</Link> : null}
               </SettingsFormActions>
             </form>
@@ -275,52 +267,22 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
               <p className="rw-rail-hint">Not included: {templateResult.skipped.join("; ")}.</p>
             ) : null}
           </SettingsSection>
-          <SettingsDivider />
-          <SettingsSection title="Visibility" flat>
-            {sessionScopes(data).length ? (
-              <ProjectOrganization project={project} data={data} reload={reload} />
-            ) : (
-              <>
-                <p className="rw-rail-body">
-                  This project is private. Only members of the Geass workspace can access it.
-                </p>
-                <SettingsFormActions>
-                  <Button type="button" variant="outline" disabled>Change visibility</Button>
-                </SettingsFormActions>
-              </>
-            )}
-          </SettingsSection>
+          {sessionScopes(data).length ? (
+            <>
+              <SettingsDivider />
+              <SettingsSection title="Visibility" flat>
+                <ProjectOrganization project={project} data={data} reload={reload} />
+              </SettingsSection>
+            </>
+          ) : null}
         </>
       )}
 
       {section === "usage" && (
         <>
-          <UsagePanel projectName={name} title="What this project takes of the cluster" />
+          <UsagePanel projectName={name} title="Reserved" />
           <SettingsDivider />
-          <SettingsSection title="Current Usage" flat>
-            <div className="rw-settings-usage-grid">
-              <SettingsPanel className="rw-settings-usage-lines">
-                <div className="rw-settings-usage-line">
-                  <span>Services</span>
-                  <strong>{resources.apps.length}</strong>
-                </div>
-                <div className="rw-settings-usage-line">
-                  <span>Databases</span>
-                  <strong>{resources.databases.length + resources.logical.length}</strong>
-                </div>
-                <div className="rw-settings-usage-line">
-                  <span>Object storage</span>
-                  <strong>{resources.stores.length}</strong>
-                </div>
-              </SettingsPanel>
-              <SettingsPanel className="rw-settings-usage-total">
-                <span className="rw-settings-usage-total-label">Resources</span>
-                <span className="rw-settings-usage-total-value">{resourceTotal}</span>
-              </SettingsPanel>
-            </div>
-          </SettingsSection>
-          <SettingsDivider />
-          <SettingsSection title="Details" flat>
+          <SettingsSection title="Over time" flat>
             <ServiceMetrics scope="projects" name={name} environment={workspaceEnvironment} />
           </SettingsSection>
         </>
@@ -331,7 +293,6 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
           <div className="rw-rail-stack">
             {(project.spec?.environments || []).map((env) => (
               <div className="rw-rail-list-row" key={env}>
-                <Check size={16} className="rw-settings-env-check" aria-hidden="true" />
                 <span className="rw-rail-list-title">{env}</span>
                 {(project.status?.pullRequests || []).some((entry) => entry.environment === env) ? (
                   <span className="rw-vars-kind">Pull request</span>
@@ -359,93 +320,85 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
               placeholder="staging"
               aria-label="New environment"
             />
-            <Button type="submit" disabled={!mutable}>New Environment</Button>
+            <Button type="submit" disabled={!mutable}>Create environment</Button>
           </form>
           <SettingsDivider />
-          <PREnvironments project={project} data={data} mutable={mutable} reload={reload} />
+          <PREnvironments project={project} mutable={mutable} reload={reload} />
         </SettingsSection>
       )}
 
       {section === "variables" && (
-        <SettingsSection title="Shared Variables" flat>
-          <SettingsPanel className="rw-rail-var-box">
-            <button type="button" className="rw-rail-var-head">
-              <span>{variable.environment}</span>
-              <span className="rw-settings-var-count">
-                {variables.filter((entry) => entry.environment === variable.environment).length} variables
-              </span>
-              <Braces size={16} className="rw-settings-var-braces" aria-hidden="true" />
-            </button>
-            <div className="rw-rail-var-body">
-              <Select
-                className="rw-rail-var-env-select"
-                value={variable.environment}
-                onChange={(event) => setVariable({ ...variable, environment: event.target.value })}
-                aria-label="Variable environment"
-              >
-                {(project.spec?.environments || []).map((env) => <option key={env}>{env}</option>)}
-              </Select>
-              <form
-                className="rw-rail-var-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  action(`/projects/${name}/variables/save`, { ...variable, secret: variable.secret ? "on" : "" })
-                    .then(() => { reload(); setVariable({ ...variable, name: "", value: "" }); alertUser("Shared variable saved"); })
-                    .catch((error) => alertError(error.message));
-                }}
-              >
-                <Input
-                  required
-                  value={variable.name}
-                  onChange={(event) => setVariable({ ...variable, name: event.target.value })}
-                  placeholder="VARIABLE_NAME"
-                  aria-label="Variable name"
-                />
-                <Input
-                  required
-                  type={variable.secret ? "password" : "text"}
-                  value={variable.value}
-                  onChange={(event) => setVariable({ ...variable, value: event.target.value })}
-                  placeholder="VALUE or ${{REF}}"
-                  aria-label="Variable value"
-                />
-                <Button type="submit" disabled={!mutable}>Add</Button>
-              </form>
-              <div className="rw-settings-var-secret">
-                <Switch
-                  label="Secret"
-                  checked={variable.secret}
-                  onChange={(event) => setVariable({ ...variable, secret: event.currentTarget.checked })}
-                />
+        <SettingsSection title="Shared variables" flat>
+          <Select
+            className="rw-rail-var-env-select"
+            value={variable.environment}
+            onChange={(event) => setVariable({ ...variable, environment: event.target.value })}
+            aria-label="Variable environment"
+          >
+            {(project.spec?.environments || []).map((env) => <option key={env}>{env}</option>)}
+          </Select>
+          <form
+            className="rw-rail-var-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              action(`/projects/${name}/variables/save`, { ...variable, secret: variable.secret ? "on" : "" })
+                .then(() => { reload(); setVariable({ ...variable, name: "", value: "" }); alertUser("Shared variable saved"); })
+                .catch((error) => alertError(error.message));
+            }}
+          >
+            <Input
+              required
+              value={variable.name}
+              onChange={(event) => setVariable({ ...variable, name: event.target.value })}
+              placeholder="VARIABLE_NAME"
+              aria-label="Variable name"
+            />
+            <Input
+              required
+              type={variable.secret ? "password" : "text"}
+              value={variable.value}
+              onChange={(event) => setVariable({ ...variable, value: event.target.value })}
+              placeholder="VALUE or ${{REF}}"
+              aria-label="Variable value"
+            />
+            <Switch
+              label="Secret"
+              checked={variable.secret}
+              onChange={(event) => setVariable({ ...variable, secret: event.currentTarget.checked })}
+            />
+            <Button type="submit" disabled={!mutable}>Add variable</Button>
+          </form>
+          <div className="rw-settings-var-list">
+            {variables.length ? variables.map((entry) => (
+              <div className="rw-settings-var-row" key={entry.name}>
+                <code>{entry.name}</code>
+                {mutable ? (
+                  <button
+                    type="button"
+                    className="rw-settings-text-btn is-danger"
+                    onClick={() => action(`/projects/${name}/variables/delete`, { environment: entry.environment, name: entry.name })
+                      .then(() => { reload(); alertUser("Shared variable deleted"); })}
+                  >
+                    Remove
+                  </button>
+                ) : null}
               </div>
-              <div className="rw-settings-var-list">
-                {variables.length ? variables.map((entry) => (
-                  <div className="rw-settings-var-row" key={`${entry.environment}-${entry.name}`}>
-                    <code>{entry.name}</code>
-                    <span className="rw-settings-var-meta">{entry.environment}</span>
-                    {mutable ? (
-                      <button
-                        type="button"
-                        className="rw-settings-text-btn is-danger"
-                        onClick={() => action(`/projects/${name}/variables/delete`, { environment: entry.environment, name: entry.name })
-                          .then(() => { reload(); alertUser("Shared variable deleted"); })}
-                      >
-                        Remove
-                      </button>
-                    ) : null}
-                  </div>
-                )) : (
-                  <p className="rw-settings-empty-inline">No shared variables yet</p>
-                )}
-              </div>
-            </div>
-          </SettingsPanel>
+            )) : (
+              <p className="rw-settings-empty-inline">No shared variables in {variable.environment}.</p>
+            )}
+          </div>
         </SettingsSection>
       )}
 
       {section === "webhooks" && (
         <SettingsSection title="Webhooks" flat>
           <ProjectWebhooks project={project} mutable={mutable} reload={reload} />
+        </SettingsSection>
+      )}
+
+      {section === "builds" && (
+        <SettingsSection title="Builds" flat>
+          <ProjectBuilds project={name} mutable={mutable} hosted={isHosted(data)} />
         </SettingsSection>
       )}
 
@@ -483,7 +436,7 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
             <GitBranch size={20} aria-hidden="true" />
             <div className="rw-integration-copy">
               <strong>GitHub</strong>
-              <span>{githubLinked ? "Connected." : githubReady ? "Not connected." : "The cluster has no GitHub App yet."}</span>
+              <span>{githubLinked ? "Connected." : githubReady ? "Not connected." : "Not set up yet."}</span>
             </div>
             {githubLinked ? (
               <Button variant="outline" disabled={!mutable || busy} onClick={disconnectGitHub}>Disconnect</Button>
@@ -513,10 +466,7 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
 
       {section === "danger" && (
         <>
-        <SettingsSection title="Manage Services" flat>
-          <SettingsAlert tone="danger">
-            Deleting a service permanently removes its data and deployments from the environment it lives in.
-          </SettingsAlert>
+        <SettingsSection title="Delete a resource" flat>
           {serviceRows.length ? (
             <div className="rw-rail-stack">
               {serviceRows.map((row) => {
@@ -525,26 +475,23 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
                   <div className="rw-rail-list-row" key={`${row.segment}-${resourceName(row.item)}`}>
                     <RowIcon size={16} aria-hidden="true" />
                     <span className="rw-rail-list-title">{resourceDisplayName(row.item)}</span>
-                    <span className="rw-vars-kind">{row.label}{row.item.spec?.environment ? ` · ${row.item.spec.environment}` : ""}</span>
+                    <Muted size="sm">{row.item.spec?.environment}</Muted>
                     <button type="button" className="rw-settings-text-btn is-danger rw-list-row-end" disabled={!mutable} onClick={() => setRemoveTarget(row)}>
-                      Remove
+                      Delete
                     </button>
                   </div>
                 );
               })}
             </div>
           ) : (
-            <p className="rw-settings-empty-inline">This project has no services.</p>
+            <p className="rw-settings-empty-inline">This project has no resources.</p>
           )}
         </SettingsSection>
         <SettingsDivider />
-        <SettingsSection title="Delete Project" flat>
+        <SettingsSection title="Delete project" flat>
           <SettingsAlert tone="danger">
-            Deletes the project, its services, databases and buckets. This can&apos;t be undone.
+            Deletes the project and its {resourceTotal} {resourceTotal === 1 ? "resource" : "resources"}, with all data. This cannot be undone.
           </SettingsAlert>
-          <p className="rw-rail-body">
-            {resourceTotal} {resourceTotal === 1 ? "resource" : "resources"} will be deleted.
-          </p>
           <Field
             label={`Type ${deleteConfirmLabel} to delete`}
           >
@@ -563,7 +510,7 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
               disabled={!mutable || !deleteConfirmed || deleting}
               onClick={() => setDeleteModalOpen(true)}
             >
-              Delete
+              Delete project
             </Button>
           </SettingsFormActions>
           <Modal
@@ -573,10 +520,9 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
             centered
           >
             <Text size="sm" mb="md">
-              This will permanently delete <strong>{deleteConfirmLabel}</strong> and all of its resources
-              ({resourceTotal} {resourceTotal === 1 ? "resource" : "resources"} across {environmentCount}{" "}
-              {environmentCount === 1 ? "environment" : "environments"}), including services, databases, buckets,
-              and environment namespaces. This action cannot be undone.
+              This permanently deletes <strong>{deleteConfirmLabel}</strong> and its {resourceTotal}{" "}
+              {resourceTotal === 1 ? "resource" : "resources"} in {environmentCount}{" "}
+              {environmentCount === 1 ? "environment" : "environments"}, with all data. This cannot be undone.
             </Text>
             <Group justify="flex-end" gap="sm">
               <Button type="button" variant="outline" disabled={deleting} onClick={() => setDeleteModalOpen(false)}>
@@ -595,7 +541,7 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
         <Text size="sm" mb="md">
           This permanently deletes the <strong>{archiveTarget}</strong> environment
           {archiveResourceCount ? ` and its ${archiveResourceCount} ${archiveResourceCount === 1 ? "resource" : "resources"}` : ""}
-          , including their running workloads and the environment&apos;s shared variables. This can&apos;t be undone.
+          , including their running workloads and the environment&apos;s shared variables. This cannot be undone.
         </Text>
         <Group justify="flex-end" gap="sm">
           <Button type="button" variant="outline" disabled={busy} onClick={() => setArchiveTarget("")}>Cancel</Button>

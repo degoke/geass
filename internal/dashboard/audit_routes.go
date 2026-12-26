@@ -65,6 +65,7 @@ var auditRoutes = map[string]string{
 	"servers/create": "", "servers/*/delete": "", "servers/*/retry": "", "servers/*/host-keys": "",
 	"pools/create": "", "pools/*/update": "", "pools/*/delete": "", "pools/*/resume": "",
 	"connections/create": "", "cloud-connections/create": "connections.create", "connections/*/update": "", "connections/*/delete": "", "connections/*/verify": "",
+	"build-runners/create": "", "build-runners/default": "build-runners.select", "build-runners/*/update": "", "build-runners/*/delete": "", "build-runners/*/test": "",
 	"templates/create": "", "templates/*/deploy": "", "templates/*/delete": "",
 
 	"customers/*/pause": "", "customers/*/resume": "", "customers/*/limits": "",
@@ -247,7 +248,7 @@ func refusedRead(path string) *auditAction {
 // auditNamedKinds are the kinds whose name is the second part of the path.
 var auditNamedKinds = map[string]bool{
 	kindProjects: true, kindApps: true, kindDatabases: true, kindLogicalDatabases: true, kindObjectStores: true,
-	kindPools: true, kindConnections: true, kindServers: true, "nodes": true,
+	kindPools: true, kindConnections: true, kindServers: true, "nodes": true, kindBuildRunners: true,
 }
 
 // auditNameOfOperation is the action that a record has for an operation of the v1 API, or "" for one that is not recorded.

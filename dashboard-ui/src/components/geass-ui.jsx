@@ -56,7 +56,9 @@ export function Muted({ children, size = "sm", ...props }) {
 
 export function Badge({ children, tone = "neutral" }) {
   const color = tone === "success" ? "signal" : tone === "danger" ? "red" : tone === "warning" ? "yellow" : tone === "signal" ? "yellow" : "gray";
-  return <MantineBadge color={color} variant={tone === "neutral" ? "outline" : "light"} tt="none" fw={500} radius="sm">{children}</MantineBadge>;
+  // Mantine's own text color for these two is too light to read on a light background.
+  const text = tone === "warning" ? "var(--geass-warning)" : tone === "danger" ? "var(--geass-critical-text)" : undefined;
+  return <MantineBadge color={color} style={text ? { "--badge-color": text } : undefined} variant={tone === "neutral" ? "outline" : "light"} tt="none" fw={500} radius="sm">{children}</MantineBadge>;
 }
 
 const formInputClassNames = {
@@ -316,7 +318,6 @@ export function LoginPanel({ children }) {
       <div className="rw-login-card">
         <GeassLogo className="rw-login-logo" height={30} width={113} />
         {children}
-        <p className="rw-login-foot">Absolute command over servers you already own.</p>
       </div>
     </div>
   );

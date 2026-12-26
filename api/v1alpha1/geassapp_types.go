@@ -180,6 +180,11 @@ type GeassAppBuildSpec struct {
 	Cache      bool                 `json:"cache,omitempty"`
 	// ArgsFrom contains Secret references. Values are never copied to status or logs.
 	ArgsFrom []corev1.LocalObjectReference `json:"argsFrom,omitempty"`
+	// Runner is the GeassBuildRunner that builds the service. "geass" is the built-in runner. Without it, the project's is
+	// used. A change applies from the next build, and does not start one.
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
+	Runner string `json:"runner,omitempty"`
 }
 
 // GeassAppDeploySpec configures rollout and health behavior for an app.

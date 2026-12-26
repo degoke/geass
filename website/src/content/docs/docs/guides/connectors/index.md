@@ -8,7 +8,7 @@ sidebar:
 A connection holds the credentials that Geass uses to call another service for you. You manage connections in
 **Settings** → **Connectors**. Only admins can add, change, or remove a connection.
 
-**Settings** → **Connectors** has three parts:
+**Settings** → **Connectors** has four parts:
 
 - **Code and domains**: [**GitHub**](/docs/guides/connectors/github/) for repository deploys, and
   [**Cloudflare**](/docs/guides/connectors/cloudflare/) to publish services on your domain. These
@@ -17,6 +17,8 @@ A connection holds the credentials that Geass uses to call another service for y
 - **Server clouds**: [connections for machines](/docs/guides/connectors/clouds/). With these connections, Geass can
   create and delete servers at Amazon EC2, DigitalOcean, and Hetzner Cloud, or through a webhook of your own. These connections belong to
   your organization. This feature is experimental. To add a connection, click **Configure** on the card of the cloud.
+- **Build runners**: [other places to build images](/docs/guides/build-runners/), such as GitHub Actions, BuildKit, or
+  Depot. A runner belongs to your organization, or to one project.
 - **Storage and databases**: [**AWS**](/docs/guides/connectors/aws/) for S3 buckets and database backups,
   [**S3-compatible storage**](/docs/guides/connectors/s3/) for database backups somewhere else, and
   [**PlanetScale**](/docs/guides/connectors/planetscale/) for a managed database. Each of these connections belongs

@@ -42,10 +42,10 @@ token.
 
 | You want the agent to | Token | Tools it sees |
 | --- | --- | --- |
-| Look at what runs, and read status, metrics, and the list of resources | **Read only** | 18 |
-| Also read logs, events, runs, and the names of variables | **Read only, with logs** | 24 |
+| Look at what runs, and read status, metrics, and the list of resources | **Read only** | 19 |
+| Also read logs, events, runs, and the names of variables | **Read only, with logs** | 25 |
 | Deploy, scale, and change variables, routes, and schedules in one environment | A project token for that environment | 23 |
-| Do all of that across every project, create services, and read database connection details | **Full access** | 42 (44 with `--allow-delete`) |
+| Do all of that across every project, create services, and read database connection details | **Full access** | 45 (47 with `--allow-delete`) |
 
 **Read only, with logs** is the correct choice for an agent that only watches. A project token is the correct choice
 for an agent that deploys. A project token can reach one environment of one project and nothing else.
@@ -70,7 +70,7 @@ Before it starts, the server checks the token with Geass. It writes what it offe
 output carries the protocol:
 
 ```text
-geass MCP server ready with 42 tools: resource_events, list_runs, run_logs, update_app, whoami, list_projects, list_apps, get_app, app_status, app_deployments, list_databases, get_database, database_connection, list_buckets, list_nodes, project_compliance, project_network, project_quota, set_project_quota, app_metrics, get_logs, list_variables, deployment_logs, deploy_app, rebuild_app, scale_app, set_sleep_when_idle, set_function_trigger, remove_function_trigger, invoke_function, rollback_app, set_variable, unset_variable, create_app, compute_providers, cloud_connections, node_pools, node_pool, cloud_sizes, create_node_pool, update_node_pool, resume_node_pool
+geass MCP server ready with 45 tools: resource_events, list_runs, run_logs, update_app, whoami, list_projects, list_apps, get_app, app_status, app_deployments, list_databases, get_database, database_connection, list_buckets, list_nodes, project_compliance, project_network, project_quota, set_project_quota, app_metrics, get_logs, list_variables, deployment_logs, deploy_app, rebuild_app, scale_app, set_sleep_when_idle, set_function_trigger, remove_function_trigger, invoke_function, rollback_app, set_variable, unset_variable, create_app, compute_providers, cloud_connections, node_pools, node_pool, cloud_sizes, create_node_pool, update_node_pool, resume_node_pool, build_runners, select_build_runner, test_build_runner
 ```
 
 The server decides the tools one time, when it starts. To give the agent a different role, start a new server with
@@ -223,6 +223,7 @@ send your Geass API token as a Bearer token
 | Databases, buckets, servers, and compliance | `list_databases`, `get_database`, `database_connection`, `list_buckets`, `list_nodes`, `project_compliance` |
 | Project limits and network | `project_quota`, `project_network`, and `set_project_quota` (an admin token, not read-only) |
 | Clouds and pools | `compute_providers`, `cloud_connections`, `node_pools`, and `node_pool` need any workspace token. `cloud_sizes` needs an admin token. `create_node_pool`, `update_node_pool`, and `resume_node_pool` need an admin token that is not read-only. `delete_node_pool` is available only with `--allow-delete` |
+| Build runners | `build_runners` needs any workspace token. `select_build_runner` and `test_build_runner` need an admin token that is not read-only |
 | Deploy and recover | `deploy_app`, `rebuild_app`, `rollback_app` |
 | Scale and configure | `scale_app`, `set_sleep_when_idle`, `set_variable`, `unset_variable`, `update_app` |
 | Functions | `set_function_trigger`, `remove_function_trigger`, `invoke_function` |
@@ -377,13 +378,13 @@ configuration of the host.
 **The agent has fewer tools than expected.** Ask the agent to call `whoami`, or read the line
 `geass MCP server ready with N tools` on standard error. The tool counts are these:
 
-- A **Read only** token sees 18.
-- A **Read only, with logs** token sees 24.
+- A **Read only** token sees 19.
+- A **Read only, with logs** token sees 25.
 - A project token sees 23, or 12 with `--read-only`.
-- A **Full access** token sees 42.
+- A **Full access** token sees 45.
 
-`--read-only` removes the tools that change anything. Then **Full access** sees the 24 tools of **Read only, with
-logs**, plus `database_connection` and `cloud_sizes`, which makes 26. `delete_resource` and `delete_node_pool` need
+`--read-only` removes the tools that change anything. Then **Full access** sees the 25 tools of **Read only, with
+logs**, plus `database_connection` and `cloud_sizes`, which makes 27. `delete_resource` and `delete_node_pool` need
 `--allow-delete`, which makes 44 in all. See [MCP tools](/docs/reference/mcp-tools/#which-tools-an-agent-sees).
 
 **I changed the token's role and the agent did not notice.** A session keeps the tools that it started with. Restart the

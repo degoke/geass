@@ -35,9 +35,9 @@ const ROLE_LABELS = { admin: "Full access", observer: "Read only, with logs", vi
 /** Where a token acts, when the platform has organizations: its organization (and workspace), or the whole install. */
 function placeOf(token, names) {
   if (!names) return "";
-  if (!token.org) return " · Whole platform";
+  if (!token.org) return ", whole platform";
   const org = names.orgs[token.org] || token.org;
-  return ` · ${token.workspace ? `${org} / ${names.workspaces[token.workspace] || token.workspace}` : org}`;
+  return `, ${token.workspace ? `${org} / ${names.workspaces[token.workspace] || token.workspace}` : org}`;
 }
 
 function projectLabel(project) {
@@ -114,19 +114,21 @@ function ProjectPicker({ projects, value, onChange }) {
   );
 }
 
+const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
+
 function describeToken(token, projects, names) {
   if (token.scope === "service") {
-    return `Deploy hook · ${token.app} · ${token.environment}`;
+    return `Deploy hook of ${token.app}, ${token.environment}`;
   }
   if (token.scope === "project") {
     const project = projects.find((item) => resourceName(item) === token.project);
-    return `Project ${project ? project.spec?.displayName || resourceDisplayName(project) : token.project} · ${token.environment}`;
+    return `Project ${project ? project.spec?.displayName || resourceDisplayName(project) : token.project}, ${token.environment}`;
   }
   if (token.scopes?.length) {
     const count = `${token.scopes.length} ${token.scopes.length === 1 ? "scope" : "scopes"}`;
-    return `Workspace · ${count} · ${reachOf(token, projects)}${placeOf(token, names)}`;
+    return `${count}, ${reachOf(token, projects)}${placeOf(token, names)}`;
   }
-  return `Workspace · ${ROLE_LABELS[token.role] || "Read only"}${placeOf(token, names)}`;
+  return `${ROLE_LABELS[token.role] || "Read only"}${placeOf(token, names)}`;
 }
 
 /**
@@ -317,10 +319,10 @@ export function ApiTokens({ title, scope, project, projects = [], mutable, data 
                   <span>{token.name}</span>
                   {token.expired ? <span className="rw-vars-kind">Expired</span> : null}
                 </div>
+                <div className="rw-webhook-meta">{describeToken(token, projects, places.names)}</div>
                 <div className="rw-webhook-meta">
-                  {describeToken(token, projects, places.names)} · Created {formatRelativeTime(token.createdAt)}
-                  {token.createdBy ? ` by ${token.createdBy}` : ""} ·{" "}
-                  {token.lastUsedAt ? `Last used ${formatRelativeTime(token.lastUsedAt)}` : "Never used"} · {expiryLabel(token)}
+                  {token.lastUsedAt ? `Last used ${formatRelativeTime(token.lastUsedAt)}` : "Never used"}, {lowerFirst(expiryLabel(token))}, created {formatRelativeTime(token.createdAt)}
+                  {token.createdBy ? ` by ${token.createdBy}` : ""}
                 </div>
               </div>
               <Menu position="bottom-end" withinPortal>

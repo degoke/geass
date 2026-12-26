@@ -213,7 +213,7 @@ take requests. Without a check, a copy is ready when its container starts.
 
 ### General and Danger
 
-**General** shows the project, the environment, and the **Service ID** with a copy button. **Danger** deletes the
+**General** shows the **Service ID** with a copy button. **Danger** deletes the
 service. See [Delete a service](#delete-a-service).
 
 ### Settings only available through the API
@@ -258,8 +258,9 @@ A repository service does not need a login of its own. Geass gives it the login 
 
 ## Deployments, redeploy and rollback
 
-**Deployments** lists every deploy. The first card is the live deploy. **History (n)** below it lists earlier deploys,
-newest first. **Hide skipped** removes skipped entries. Each row has these items:
+**Deployments** lists every deploy. The first card is the live deploy. **History** below it lists earlier deploys,
+newest first. **Hide skipped** appears when a deploy was skipped, and
+removes those entries. Each row has these items:
 
 - A badge: **ACTIVE**, **FAILED**, **SKIPPED**, or **REMOVED** for an older deploy.
 - A title, for example `Deploy ghcr.io/acme/storefront:1.4.0` or `Deploy acme/storefront@main`.
@@ -267,13 +268,12 @@ newest first. **Hide skipped** removes skipped entries. Each row has these items
 
 Geass keeps the 12 most recent deployments of a service.
 
-To open the log panel, click **View logs**, or click a row. The log panel has four tabs:
+To open the log panel, click **View logs**, or click a row. The log panel has three tabs:
 
 - **Details**: the outcome, any errors, and the messages of the deploy.
-- **Build Logs**: for a repository service, the output of the build. See
+- **Build logs**: for a repository service, the output of the build. See
   [Build logs](/docs/guides/github-and-builds/#build-logs).
-- **Deploy Logs**: the last 400 lines of every running copy, for the active deployment only.
-- **Network Logs**: not available yet. The tab tells you so.
+- **Deploy logs**: the last 400 lines of every running copy, for the active deployment only.
 
 **Redeploy** restarts the copies with the saved settings. It is in the header when nothing is pending. A redeploy does
 not rebuild a repository service. To build a newer commit, see
@@ -325,8 +325,8 @@ A project token can do these actions for the services of its environment. See
 4. Click **Delete service**.
 5. Click **Delete permanently**.
 
-You can also delete a service from the project. Select **Settings** → **Danger** → **Manage Services**, and then click
-**Remove**.
+You can also delete a service from the project. Select **Settings** → **Danger** → **Delete a resource**, and then
+click **Delete**.
 
 When you delete a service, Geass removes the running copies, the domain, the autoscaling, and the function schedules.
 Geass also removes the variables, secrets, builds, and deployment history of the service. A delete does not remove the
@@ -360,7 +360,7 @@ The image name or tag is wrong, or the image is private. Check **Image** under *
 [Pull a private image](#pull-a-private-image).
 
 **The status is Unavailable with `The service cannot start: app is CrashLoopBackOff`.** The process exits. Read
-**Deploy Logs**. These are common causes:
+**Deploy logs**. These are common causes:
 
 - A missing variable. Variables apply only after a deploy.
 - A wrong **Command**.

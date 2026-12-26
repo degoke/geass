@@ -530,6 +530,7 @@ func (s *Server) register() {
 		})
 
 	s.registerCompute()
+	s.registerRunners()
 
 	if s.opts.AllowDelete {
 		add(s, toolSpec{name: "delete_resource", description: "Permanently delete a service, database, bucket or logical database. This cannot be undone and deletes data: confirm must repeat the name.", level: workspaceAdmin, workspaceOnly: true, destructive: true},

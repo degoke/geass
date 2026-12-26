@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Group, Stack, Text } from "@mantine/core";
+import { Group, Stack } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { action, api } from "@/lib/api";
 import { alertError, notify } from "@/lib/notify";
-import { Badge, Button, Field, Input, Muted } from "@/components/geass-ui";
+import { Button, Field, Input, Muted } from "@/components/geass-ui";
 
 /**
  * Where builds push their images: the platform's registry, or an organization's own. The login is kept in a Secret and is
@@ -43,11 +43,8 @@ export function RegistrySettings({ mutable, platform }) {
 
   return (
     <div className="rw-webhooks">
-      <Group gap="sm">
-        <Text size="sm">Where builds push images</Text>
-        <Badge tone={saved.configured ? "success" : "neutral"}>{saved.configured ? (platform ? "Set" : "Your own") : saved.platformRepository ? "The platform's" : "None"}</Badge>
-      </Group>
-      {saved.configured ? <Muted size="sm">Images are pushed to {saved.repository}{saved.hasLogin ? ", with a saved login." : ", without a login."}</Muted> : null}
+      {saved.configured ? <Muted size="sm">Builds push images to {saved.repository}{saved.hasLogin ? ", with a saved login." : ", without a login."}</Muted> : null}
+      {!saved.configured && saved.platformRepository ? <Muted size="sm">Builds push images to the platform's registry.</Muted> : null}
       {!saved.configured && !saved.platformRepository ? <Muted size="sm">No registry set, so builds do not run.</Muted> : null}
       {form ? (
         <form onSubmit={save}>
@@ -71,7 +68,7 @@ export function RegistrySettings({ mutable, platform }) {
         </form>
       ) : (
         <Group gap="sm">
-          <Button onClick={edit}>{saved.configured ? "Change registry" : "Set a registry"}</Button>
+          <Button variant={saved.configured ? "outline" : "default"} onClick={edit}>{saved.configured ? "Change registry" : "Set a registry"}</Button>
           {saved.configured ? <Button variant="outline" loading={busy === "clear"} disabled={Boolean(busy)} onClick={() => run("clear", `${base}/clear`, {}, "Registry removed")}>{platform ? "Remove registry" : "Use the platform's"}</Button> : null}
         </Group>
       )}

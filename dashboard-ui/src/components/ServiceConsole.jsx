@@ -204,7 +204,7 @@ export function ServiceConsole({ item, name, data }) {
         </Select>
         {state === "connected" ? (
           <>
-            <span className="rw-console-state"><i aria-hidden /> Connected · {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, "0")}</span>
+            <span className="rw-console-state"><i aria-hidden /> Connected, {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, "0")}</span>
             <Button variant="outline" size="sm" onClick={disconnect}>Disconnect</Button>
           </>
         ) : (

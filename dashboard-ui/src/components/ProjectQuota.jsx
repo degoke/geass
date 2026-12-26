@@ -59,7 +59,7 @@ export function ProjectQuota({ project, mutable, reload }) {
               Using now:{" "}
               {FIELDS.filter(({ key }) => projectQuota[key] !== undefined && projectQuota[key] !== null)
                 .map(({ key, label }) => `${label} ${usage[key] ?? 0} of ${projectQuota[key]}`)
-                .join(" · ")}
+                .join(", ")}
             </p>
           ) : null}
           {FIELDS.map(({ key, label, description, number }) => (

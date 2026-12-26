@@ -219,7 +219,7 @@ AWS buckets are not on your servers, so the tags do not apply to them.
 To give an app the credentials of a bucket:
 
 1. Open the app and select **Variables**.
-2. In the hint "Trying to connect a database?", click **Add Reference**.
+2. Click **Add reference**.
 3. Under **Resource**, select the bucket.
 4. Click **Add reference**.
 5. Deploy the app.

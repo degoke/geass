@@ -108,9 +108,9 @@ Infisical `ENCRYPTION_KEY`, is not available yet.
 To turn an environment of a project into a template, do these steps:
 
 1. Open **Settings** → **General** of the project.
-2. In **Generate Template from Project**, enter a **Template name**. You can also enter a **Description**.
+2. In **Save as template**, enter a **Template name**. You can also enter a **Description**.
 3. If the project has more than one environment, select the **Environment**.
-4. Click **Generate template**. A **View in Templates** link appears.
+4. Click **Save template**. A **View in Templates** link appears.
 
 Geass saves the **services, functions, and databases** of that environment, with these settings:
 

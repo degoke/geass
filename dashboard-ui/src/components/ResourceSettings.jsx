@@ -251,35 +251,15 @@ export function ResourceSettings({ item, kind, name, data, project, reload, navi
         return (
           <>
             {show("general") && (
-              <ResourceSettingsSection id="general" icon={Settings} title="General">
-                <ResourceSettingsBlock title="Resource">
-                  <SettingsPanel>
-                    <div className="rw-settings-usage-lines">
-                      <div className="rw-settings-usage-line">
-                        <span>Project</span>
-                        <strong>{item.spec?.project || "—"}</strong>
-                      </div>
-                      <div className="rw-settings-usage-line">
-                        <span>Environment</span>
-                        <strong>{item.spec?.environment || "—"}</strong>
-                      </div>
-                      {isBucket ? (
-                        <div className="rw-settings-usage-line">
-                          <span>Engine</span>
-                          <strong>{item.spec?.engine || "—"}</strong>
-                        </div>
-                      ) : null}
-                    </div>
-                  </SettingsPanel>
-                </ResourceSettingsBlock>
-                <ResourceSettingsBlock title="Resource ID">
-                  <RailCopyField label="ID" value={name} onCopy={copyResourceId} aria-label="Resource ID" />
+              <ResourceSettingsSection id="general" title="General">
+                <ResourceSettingsBlock>
+                  <RailCopyField label="Resource ID" value={name} onCopy={copyResourceId} aria-label="Resource ID" />
                 </ResourceSettingsBlock>
               </ResourceSettingsSection>
             )}
 
             {show("source") && (
-              <ResourceSettingsSection id="source" icon={GitBranch} title="Source">
+              <ResourceSettingsSection id="source" title="Source">
                 <FormStack className="rw-rail-form" onSubmit={save}>
                   <ResourceSettingsBlock title={isGitSource ? "GitHub repository" : "Container image"}>
                     <SettingsPanel>
@@ -317,7 +297,7 @@ export function ResourceSettings({ item, kind, name, data, project, reload, navi
             )}
 
             {show("logical") && (
-              <ResourceSettingsSection id="logical" icon={Database} title="Logical database">
+              <ResourceSettingsSection id="logical" title="Logical database">
                 <ResourceSettingsBlock title="Placement">
                   <SettingsPanel>
                     <div className="rw-settings-usage-lines">
@@ -336,7 +316,7 @@ export function ResourceSettings({ item, kind, name, data, project, reload, navi
             )}
 
             {show("bucket") && (
-              <ResourceSettingsSection id="bucket" icon={HardDrive} title="Bucket">
+              <ResourceSettingsSection id="bucket" title="Bucket">
                 <FormStack className="rw-rail-form" onSubmit={save}>
                   <ResourceSettingsBlock title="Bucket name">
                     <SettingsPanel>
@@ -387,7 +367,7 @@ export function ResourceSettings({ item, kind, name, data, project, reload, navi
             )}
 
             {show("database") && (
-              <ResourceSettingsSection id="database" icon={Database} title="Database">
+              <ResourceSettingsSection id="database" title="Database">
                 <FormStack className="rw-rail-form" onSubmit={save}>
                   {connects && (
                     <ResourceSettingsBlock title="Connection">
@@ -496,13 +476,13 @@ export function ResourceSettings({ item, kind, name, data, project, reload, navi
             )}
 
             {show("backups") && (
-              <ResourceSettingsSection id="backups" icon={ShieldCheck} title="Backups">
+              <ResourceSettingsSection id="backups" title="Backups">
                 <DatabaseBackups item={item} name={name} data={data} reload={reload} />
               </ResourceSettingsSection>
             )}
 
             {show("scale") && (
-              <ResourceSettingsSection id="scale" icon={Gauge} title="Scale">
+              <ResourceSettingsSection id="scale" title="Scale">
                 <FormStack className="rw-rail-form" onSubmit={save}>
                   <ResourceSettingsBlock title="Resources" description="Applies after you deploy.">
                     <SettingsPanel>

@@ -9,7 +9,8 @@ Some data must stay on servers that you can account for, for example health reco
 
 1. You give the tag, for example `hipaa`, to the servers that qualify. On each server, you mark the tag as a compliance tag. A compliance tag is always a [reserved tag](/docs/guides/scaling-and-placement/#reserved-tags), so it keeps other work off the server.
 2. You require the tag on the project.
-3. Geass keeps everything of the project on those servers: services, databases and their data copies, builds, and backup jobs.
+3. Geass keeps everything of the project on those servers: services, databases and their data copies, builds, and backup jobs. An external
+   [build runner](/docs/guides/build-runners/#projects-that-require-server-tags) is refused, unless a platform admin permits it.
 4. Geass also refuses or corrects work in the project that was created outside Geass and does not ask for the tag.
 
 ## Before you start
@@ -21,7 +22,7 @@ Some data must stay on servers that you can account for, for example health reco
 
 ## Mark a tag as a compliance tag
 
-1. Open **Settings**, and then **Usage**. The **Nodes** table lists every server.
+1. Open **Settings**, and then **Usage**. The **Servers** table lists every server.
 2. Click **Edit** on a server that qualifies.
 3. Under **Tags**, add the tag, for example `hipaa`. Separate tags with commas.
 4. Under **Compliance tags**, turn on `hipaa is a compliance tag`. **Reserve this node for hipaa** also turns on, and stays on.

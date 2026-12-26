@@ -8,14 +8,13 @@ import { formatRelativeTime } from "@/lib/services";
 import { Button, Field, Input, Muted, Select, Switch } from "@/components/geass-ui";
 
 /** Settings for pull request environments and the list of the ones that are open now. */
-export function PREnvironments({ project, data, mutable, reload }) {
+export function PREnvironments({ project, mutable, reload }) {
   const name = resourceName(project);
   const config = project.spec?.prEnvironments;
   const open = project.status?.pullRequests || [];
   const prEnvironments = new Set(open.map((entry) => entry.environment));
   const baseChoices = (project.spec?.environments || []).filter((env) => !prEnvironments.has(env));
   const githubLinked = Boolean(project.spec?.githubConnectionRef?.name);
-  const githubReady = Boolean(data?.platform?.hasGitHubApp);
 
   const [enabled, setEnabled] = useState(Boolean(config?.enabled));
   const [base, setBase] = useState(config?.baseEnvironment || baseChoices[0] || "");
@@ -49,14 +48,13 @@ export function PREnvironments({ project, data, mutable, reload }) {
 
   return (
     <div className="rw-pr">
-      <h3 className="rw-settings-subtitle">PR Environments</h3>
+      <h3 className="rw-settings-subtitle">PR environments</h3>
       <p className="rw-rail-body">
         Deleted when the pull request closes or merges. Forks are ignored.
       </p>
       {!githubLinked ? (
         <p className="rw-rail-hint">
-          Link this project to GitHub first (<Link to={`/projects/${name}/settings`} className="rw-settings-text-btn">Integrations</Link>).
-          {!githubReady ? " GitHub is not set up yet." : ""}
+          <Link to={`/projects/${name}/settings`} search={{ view: "integrations" }} className="rw-settings-text-btn">Connect GitHub</Link> first.
         </p>
       ) : null}
       <form className="rw-rail-form" onSubmit={save}>
@@ -84,7 +82,7 @@ export function PREnvironments({ project, data, mutable, reload }) {
             <div className="rw-rail-list-row" key={`${entry.repository}#${entry.number}`}>
               <GitPullRequest size={16} aria-hidden="true" />
               <span className="rw-rail-list-title">#{entry.number}</span>
-              <span className="rw-pr-meta">{entry.repository} · {entry.branch} · {formatRelativeTime(entry.openedAt)}</span>
+              <span className="rw-pr-meta">{entry.repository}@{entry.branch}, opened {formatRelativeTime(entry.openedAt)}</span>
               <span className="rw-list-row-end rw-pr-actions">
                 <Link to={`/projects/${name}`} search={{ environment: entry.environment }} className="rw-settings-text-btn">{entry.environment}</Link>
                 {entry.url ? (

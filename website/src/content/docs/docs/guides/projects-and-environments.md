@@ -69,7 +69,7 @@ the pull request number.
 1. In the top bar, click **+ Environment**. The **Settings** of the project open.
 2. Select **Environments**.
 3. Enter a name in the field that shows `staging` as an example.
-4. Click **New Environment**.
+4. Click **Create environment**.
 
 The name contains only lowercase letters, digits, and hyphens. It starts and ends with a letter or digit. With a
 13-character project ID, the name can have up to 49 characters. A project can have at most 100 environments. Geass
@@ -190,14 +190,14 @@ environment and waits until each service is ready. With a project token, name th
 
 ## Project settings
 
-Open the **Settings** tab of a project. The page is called **Project Settings**, and it has these sections:
+Open the **Settings** tab of a project. The page is called **Project settings**, and it has these sections:
 
 | Section | What it holds |
 | --- | --- |
-| **General** | **Name**, **Description** (disabled in this release), **Region**, the **Project ID** with a copy button, **Generate Template from Project**, and **Visibility**. Projects are private, and **Change visibility** is disabled. |
-| **Usage** | What the project uses, and a count of services, databases, and buckets. See [Usage and capacity](/docs/guides/usage-and-capacity/). |
-| **Environments** | The environments, **New Environment**, **Delete**, and **PR Environments**. |
-| **Shared Variables** | Variables that every service in an environment can receive. See [Environment variables and secrets](/docs/guides/environment-variables/). |
+| **General** | **Name**, **Region**, the **Project ID** with a copy button, and **Save as template**. With organizations, also **Visibility**, which says who can see the project. |
+| **Usage** | What the project reserves and uses. See [Usage and capacity](/docs/guides/usage-and-capacity/). |
+| **Environments** | The environments, **Create environment**, **Delete**, and **PR environments**. |
+| **Shared variables** | Variables that every service in an environment can receive. See [Environment variables and secrets](/docs/guides/environment-variables/). |
 | **Webhooks** | URLs that Geass calls when a service deploys. See [GitHub and builds](/docs/guides/github-and-builds/#outgoing-webhooks). |
 | **Backups** | Where the databases of the project keep backups. See [Backups and restore](/docs/guides/backups-and-restore/). |
 | **Network** | Which other projects can reach this project, and whether its services are kept away from your servers. See [Network isolation](/docs/guides/network-isolation/). |
@@ -205,11 +205,11 @@ Open the **Settings** tab of a project. The page is called **Project Settings**,
 | **Compliance** | The server tags that the project requires, such as `hipaa`. Everything in the project runs on servers with these tags. See [Compliance tags](/docs/guides/compliance-tags/). |
 | **Tokens** | API tokens limited to this project. See [People and API tokens](/docs/guides/users-and-tokens/). |
 | **GitHub** | **Connect to GitHub** or **Disconnect**, and **Report to GitHub**. See [GitHub and builds](/docs/guides/github-and-builds/). |
-| **Danger** | **Manage Services** and **Delete Project**. |
+| **Danger** | **Delete a resource** and **Delete project**. |
 
 ### Name and region
 
-To rename the project, change **Name** and click **Update**. Geass lowercases the name and changes spaces and
+To rename the project, change **Name** and click **Save**. Geass lowercases the name and changes spaces and
 underscores into hyphens. `My Shop` becomes `my-shop`. Geass drops other characters, so `Shop!` becomes `shop`. Geass
 refuses a name that ends up empty ("project name is required"). The name is a label. The ID never changes, and Geass
 does not check that a name is unique.
@@ -221,7 +221,7 @@ services restart there.
 
 ### Save a project as a template
 
-**Generate Template from Project** saves the services and databases of one environment as a template. See
+**Save as template** saves the services and databases of one environment as a template. See
 [Templates](/docs/guides/templates/).
 
 ## Move a project to another organization
@@ -234,14 +234,14 @@ are drafts, without secret values and without data. See
 
 Open **Settings** → **Danger**.
 
-- **Manage Services** lists each resource in each environment with a **Remove** button. Geass asks you to confirm in
+- **Delete a resource** lists each resource in each environment with a **Delete** button. Geass asks you to confirm in
   **Delete resource permanently?**, and then deletes only that resource.
-- **Delete Project** deletes everything.
+- **Delete project** deletes everything.
 
 To delete the project, do these steps:
 
 1. Enter the project name in the box. Spaces and capital letters do not matter.
-2. Click **Delete**.
+2. Click **Delete project**.
 3. In the dialog, click **Delete permanently**.
 
 :::danger

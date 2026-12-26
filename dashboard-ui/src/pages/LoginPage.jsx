@@ -100,7 +100,7 @@ function PasswordForm({ onSuccess }) {
       <Stack>
         <TextInput label="Username" required autoFocus value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" />
         <PasswordInput label="Password" required value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" />
-        <Button type="submit" loading={pending} fullWidth>Continue</Button>
+        <Button type="submit" loading={pending} fullWidth>Sign in</Button>
       </Stack>
     </form>
   );

@@ -11,7 +11,6 @@ const dark = {
 };
 const SANS = "'Space Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const MONO = "'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace";
-const FOOT = "Absolute command over servers you already own.";
 
 // font is the longhand properties, because Gmail drops the font shorthand for accounts that are not Google's.
 const font = (size, weight = 400, lineHeight = 1.5, family = SANS) =>
@@ -64,8 +63,7 @@ ${head}</head>
 <tr><td class="g-pad" style="padding:36px 36px 28px;${font(15)};color:${c.text}">
 ${wordmark}${body}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:28px"><tr>
-<td class="g-muted g-line" align="center" style="padding-top:18px;border-top:1px solid ${c.line};${font(13)};color:${c.muted}">${ignore}</td></tr><tr>
-<td class="g-muted" align="center" style="padding-top:10px;${font(11.5, 400, 1.5, MONO)};color:${c.muted}">${FOOT}</td></tr></table>
+<td class="g-muted g-line" align="center" style="padding-top:18px;border-top:1px solid ${c.line};${font(13)};color:${c.muted}">${ignore}</td></tr></table>
 </td></tr></table>
 </div>
 <!--[if mso]></td></tr></table><![endif]-->
@@ -83,7 +81,7 @@ export function signInCode({ code, signUp }) {
   const subject = `${code} is your Geass code`;
   return {
     subject,
-    text: `Your code to ${purpose}:\n\n${code}\n\nIt works for 5 minutes.\n\n${ignore}\n\n--\nGeass. ${FOOT}\n`,
+    text: `Your code to ${purpose}:\n\n${code}\n\nIt works for 5 minutes.\n\n${ignore}\n\n--\nGeass\n`,
     html: layout({
       title: escape(subject),
       preheader: "It works for 5 minutes.",
@@ -109,7 +107,7 @@ export function invitation({ link, organization, inviterName, inviterEmail }) {
   return {
     subject,
     text: `${who} invited you to the organization ${organization} on Geass.\n\nAccept the invitation:\n\n${link}\n\n` +
-      `The invitation works for 48 hours.\n\n${ignore}\n\n--\nGeass. ${FOOT}\n`,
+      `The invitation works for 48 hours.\n\n${ignore}\n\n--\nGeass\n`,
     html: layout({
       title: escape(subject),
       preheader: `${escape(who)} invited you to ${escape(organization)}.`,

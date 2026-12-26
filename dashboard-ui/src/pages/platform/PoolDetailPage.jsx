@@ -38,8 +38,7 @@ function Stat({ label, children, detail, title }) {
   );
 }
 
-function When({ value, never = "Never" }) {
-  if (!value) return never;
+function When({ value }) {
   return <span title={absoluteTime(value)}>{relativeTime(value)}</span>;
 }
 
@@ -116,14 +115,9 @@ export function PoolDetailPage({ name, data }) {
             <PhaseBadge pool={pool} />
           </div>
           <p className="cp-subtitle">
-            {poolSource(pool, providers)}{pool.region ? ` · ${pool.region}` : ""}{cloud && poolSize(pool) ? ` · ${poolSize(pool)}` : ""}
+            {[poolSource(pool, providers), pool.region, cloud && poolSize(pool)].filter(Boolean).join(", ")}
           </p>
         </div>
-        {mutable && phase === "Paused" ? (
-          <div className="cp-head-actions">
-            <Button loading={resuming === pool.name} onClick={() => resume(pool)}>Resume</Button>
-          </div>
-        ) : null}
       </div>
 
       <div className="cp-stack">
@@ -137,10 +131,10 @@ export function PoolDetailPage({ name, data }) {
         <PageSection title="Status">
           {pool.message && phase !== "Paused" && phase !== "Degraded" ? <p className="rw-rail-body">{pool.message}</p> : null}
           <dl className="cp-grid">
-            <Stat label="Nodes" detail={`${pool.nodes} exist · ${pool.minNodes} to ${pool.maxNodes} allowed · ${pool.autoscaling?.enabled ? "autoscaling" : "fixed size"}`}>
+            <Stat label="Nodes" detail={`${pool.nodes} exist, ${pool.minNodes} to ${pool.maxNodes} allowed, ${pool.autoscaling?.enabled ? "autoscaling" : "fixed size"}`}>
               {pool.readyNodes} ready of {pool.desiredNodes} wanted
             </Stat>
-            <Stat label="Pods waiting for room">
+            <Stat label="Services waiting for room">
               {pool.pendingPods}
             </Stat>
             {cloud ? (
@@ -163,9 +157,9 @@ export function PoolDetailPage({ name, data }) {
                 {poolSize(pool) || "—"}
               </Stat>
             ) : null}
-            <Stat label="Last added a node"><When value={pool.lastScaleUp} /></Stat>
-            <Stat label="Last removed a node"><When value={pool.lastScaleDown} /></Stat>
-            {cloud ? (
+            {pool.lastScaleUp ? <Stat label="Last added a node"><When value={pool.lastScaleUp} /></Stat> : null}
+            {pool.lastScaleDown ? <Stat label="Last removed a node"><When value={pool.lastScaleDown} /></Stat> : null}
+            {cloud && (pool.consecutiveFailures || pool.lastFailure) ? (
               <Stat label="Failed machines in a row" detail={pool.lastFailure || undefined}>
                 {pool.consecutiveFailures || "None"}
               </Stat>
@@ -234,7 +228,7 @@ export function PoolDetailPage({ name, data }) {
       >
         <p>
           This deletes the pool <strong>{pool.name}</strong> and its {pool.nodes} {pool.nodes === 1 ? "node" : "nodes"}
-          {cloud ? " and their machines at the cloud" : ""}. This can't be undone.
+          {cloud ? " and their machines at the cloud" : ""}. This cannot be undone.
         </p>
         <Callout tone="danger">
           {cloud

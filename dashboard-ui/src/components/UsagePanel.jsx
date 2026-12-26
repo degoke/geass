@@ -48,7 +48,7 @@ export function UsagePanel({ projectName, title = "Usage by project" }) {
     ...cells(row, actual),
     cpuShare: row.shareOfCpu,
     memoryShare: row.shareOfMemory,
-    share: `${formatPercent(row.shareOfCpu)} CPU · ${formatPercent(row.shareOfMemory)} memory`,
+    share: `${formatPercent(row.shareOfCpu)} CPU, ${formatPercent(row.shareOfMemory)} memory`,
   }));
   if (!projectName && report?.platform) {
     rows.push({
@@ -66,11 +66,13 @@ export function UsagePanel({ projectName, title = "Usage by project" }) {
   return (
     <PageSection
       title={title}
-      description={actual ? "Current use of what each project reserves." : "Reserved only. Live use needs monitoring."}
+      description={actual ? undefined : "Live use needs the Metrics add-on."}
     >
-      <p className="rw-rail-body">
-        The cluster has {formatCPU(report?.cpuAllocatableMillis)} and {formatBytes(report?.memoryAllocatableBytes)} of memory across {report?.nodes ?? 0} {report?.nodes === 1 ? "node" : "nodes"}.
-      </p>
+      {projectName ? (
+        <p className="rw-rail-body">
+          Your servers have {formatCPU(report?.cpuAllocatableMillis)} and {formatBytes(report?.memoryAllocatableBytes)} of memory in total.
+        </p>
+      ) : null}
       <DataTable
         columns={[
           { label: "Project", key: "name" },
@@ -79,7 +81,7 @@ export function UsagePanel({ projectName, title = "Usage by project" }) {
           { label: "CPU", key: "cpu" },
           { label: "Memory", key: "memory" },
           { label: "Storage", key: "storage" },
-          { label: "Share of its capacity", align: "right", render: (row) => (row.share ? <span title={row.share}><UsageBar fraction={Math.max(row.cpuShare, row.memoryShare)} /></span> : "—") },
+          { label: "Share of capacity", align: "right", render: (row) => (row.share ? <span title={row.share}><UsageBar fraction={Math.max(row.cpuShare, row.memoryShare)} /></span> : "—") },
         ]}
         rows={rows}
         getRowKey={(row) => row.key}
@@ -91,7 +93,7 @@ export function UsagePanel({ projectName, title = "Usage by project" }) {
           <DataTable
             columns={[
               { label: "Region", key: "name" },
-              { label: "Nodes", key: "nodes" },
+              { label: "Servers", key: "nodes" },
               { label: "CPU reserved", render: (row) => `${formatCPU(row.cpuReservedMillis)} of ${formatCPU(row.cpuAllocatableMillis)}` },
               { label: "Memory reserved", render: (row) => `${formatBytes(row.memoryReservedBytes)} of ${formatBytes(row.memoryAllocatableBytes)}` },
               { label: "", align: "right", render: (row) => <UsageBar fraction={row.cpuAllocatableMillis ? row.cpuReservedMillis / row.cpuAllocatableMillis : 0} /> },

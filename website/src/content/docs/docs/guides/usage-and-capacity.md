@@ -18,7 +18,7 @@ Open the **Usage** page before you create a large service or database. Also open
 - Only admins see all of the **Usage** page.
 - Only admins see these controls in **Settings** → **Usage**:
   - **Edit** on a server. See [Scaling and placement](/docs/guides/scaling-and-placement/).
-  - **Add server** above the **Nodes** table.
+  - **Add server** above the **Servers** table.
   - **Remove** on a server that was added with **Add server**.
 - To see what services use now, the monitoring add-on must be on. It is off for a new organization. See [Change the add-ons](/docs/guides/observability/#change-the-add-ons).
 
@@ -40,14 +40,14 @@ To read a value on a chart, point to the chart. With the keyboard, select the ch
 
 Open **Settings**, and then **Usage**.
 
-![Settings, Usage: the servers, network isolation, and database recovery.](../../../../assets/docs/settings-usage.webp)
+![Settings, Usage: the servers, database recovery, and high availability readiness.](../../../../assets/docs/settings-usage.webp)
 *Screenshot with example data.*
 
 The page has these sections:
 
 | Section | What it shows |
 | --- | --- |
-| **Nodes** | One row for each server. **Add server** is above it. |
+| **Servers** | One row for each server. **Add server** is above it. |
 | **Network isolation** | Whether your servers enforce the isolation of projects. See [Network isolation](/docs/guides/network-isolation/#check-that-your-servers-enforce-isolation). |
 | **Recover databases from a bucket** | Finds backups in a bucket, and restores them. See [Disaster recovery](/docs/operations/disaster-recovery/). |
 | **Regions** | The default region for new projects. It appears after a server has a region. |
@@ -100,7 +100,7 @@ A tile says **Filling up** at 70 percent and **Almost full** at 90 percent.
 
 The totals count only servers that can take any work. They leave out these servers:
 
-- A server that is not ready, or that is **Unschedulable**.
+- A server that is not ready, or that shows **Cordoned**.
 - A server that is reserved for a tag or a compliance tag. See [Scaling and placement](/docs/guides/scaling-and-placement/#reserved-tags).
 - A server of a [pool](/docs/guides/node-pools/#what-runs-on-a-pools-servers) with the **Ephemeral** badge. It takes services only.
 
@@ -110,15 +110,15 @@ If no server reports its size yet, the page says "Capacity is not known yet."
 
 ## Your servers
 
-Each row of the **Nodes** table is one server. The table hides **Pool**, **Region**, **Tags**, and **Pressure** when no server has a value for them.
+Each row of the **Servers** table is one server. The table hides **Pool**, **Region**, **Tags**, and **Pressure** when no server has a value for them.
 
 | Column | Meaning |
 | --- | --- |
-| **Node** | The name of the server. |
+| **Server** | The name of the server. |
 | **Role** | `worker` for each of your servers. |
 | **Pool** | The [pool](/docs/guides/node-pools/) of the server, as a link. An **Ephemeral** badge means that the server keeps no data. Databases, buckets, and volumes never run on it, and Geass can remove it when the load drops. A dash means no pool. |
 | **K3s** | The version of the Geass software on the server. |
-| **Region** | The region, and the site after a dot, for example `eu · hetzner-fsn1`. |
+| **Region** | The region, and the site after a dot, for example `eu, hetzner-fsn1`. |
 | **Tags** | The tags of the server. "(reserved)" means that the tag keeps other work off the server. "(compliance)" means that the server is only for projects that require the tag. See [Compliance tags](/docs/guides/compliance-tags/). |
 | **CPU**, **Memory** | What the server offers to services. This is less than the full machine. |
 | **Pressure** | The problems that the server reports. A dash means none. |
@@ -170,7 +170,7 @@ goes to a different server.
 1. Open the menu of the server, and select **Cordon**.
 2. To allow new work again, open the menu, and select **Uncordon**.
 
-From a terminal, run `geass nodes cordon NODE`, and `geass nodes uncordon NODE`. `NODE` is the name in the **Node** column.
+From a terminal, run `geass nodes cordon NODE`, and `geass nodes uncordon NODE`. `NODE` is the name in the **Server** column.
 
 These rules apply:
 
@@ -184,8 +184,8 @@ These rules apply:
 
 The bottom of the left rail shows the health of your servers. It is hidden when you collapse the rail.
 
-- The label shows the count, for example "3 NODES".
-- One bar shows each server: green for healthy, red for down or under pressure, and amber for **Unschedulable**.
+- The label shows the count, for example "3 servers".
+- One bar shows each server: green for healthy, red for down or under pressure, and amber for a paused server.
 - A line under the bars names the worst problem, for example `node-3 memory high`, or "all healthy".
 - To open **Settings** → **Usage**, select the bars.
 
@@ -200,7 +200,7 @@ The same problems show in the **Pressure** and **Status** columns, and in the wa
 | `disk full` | `DiskPressure` | The disk of the server is almost full. New services cannot start. | Delete the services, databases, and volumes that you do not need, or add a server. To free space on the server itself, run `sudo k3s crictl rmi --prune` there, and delete old logs and large files. |
 | `too many processes` | `PIDPressure` | A service starts too many processes. | Find the service, and restart or remove it. |
 | `network down` | `NetworkUnavailable` | The network of the server is not set up. | On the server, run `sudo systemctl restart k3s-agent`. |
-| `unschedulable` | **Unschedulable** | The server takes no new work. | See the causes in [Your servers](#your-servers). |
+| `paused` | **Unschedulable** | The server takes no new work. | See the causes in [Your servers](#your-servers). |
 | `under pressure` | Another problem | The server reports another problem. | Read the **Pressure** column. |
 
 When several servers have problems, the rail names a down server first. Then it names a server under pressure, and then an **Unschedulable** server.

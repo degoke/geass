@@ -1366,6 +1366,59 @@ geass sizes --connection aws --region eu-north-1 --min-vcpus 4 --min-memory 8 --
 **API calls:** `GET /compute/sizes?connection=&region=`. **Needs:** Full access, because it calls the cloud with the connection's
 credentials.
 
+### `geass runners`
+
+Manages [build runners](/docs/guides/build-runners/), the places where Geass builds images. Also `geass runner`.
+
+```text
+geass runners list
+geass runners show NAME
+geass runners add NAME --type TYPE [flags]
+geass runners update NAME [flags]
+geass runners use NAME [--app APP | --project PROJECT]
+geass runners test NAME
+geass runners remove NAME
+```
+
+`list` (also `ls`) prints `NAME`, `TYPE`, `FOR`, `STATUS`, and `USED`. With `--project`, it lists the runners that the
+project can use.
+
+`add` tests the runner, and fails with the reason if the test fails. With `--project`, the runner is for that project
+only. `update` changes only what you name. It cannot change the type.
+
+`use` selects a runner for a service, a project, or your whole organization. The name `geass` is the built-in runner. The
+name `inherit` removes the selection. The next build uses the new selection.
+
+`remove` asks you to confirm (`--yes` skips the question). It refuses while the runner is selected somewhere.
+
+| Flag | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `--type` | string | none | `add` only. `servers`, `buildkit`, `depot`, or `github-actions`. Required. |
+| `--server` | list of strings | none | `servers`: a server to keep for builds. |
+| `--tag` | list of strings | `builds` | `servers`: the server tag that a build needs. |
+| `--max-memory`, `--max-cpu` | string | 80% of the server | `servers`: the most that one build can use, such as `8Gi` and `4`. |
+| `--runs-on` | list of strings | `ubuntu-latest` | `github-actions`: the labels of the GitHub runner. |
+| `--workflow` | string | `geass-build.yml` | `github-actions`: the name of the workflow file. |
+| `--address` | string | none | `buildkit`: the address, such as `tcp://build.example.com:1234`. |
+| `--server-name` | string | none | `buildkit`: the name in the certificate of the server, if it is not the host of the address. |
+| `--depot-project` | string | none | `depot`: the ID of the Depot project. |
+| `--max-builds` | integer | `5` | The most builds at the same time, 1 to 50. Not for `servers`. |
+| `--timeout-minutes` | integer | `60` | The minutes that a build can take, 1 to 360. |
+| `--allow-required-tags` | boolean | `false` | Also build projects that require server tags. Only a platform admin can set it. |
+| `--credential`, `--credential-file` | list of `KEY=VALUE` | none | The keys are `ca`, `cert`, and `key` for `buildkit`, and `token` for `depot`. They work as in [`geass connections`](#geass-connections). |
+
+```bash
+geass runners add fast --type servers --server big-1 --max-memory 8Gi
+geass runners add actions --type github-actions --project shop
+geass runners add depot --type depot --depot-project abc123 --credential-file token=./token.txt
+geass runners add buildkit --type buildkit --address tcp://build.example.com:1234 \
+  --credential-file ca=ca.pem --credential-file cert=cert.pem --credential-file key=key.pem
+geass runners use depot
+```
+
+**API calls:** the `/build-runners` routes of the [REST API](/docs/reference/rest-api/#build-runners). `use` with `--app`
+calls `PATCH /apps/{name}`. **Needs:** Full access, except `list` and `show`.
+
 ### `geass connections`
 
 Connects clouds, so that Geass can create machines there. Also `geass connection` and `geass conn`.
