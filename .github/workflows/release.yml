@@ -78,13 +78,15 @@ jobs:
             fi
             # A release without notes is not published.
             hack/release-notes.sh "$version" >/dev/null
-            # The tests ran in CI when this commit landed on main, so they are not run again: they have to have passed.
+            # The tests are not run again: they have to have passed on this commit, on a push or by hand.
             # These are the names of the Lint, Test and Build jobs in ci.yml and of the end to end job.
-            runs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
-              --jq '.check_runs[] | "\(.name)\t\(.conclusion)"')"
+            # A job that was skipped says nothing, so the last run that did the work counts.
+            runs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100&filter=all" \
+              --jq '.check_runs[] | select(.conclusion != null and .conclusion != "skipped") | "\(.completed_at)\t\(.name)\t\(.conclusion)"' |
+              sort | awk -F'\t' '{ last[$2] = $3 } END { for (name in last) print name "\t" last[name] }')"
             for required in Lint Test Build "Run on Ubuntu"; do
               if ! grep -qxF "$required"$'\t'success <<<"$runs"; then
-                echo "::error::the '$required' check has not passed on $GITHUB_SHA: wait for CI on main to finish, then run this workflow again"
+                echo "::error::the '$required' check has not passed on $GITHUB_SHA: run CI and E2E Tests by hand on main, then run this workflow again"
                 exit 1
               fi
             done

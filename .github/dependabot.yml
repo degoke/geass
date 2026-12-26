@@ -1,4 +1,6 @@
 version: 2
+# Each run of CI costs minutes, so small updates come together, in one pull request a week for each area. A major version
+# of a library comes alone, because it can need a change in the code.
 updates:
   # The Go module: the operator, the installer, the command line.
   - package-ecosystem: gomod
@@ -10,6 +12,15 @@ updates:
         patterns:
           - "k8s.io/*"
           - "sigs.k8s.io/*"
+      go:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "k8s.io/*"
+          - "sigs.k8s.io/*"
+        update-types:
+          - minor
+          - patch
     open-pull-requests-limit: 5
 
   # The dashboard bundle and the website.
@@ -17,11 +28,25 @@ updates:
     directory: /dashboard-ui
     schedule:
       interval: weekly
+    groups:
+      dashboard:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
     open-pull-requests-limit: 5
   - package-ecosystem: npm
     directory: /website
     schedule:
       interval: weekly
+    groups:
+      website:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
     open-pull-requests-limit: 5
 
   # Workflow actions are pinned to a commit; this keeps the pins current.
@@ -29,6 +54,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns:
+          - "*"
 
   # The build images in the Dockerfile.
   - package-ecosystem: docker
