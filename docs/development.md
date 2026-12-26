@@ -106,6 +106,10 @@ cannot be ordered.
 | Node pools, simulated | `make test-k3s-nodepool` (after `make k3s-up`) | Docker | A pool adding and removing nodes on a real scheduler, with a container standing in for each machine. |
 | Amazon EC2, live | `go test -tags live -run TestLive -v ./pkg/compute/aws` | An AWS account and an IAM user's key (below) | The EC2 driver against the real API. It spends a few cents. |
 
+In GitHub, CI runs only the jobs that a change can affect. [`hack/ci-changes.sh`](../hack/ci-changes.sh) decides, and
+`bash test/scripts/ci-changes-test.sh` tests it. To run all the jobs, run the CI workflow by hand. The end-to-end tests run
+once a day on `main`.
+
 The EC2 live test is behind the `live` build tag, so no ordinary test run reaches AWS. It needs `GEASS_LIVE_AWS_ACCESS_KEY_ID` and
 `GEASS_LIVE_AWS_SECRET_ACCESS_KEY` (and `GEASS_LIVE_AWS_REGION`, default `eu-north-1`), the key of an IAM user that has only the
 policy in [Cloud connections for machines](../website/src/content/docs/docs/guides/connectors/clouds.md#amazon-ec2): the driver takes an

@@ -60,7 +60,7 @@ func PlausibleAccessToken(raw string) bool {
 	if raw == "" || len(raw) > accessTokenMaxLength {
 		return false
 	}
-	signed, err := jose.ParseSigned(raw, signatureAlgorithms)
+	signed, err := jose.ParseSignedCompact(raw, signatureAlgorithms)
 	return err == nil && len(signed.Signatures) == 1 && isAccessTokenType(signed.Signatures[0].Protected.ExtraHeaders[jose.HeaderType])
 }
 
@@ -78,7 +78,7 @@ func (p *Provider) VerifyAccessToken(ctx context.Context, raw, audience string, 
 	}
 	// Parsing with the allowed algorithms is what refuses "none" and every HMAC algorithm: a token that names another is
 	// not parsed at all.
-	signed, err := jose.ParseSigned(raw, signatureAlgorithms)
+	signed, err := jose.ParseSignedCompact(raw, signatureAlgorithms)
 	if err != nil {
 		return reject("it is not a signed token")
 	}

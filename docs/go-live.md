@@ -34,7 +34,7 @@ A copy that somebody made while the repository was public stays with them.
 
 ## Step 2: merge and set up the repository
 
-1. Merge the open pull request, and wait until CI and the end-to-end tests pass on `main`.
+1. Merge the open pull request. Run the CI and E2E Tests workflows by hand on `main`, and wait until they pass.
 2. Make a bucket for the command line downloads that the public can read, for example Cloudflare R2 with a public domain.
    Set the repository variables `CLI_BUCKET` and `CLI_BUCKET_ENDPOINT`, and the secrets `CLI_BUCKET_ACCESS_KEY_ID` and
    `CLI_BUCKET_SECRET_ACCESS_KEY`.
