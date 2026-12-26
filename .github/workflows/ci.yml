@@ -15,7 +15,42 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Decides which of the other jobs a change can affect. A run by hand does all of them.
+  changes:
+    permissions:
+      contents: read
+      actions: read
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.changes.outputs.go }}
+      dashboard: ${{ steps.changes.outputs.dashboard }}
+      website: ${{ steps.changes.outputs.website }}
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # On main the base is the last commit that passed, and not the one before: a commit whose run failed or was
+      # superseded has not been tested yet.
+      - name: Compare with what was tested
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) base="$(git rev-parse HEAD^1)" ;;
+            push) base="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')" ;;
+            *) base="" ;;
+          esac
+          echo "Comparing with ${base:-nothing}"
+          hack/ci-changes.sh "$base" | tee -a "$GITHUB_OUTPUT"
+
   lint:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     permissions:
       contents: read
     name: Lint
@@ -46,6 +81,8 @@ jobs:
         run: make lint
 
   crd-compat:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     permissions:
       contents: read
     name: CRD compatibility and install bundle
@@ -80,6 +117,8 @@ jobs:
 
   # The SDKs run on their own, and against the real handlers of the API.
   sdk:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     permissions:
       contents: read
     name: SDKs
@@ -106,6 +145,8 @@ jobs:
   # The dashboard is also a package that another app mounts (docs/development.md, "The dashboard as a library"): its tests
   # run here, and so does the library build, which the operator's own build does not need.
   dashboard-ui:
+    needs: changes
+    if: needs.changes.outputs.dashboard == 'true'
     permissions:
       contents: read
     name: Dashboard package
@@ -141,6 +182,8 @@ jobs:
         run: pnpm build:lib
 
   website:
+    needs: changes
+    if: needs.changes.outputs.website == 'true'
     permissions:
       contents: read
     name: Website
@@ -179,6 +222,8 @@ jobs:
         run: pnpm seo
 
   test:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     permissions:
       contents: read
     name: Test
@@ -205,6 +250,8 @@ jobs:
           make test
 
   build:
+    needs: changes
+    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.dashboard == 'true'
     permissions:
       contents: read
     name: Build
@@ -244,6 +291,8 @@ jobs:
   # The command line (and the MCP server inside it) is released for five systems, so a change that only breaks one of
   # them, a Windows-only file name, say, is caught here and not when a release is cut.
   cli:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     permissions:
       contents: read
     name: Command line for every system
@@ -266,6 +315,8 @@ jobs:
         run: test "$(bin/geass-cli-linux-amd64 version | head -n1)" = "geass v0.0.0-ci"
 
   scripts:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     permissions:
       contents: read
     name: Install and release scripts
@@ -281,3 +332,6 @@ jobs:
 
       - name: Test the install scripts
         run: sh test/scripts/install-scripts-test.sh
+
+      - name: Test what decides which jobs run
+        run: bash test/scripts/ci-changes-test.sh
