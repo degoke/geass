@@ -395,16 +395,6 @@ h3 {
   color: var(--text-2);
 }
 
-.eyebrow {
-  color: var(--green-text);
-  font-size: 12px;
-  letter-spacing: 0.04em;
-}
-
-.eyebrow.muted {
-  color: var(--muted);
-}
-
 /* ---------- one cloud: the diagram ---------- */
 
 .topo {
@@ -424,8 +414,7 @@ h3 {
 
 .topo-label {
   color: var(--muted);
-  font-size: 11px;
-  letter-spacing: 0.08em;
+  font-size: 14px;
 }
 
 .topo-list {
@@ -435,23 +424,8 @@ h3 {
 }
 
 .topo-list li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 13px 14px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 600;
-}
-
-.topo-list li::before {
-  content: "";
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--green-text);
 }
 
 .topo-link {
@@ -506,12 +480,11 @@ h3 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   width: 100%;
-  font-size: 13px;
+  font-size: 15px;
 }
 
 .topo-runs li {
   padding: 10px;
-  border: 1px solid var(--line);
   background: var(--surface);
 }
 
@@ -539,37 +512,35 @@ h3 {
 
 .topo-driven > span {
   color: var(--muted);
-  font-size: 11px;
-  letter-spacing: 0.08em;
+  font-size: 14px;
 }
 
 .topo-driven ul {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 8px 24px;
 }
 
 .topo-driven li {
-  padding: 8px 14px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .topo-note {
   margin-top: 20px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   text-align: center;
 }
 
 /* Docs links under the diagram. */
 .topo-docs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 20px;
   margin-top: 10px;
-  color: var(--muted);
-  font-size: 12px;
-  text-align: center;
+  font-size: 14px;
 }
 
 .topo-docs a,
@@ -601,7 +572,8 @@ h3 {
 
 .num {
   color: var(--green-text);
-  font-size: 12px;
+  font-size: 18px;
+  font-weight: 600;
 }
 
 .steps h3 {
@@ -691,7 +663,7 @@ h3 {
 .reqs {
   margin-top: 28px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   text-align: center;
 }
 
@@ -727,30 +699,9 @@ h3 {
   min-height: 136px;
   margin-top: auto;
   padding: 16px;
-  border: 1px solid var(--line);
   background: var(--surface);
   font: 400 12px/1.4 var(--mono);
   color: var(--text-soft);
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.tile .chips {
-  justify-content: flex-start;
-  gap: 6px;
-  font: inherit;
-}
-
-.chips li {
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-soft);
-  font: 400 11.5px/1 var(--mono);
 }
 
 .pipe {
@@ -830,7 +781,7 @@ h3 {
 
 .nodes {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -971,17 +922,16 @@ h3 {
 
 .can li {
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
+  grid-template-columns: 84px minmax(0, 1fr);
   gap: 16px;
   padding: 18px 24px;
   background: var(--void);
 }
 
-.can li > span {
-  padding-top: 3px;
-  color: var(--green-text);
-  font-size: 12px;
-  letter-spacing: 0.04em;
+.can h3 {
+  font-size: 15px;
+  letter-spacing: normal;
+  line-height: 1.5;
 }
 
 .can p {
@@ -1081,11 +1031,14 @@ h3 {
 }
 
 .demo-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
   margin-top: auto;
   padding: 14px 24px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 13px;
 }
 
 /*
@@ -1203,10 +1156,6 @@ h3 {
   font-size: 26px;
 }
 
-.contract-head .mono {
-  font-size: 12px;
-}
-
 .contract-cols {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
@@ -1223,6 +1172,13 @@ h3 {
   border-left: 1px solid var(--border);
 }
 
+.contract-cols h3 {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: normal;
+}
+
 .contract-cols li {
   font-size: 18px;
 }
@@ -1231,17 +1187,6 @@ h3 {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.fine {
-  padding: 20px 28px;
-  border-top: 1px solid var(--border);
-  color: var(--text-2);
-  font-size: 14px;
-}
-
-.fine a {
-  color: var(--green-text);
 }
 
 .contract-sign {
@@ -1377,10 +1322,6 @@ h3 {
   /* stories (hidden): add .stories to the one-column list above, and restore this rule:
      .stories-head { margin-top: 56px; } */
 
-  .nodes {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .tile {
     padding: 24px 20px 26px;
   }
@@ -1479,10 +1420,7 @@ h3 {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font: 400 12px/1.7 var(--mono);
+  font-size: 14px;
 }
 
 .tile-docs a {
