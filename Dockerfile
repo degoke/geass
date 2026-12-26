@@ -1,11 +1,11 @@
 # The build stages run on the machine doing the build (BUILDPLATFORM) and cross-compile for the image's platform
 # (TARGETARCH), so an arm64 image is built on an amd64 machine without emulation. The dashboard bundle is plain
 # JavaScript and the same for every platform.
-FROM --platform=$BUILDPLATFORM node:24 AS dashboard
+FROM --platform=$BUILDPLATFORM node:26 AS dashboard
 
 WORKDIR /workspace/dashboard-ui
 COPY dashboard-ui/package.json dashboard-ui/pnpm-lock.yaml ./
-RUN corepack enable && pnpm install --frozen-lockfile
+RUN npm install --global pnpm@10 && pnpm install --frozen-lockfile
 COPY dashboard-ui/ ./
 RUN pnpm build
 
