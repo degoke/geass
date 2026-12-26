@@ -600,6 +600,8 @@ export interface DeploymentList {
 export interface DeploymentLogSection {
   id: string;
   lines: string;
+  runURL?: string;
+  runner?: string;
   title: string;
 }
 

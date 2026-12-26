@@ -1692,6 +1692,12 @@
           "lines": {
             "type": "string"
           },
+          "runURL": {
+            "type": "string"
+          },
+          "runner": {
+            "type": "string"
+          },
           "title": {
             "type": "string"
           }

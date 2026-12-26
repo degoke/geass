@@ -9,6 +9,7 @@ import {
   Database,
   Gauge,
   GitBranch,
+  Hammer,
   HardDrive,
   KeyRound,
   Layers,
@@ -21,7 +22,7 @@ import {
 } from "lucide-react";
 import { copyToClipboard } from "@/lib/clipboard";
 import { action, resourceDisplayName, resourceName } from "@/lib/api";
-import { canMutate, sessionScopes } from "@/lib/dashboard";
+import { canMutate, isHosted, sessionScopes } from "@/lib/dashboard";
 import { ProjectOrganization } from "@/components/ProjectOrganization";
 import { alertUser, alertError } from "@/lib/notify";
 import { normalizeProjectName } from "@/lib/project-names";
@@ -30,6 +31,7 @@ import { defaultRegion, platformRegions } from "@/lib/placement";
 import { RailCopyField } from "@/components/rail-controls";
 import { ApiTokens } from "@/components/ApiTokens";
 import { PREnvironments } from "@/components/PREnvironments";
+import { ProjectBuilds } from "@/components/compute/BuildRunners";
 import { ProjectBackups } from "@/components/ProjectBackups";
 import { ProjectCompliance } from "@/components/ProjectCompliance";
 import { ProjectNetwork } from "@/components/ProjectNetwork";
@@ -53,6 +55,7 @@ const SECTIONS = [
   { id: "environments", label: "Environments", icon: Layers },
   { id: "variables", label: "Shared variables", icon: Variable },
   { id: "webhooks", label: "Webhooks", icon: Webhook },
+  { id: "builds", label: "Builds", icon: Hammer },
   { id: "backups", label: "Backups", icon: ShieldCheck },
   { id: "network", label: "Network", icon: Network },
   { id: "limits", label: "Limits", icon: Gauge },
@@ -390,6 +393,12 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
       {section === "webhooks" && (
         <SettingsSection title="Webhooks" flat>
           <ProjectWebhooks project={project} mutable={mutable} reload={reload} />
+        </SettingsSection>
+      )}
+
+      {section === "builds" && (
+        <SettingsSection title="Builds" flat>
+          <ProjectBuilds project={name} mutable={mutable} hosted={isHosted(data)} />
         </SettingsSection>
       )}
 

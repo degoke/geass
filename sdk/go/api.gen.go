@@ -2365,9 +2365,11 @@ type DeploymentList struct {
 
 // DeploymentLogSection is part of what the API answers.
 type DeploymentLogSection struct {
-	ID    string `json:"id"`
-	Lines string `json:"lines"`
-	Title string `json:"title"`
+	ID     string `json:"id"`
+	Lines  string `json:"lines"`
+	RunURL string `json:"runURL,omitempty"`
+	Runner string `json:"runner,omitempty"`
+	Title  string `json:"title"`
 }
 
 // DeploymentLogs is part of what the API answers.

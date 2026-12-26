@@ -7,6 +7,7 @@ import { alertUser, alertError } from "@/lib/notify";
 import { outOfMemoryNotice, settingsSavedMessage } from "@/lib/services";
 import { extraRoutes, joinCommandLine } from "@/lib/command-line";
 import { projectRegion, tagsInRegion } from "@/lib/placement";
+import { BuildRunnerSelect } from "@/components/compute/BuildRunners";
 import { DeployHook } from "@/components/DeployHook";
 import { MemoryReserveHint } from "@/components/MemoryReserveHint";
 import { RunOnField } from "@/components/RunOnField";
@@ -73,6 +74,7 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
   const sleepCondition = (item?.status?.conditions || []).find((entry) => entry.type === "ScaleToZero");
   const [dockerfile, setDockerfile] = useState(git?.dockerfile || "");
   const [watchPatterns, setWatchPatterns] = useState((git?.watchPatterns || []).join("\n"));
+  const [buildRunner, setBuildRunner] = useState(spec.build?.runner || "");
   const [buildCache, setBuildCache] = useState(Boolean(spec.build?.cache));
   const [command, setCommand] = useState(joinCommandLine(spec.build?.command || []));
   const [args, setArgs] = useState(joinCommandLine(spec.build?.args || []));
@@ -94,7 +96,7 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
       { id: "source", label: "Source", icon: GitBranch, keywords: ["source", "image", "github", "repository", "branch", "root directory", "wait for ci", "auto deploy"] },
       { id: "networking", label: "Networking", icon: Globe, keywords: ["networking", "domain", "host", "tls", "https", "port", "private", "dns", "public"] },
       { id: "scale", label: "Scale", icon: Gauge, keywords: ["scale", "cpu", "memory", "replicas", "autoscaling", "limits"] },
-      { id: "build", label: "Build", icon: Hammer, keywords: ["build", "dockerfile", "watch paths", "cache"] },
+      { id: "build", label: "Build", icon: Hammer, keywords: ["build", "dockerfile", "watch paths", "cache", "runner", "github actions"] },
       { id: "deploy", label: "Deploy", icon: Rocket, keywords: ["deploy", "start command", "healthcheck", "metrics", "args", "working directory", "hook", "webhook", "url"] },
       { id: "general", label: "General", icon: Settings, keywords: ["general", "id", name] },
       { id: "danger", label: "Danger", icon: AlertTriangle, danger: true, keywords: ["danger", "delete", "remove"] },
@@ -373,13 +375,18 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
                 {git ? (
                   <FormStack
                     className="rw-rail-form"
-                    onSubmit={save("build", { dockerfile, watchPatterns, buildCache: buildCache ? "on" : "" })}
+                    onSubmit={save("build", { dockerfile, watchPatterns, buildCache: buildCache ? "on" : "", buildRunner })}
                   >
                     <ResourceSettingsBlock title="Builder">
                       <SettingsPanel>
                         <Field label="Dockerfile path" description="Defaults to Dockerfile at the root directory.">
                           <Input value={dockerfile} onChange={(event) => setDockerfile(event.currentTarget.value)} placeholder="/apps/api/Dockerfile" />
                         </Field>
+                      </SettingsPanel>
+                    </ResourceSettingsBlock>
+                    <ResourceSettingsBlock title="Build on" live>
+                      <SettingsPanel>
+                        <BuildRunnerSelect project={resourceName(project)} value={buildRunner} onChange={setBuildRunner} />
                       </SettingsPanel>
                     </ResourceSettingsBlock>
                     <ResourceSettingsBlock title="Watch paths" description="Gitignore-style patterns, one per line." live>

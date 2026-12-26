@@ -99,6 +99,12 @@ export function DeploymentLogDrawer({ kind, name, data, deploymentId, onClose })
           <Muted size="sm">{row.meta}</Muted>
         </div>
       ) : null}
+      {bySection.build?.runner && bySection.build.runner !== "geass" ? (
+        <div className="rw-deployment-details-block">
+          <Text size="xs" c="dimmed" fw={600}>Built on</Text>
+          <Muted size="sm">{bySection.build.runner}</Muted>
+        </div>
+      ) : null}
       {row.legacy ? (
         <Muted size="xs">Limited history</Muted>
       ) : null}
@@ -167,7 +173,13 @@ export function DeploymentLogDrawer({ kind, name, data, deploymentId, onClose })
               onChange={setLogTab}
             />
 
-            {logTab !== "details" ? (
+            {logTab === "build" && bySection.build?.runURL ? (
+              <div className="rw-deployment-log-toolbar">
+                <Button variant="outline" size="sm" component="a" href={bySection.build.runURL} target="_blank" rel="noreferrer" leftSection={<ExternalLink size={14} />}>
+                  Open in GitHub
+                </Button>
+              </div>
+            ) : logTab !== "details" ? (
               <div className="rw-deployment-log-toolbar">
                 <Input
                   placeholder="Filter and search logs"
@@ -180,9 +192,6 @@ export function DeploymentLogDrawer({ kind, name, data, deploymentId, onClose })
                 </Button>
                 <Button variant="ghost" size="icon" aria-label="Download logs" disabled>
                   <Download size={16} />
-                </Button>
-                <Button variant="ghost" size="icon" aria-label="Open logs" disabled>
-                  <ExternalLink size={16} />
                 </Button>
               </div>
             ) : null}

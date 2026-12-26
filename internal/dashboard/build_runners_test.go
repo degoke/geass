@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -145,7 +146,16 @@ func TestServersAreKeptForBuilds(t *testing.T) {
 	f := newMatrixFixture(t)
 	node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "big", Labels: map[string]string{platform.TagKeyPrefix + "gpu": "true"}}}
 	f.add(t, node)
-	rec := f.do(platformSession, http.MethodPost, "/api/build-runners/create", form("name", "fast", "type", "Servers", "nodes", "big", "maxMemory", "8Gi"))
+	var nodes corev1.NodeList
+	require.NoError(t, f.base.List(context.Background(), &nodes))
+	var all []string
+	for i := range nodes.Items {
+		all = append(all, nodes.Items[i].Name)
+	}
+	rec := f.do(platformSession, http.MethodPost, "/api/build-runners/create", form("name", "fast", "type", "Servers", "nodes", strings.Join(all, ",")))
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Contains(t, rec.Body.String(), "at least one server for the services")
+	rec = f.do(platformSession, http.MethodPost, "/api/build-runners/create", form("name", "fast", "type", "Servers", "nodes", "big", "maxMemory", "8Gi"))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NoError(t, f.base.Get(context.Background(), client.ObjectKey{Name: "big"}, node))
 	require.Equal(t, "true", node.Labels[platform.TagKeyPrefix+"builds"])
