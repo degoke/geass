@@ -97,7 +97,7 @@ revoke what they made under **Settings** → **Tokens**.
 
 ## Servers
 
-Check your servers first, in the **Nodes** table under **Settings** → **Usage**, or with these commands:
+Check your servers first, in the **Servers** table under **Settings** → **Usage**, or with these commands:
 
 ```bash
 geass servers list
@@ -123,7 +123,7 @@ machines at a cloud, see [Pools and machines at a cloud](#pools-and-machines-at-
 
 **A failed server does not try again after I fix the cause.**
 Geass does not set up a failed server again by itself. To ask for another attempt, click **Retry** in the
-**Nodes** table, or run `geass servers retry NAME`. You can also remove the server and add it again. See
+**Servers** table, or run `geass servers retry NAME`. You can also remove the server and add it again. See
 [Fix a server that did not join](/docs/getting-started/add-servers/#fix-a-server-that-did-not-join).
 
 **A server stays `Joining`.**

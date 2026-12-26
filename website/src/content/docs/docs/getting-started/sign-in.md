@@ -99,7 +99,7 @@ tokens, and its invitations. You cannot undo the deletion.
 
 1. Open the organization menu at the top left, and select **People**.
 2. Under **Delete the organization**, enter the name of the organization.
-3. Click **Delete**.
+3. Click **Delete organization**.
 
 Geass then shows a command. Run it on each of your servers to remove Geass from them.
 

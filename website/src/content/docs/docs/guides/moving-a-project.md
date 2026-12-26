@@ -165,7 +165,7 @@ The `next` field of the plan lists these steps for your project. Do them in this
 1. If a service builds from a repository, connect the new project to GitHub. Open **Settings** → **GitHub** of the
    project, and click **Connect to GitHub**. See [GitHub and builds](/docs/guides/github-and-builds/).
 2. Enter the secrets again. `toReenter` names each one. Use the **Variables** tab of each service, and **Settings** →
-   **Shared Variables** of the project. See [Environment variables](/docs/guides/environment-variables/).
+   **Shared variables** of the project. See [Environment variables](/docs/guides/environment-variables/).
 3. If databases have backups on, select backup storage. See
    [Backups and restore](/docs/guides/backups-and-restore/#choose-where-backups-are-stored).
 4. Deploy the databases. If you keep their data, move it first. See [Moving the data](#moving-the-data).

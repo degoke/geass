@@ -130,7 +130,7 @@ A message says what is wrong and where. The dashboard says why. For example, the
 
 The **Alerts** page shows these items:
 
-- **On** or **Off**: whether a channel can get alerts.
+- "Alerts are off.": no channel can get alerts yet.
 - **Firing now**: the alerts that are active. Each alert shows its project, how long it has been active, and what it is.
 - **Last alert not sent** under a channel, with the reason, when a message failed. Geass tries again after 30 seconds, and then less often, up to every 5 minutes.
 

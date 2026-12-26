@@ -151,6 +151,14 @@ new version.
 
 ### Changed
 
+- **Shorter dashboard screens.** Labels, badges, and lines that repeated a fact are gone. A badge now shows only what needs
+  your attention. The dashboard uses the word "servers" in place of "nodes" on the **Usage** pages.
+- **New names for some controls.** In the settings of a project: **Create environment**, **Save as template**, **Save**, and
+  **Delete a resource**. On a service: **Raw editor**, **New variable**, and **Add reference**. On a database, the
+  **Monitor** tab is now **Metrics**.
+- **Links to a section or a filter.** The address in the browser holds the open section of the project settings and the
+  filters of the project logs. So you can share the link.
+- **Plain sign-in pages and emails.** The slogan is gone, and each button names its action.
 - **Builds have limits.** A build can use up to half of the memory and CPU of your largest server, from 1 to 4 GiB and from
   1 to 4 CPUs. Each server runs one build, and a large server can run more. Other builds wait, and the service shows the
   reason.
@@ -189,6 +197,8 @@ new version.
 
 ### Removed
 
+- **Dashboard controls that did nothing.** The disabled **Description**, **Change visibility**, and **Restart policy**
+  fields, and the empty **Network Logs** tab.
 - **The public install script and the install guides.** Geass is a hosted service. Customer dashboards have no
   password sign-in, no **Settings** > **Sign-in**, and no **Settings** > **Users**.
 - **A dashboard address for each customer.** The wildcard certificate, the Ingress of each dashboard, and the sign-in
@@ -199,6 +209,11 @@ new version.
 
 ### Fixed
 
+- **The form for a shared database server opens.** Before, **Set up a server** showed an error page.
+- **Add reference is always available.** Before, you could not add a reference after you closed the hint on the
+  **Variables** tab.
+- **Delete project counts all resources.** Before, the dialog counted only the resources of one environment.
+- **A page that does not exist says so.** It has a link to your projects.
 - **A build that runs out of memory says so.** The reason gives the limit and what to do. Before, it was "kaniko Job failed".
 - **Backup storage that stops working sends an alert.** The database shows **At risk**, and the **Backups failing** alert
   arrives after 5 minutes. Before, there was no alert.
