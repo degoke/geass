@@ -13,6 +13,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -70,8 +71,15 @@ type Record struct {
 	Org       string `json:"org,omitempty"`
 	Workspace string `json:"workspace,omitempty"`
 	Role      string `json:"role"`
-	Hash      string `json:"hash"`
-	CreatedBy string `json:"createdBy,omitempty"`
+	// Scopes are what a scoped token can do (see Scopes). A token without them, as every token was before they existed,
+	// can do what its role can.
+	Scopes []string `json:"scopes,omitempty"`
+	// Projects limits a scoped token to projects, each "project" or "project/environment", and OnlyCreated to the
+	// projects it made itself. Without either it reaches every project where it acts.
+	Projects    []string `json:"projects,omitempty"`
+	OnlyCreated bool     `json:"onlyCreated,omitempty"`
+	Hash        string   `json:"hash"`
+	CreatedBy   string   `json:"createdBy,omitempty"`
 	// CreatedByID is the stable identity of the person at an external identity provider who made the token, when
 	// there was one. CreatedBy is only a label (their email, which can change); this is what revokes their tokens
 	// when the provider says they signed out or were removed.
@@ -89,6 +97,9 @@ type Request struct {
 	Environment string
 	App         string
 	Role        string
+	Scopes      []string
+	Projects    []string
+	OnlyCreated bool
 	CreatedBy   string
 	CreatedByID string
 	// Org and Workspace are what the token is made for: the creator's own, never something they ask for.
@@ -113,10 +124,20 @@ func New(request Request, now time.Time) (string, Record, error) {
 	}
 
 	record := Record{Name: name, Scope: request.Scope, CreatedBy: request.CreatedBy, CreatedByID: request.CreatedByID, Org: request.Org, Workspace: request.Workspace, CreatedAt: now.UTC()}
+	scoped := len(request.Scopes) > 0 || len(request.Projects) > 0 || request.OnlyCreated
+	if scoped && request.Scope != ScopeWorkspace {
+		return "", Record{}, fmt.Errorf("only a %s token takes scopes", ScopeWorkspace)
+	}
 	prefix := ""
 	switch request.Scope {
 	case ScopeWorkspace:
 		prefix = workspacePrefix
+		if scoped {
+			if err := record.limit(request); err != nil {
+				return "", Record{}, err
+			}
+			break
+		}
 		record.Role = request.Role
 		if record.Role == "" {
 			record.Role = RoleViewer
@@ -168,6 +189,60 @@ func New(request Request, now time.Time) (string, Record, error) {
 	record.Hash = hashSecret(secret)
 	return prefix + "_" + id + "_" + secret, record, nil
 }
+
+// limit gives a record the scopes and the projects a request asks for.
+func (r *Record) limit(request Request) error {
+	if request.Role != "" {
+		return fmt.Errorf("send scopes or a role, not both")
+	}
+	if request.Project != "" || request.Environment != "" || request.App != "" {
+		return fmt.Errorf("a scoped token takes its projects in projects")
+	}
+	scopes, err := normalizeScopes(request.Scopes)
+	if err != nil {
+		return err
+	}
+	if len(scopes) == 0 {
+		return fmt.Errorf("a token that is limited to projects needs at least one scope")
+	}
+	projects, err := normalizeGrants(request.Projects)
+	if err != nil {
+		return err
+	}
+	if len(projects) > 0 && request.OnlyCreated {
+		return fmt.Errorf("send projects or onlyCreated, not both")
+	}
+	if len(projects) > 0 || request.OnlyCreated {
+		for _, name := range scopes {
+			if scope, _ := FindScope(name); scope.Whole {
+				return fmt.Errorf("the scope %s is not about projects, so a token that is limited to projects cannot have it", name)
+			}
+		}
+	}
+	if request.OnlyCreated && !slices.Contains(scopes, ProjectsWrite) {
+		return fmt.Errorf("a token that reaches only the projects it creates needs the scope %s", ProjectsWrite)
+	}
+	r.Scopes, r.Projects, r.OnlyCreated = scopes, projects, request.OnlyCreated
+	r.Role = roleOfScopes(scopes)
+	return nil
+}
+
+// roleOfScopes is the weakest role that can do what the scopes allow, which holds even where a scope is not looked at.
+func roleOfScopes(scopes []string) string {
+	if onlyReads(scopes) {
+		return RoleObserver
+	}
+	return RoleAdmin
+}
+
+// Scoped is whether the token has scopes.
+func (r Record) Scoped() bool { return len(r.Scopes) > 0 }
+
+// Has is whether a scoped token holds a scope.
+func (r Record) Has(scope string) bool { return slices.Contains(r.Scopes, scope) }
+
+// Limited is whether a scoped token reaches only some projects.
+func (r Record) Limited() bool { return len(r.Projects) > 0 || r.OnlyCreated }
 
 // Parse splits a presented token into its identifier, secret, and scope. It does no lookup.
 func Parse(token string) (id, secret, scope string, ok bool) {

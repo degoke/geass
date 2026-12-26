@@ -21,8 +21,8 @@ const mcpDocs = withBase("docs/guides/mcp-server/");
           <li><span class="mono">DEBUG</span><p>Read status, metrics and deployment history, and see what the last deploy left behind.</p></li>
           <li><span class="mono">FIX</span><p>Change variables and secrets, scale a service, or let it sleep when idle.</p></li>
           <li><span class="mono">SCHEDULE</span><p>Give a function a schedule, and call it on demand to check it.</p></li>
-          <li><span class="mono">PLAN</span><p>See nodes, pools, regions and compliance tags, and how to reach a database.</p></li>
-          <li><span class="mono">GROW</span><p>Create a service from an image or a GitHub repository, as a draft you review, or a small node pool within a cap.</p></li>
+          <li><span class="mono">PLAN</span><p>See servers, pools, regions and compliance tags, and how to reach a database.</p></li>
+          <li><span class="mono">GROW</span><p>Create a service from an image or a GitHub repository, as a draft you review, or a small server pool within a cap.</p></li>
         </ul>
 
         <div class="demo">
@@ -35,7 +35,7 @@ const mcpDocs = withBase("docs/guides/mcp-server/");
           <div class="panel" role="tabpanel" id="panel-cli" aria-labelledby="tab-cli">
             <pre class="term"><span class="p">$</span> geass status thumbnails
 <span class="dim">NAME        STATE   READY  BUILD  URL  MESSAGE</span>
-thumbnails  <span class="bad">failed</span>  0/1    -      -    CrashLoopBackOff
+thumbnails  <span class="bad">failed</span>  0/1    -      -    out of memory
 
 <span class="p">$</span> geass env set thumbnails MAX_IMAGE_MB=8
 <span class="p">$</span> geass deploy thumbnails --wait
@@ -58,7 +58,7 @@ thumbnails  <span class="bad">failed</span>  0/1    -      -    CrashLoopBackOff
           <div class="panel" role="tabpanel" id="panel-api" aria-labelledby="tab-api">
             <pre class="term"><span class="p">$</span> export GEASS_TOKEN=gsp_&hellip;
 <span class="p">$</span> curl -H "Authorization: Bearer $GEASS_TOKEN" \
-"https://geass.example.com/api/v1/apps?project=storefront"
+"https://console.example.com/api/v1/apps?project=storefront"
 
 <span class="dim"># Every route is described at /api/v1/openapi.json,</span>
 <span class="dim"># and signed webhooks tell you when a deploy changes.</span></pre>

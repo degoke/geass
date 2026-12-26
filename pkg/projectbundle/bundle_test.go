@@ -123,7 +123,7 @@ func sourceProject() Source {
 	project := geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: "proj-1a2b3c4d", Namespace: platform.SystemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
-			DisplayName: "morning-beach", ClusterRef: corev1.LocalObjectReference{Name: "shared-1"}, Org: "acme", Workspace: "ws-abc123", Region: "eu",
+			DisplayName: "morning-beach", Org: "acme", Workspace: "ws-abc123", Region: "eu",
 			RequiredTags: []string{"hipaa"}, Environments: []string{"production", "staging"},
 			SharedVariables: []geassv1alpha1.GeassSharedVariable{
 				{Name: "REGION_NAME", Environment: "production", Value: "eu"},

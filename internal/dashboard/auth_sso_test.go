@@ -991,3 +991,42 @@ func TestAValueFromTheProviderIsNeverCutInTheMiddleOfACharacter(t *testing.T) {
 		}
 	}
 }
+
+func TestADashboardWithNoPasswordUsersSignsPeopleInThroughTheProvider(t *testing.T) {
+	f := newSSOFixture(t, platform.AuthModeExternal)
+	auth := &corev1.Secret{}
+	key := client.ObjectKey{Name: platform.DashboardAuthSecretName, Namespace: platform.SystemNamespace}
+	require.NoError(t, f.srv.Client.Get(context.Background(), key, auth))
+	delete(auth.Data, "users")
+	require.NoError(t, f.srv.Client.Update(context.Background(), auth))
+
+	cookie := f.signedInAs(t, testPerson("u-alice", "alice@example.com", "owner"))
+	require.Equal(t, "admin", f.session(t, cookie)["role"])
+
+	f.setMode(t, platform.AuthModeLocal)
+	start, _ := f.startSignIn(t, oidcLoginPath)
+	require.Contains(t, start.Header().Get("Location"), "sso_error=disabled")
+	require.Equal(t, false, f.session(t, cookie)["authenticated"], "with passwords again and no users, nobody is signed in")
+}
+
+func TestAHostedDashboardSignsPeopleInOnlyWithTheirGeassAccount(t *testing.T) {
+	f := newSSOFixture(t, platform.AuthModeExternal)
+	f.srv.Hosted = true
+	cookie := f.signedInAs(t, testPerson("u-alice", "alice@example.com", "owner"))
+	require.Equal(t, true, f.session(t, cookie)["hosted"])
+	require.Equal(t, true, f.session(t)["hosted"], "the sign-in page hides the password form")
+
+	for _, req := range []*http.Request{
+		httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader("username=admin&password=x")),
+		httptest.NewRequest(http.MethodPost, "/api/setup", nil),
+		browserRequest(http.MethodGet, "/api/users", cookie),
+		browserRequest(http.MethodPost, "/api/v1/users", cookie),
+		browserRequest(http.MethodGet, "/api/settings/auth", cookie),
+		browserRequest(http.MethodPost, "/api/settings/etcd-snapshots", cookie),
+	} {
+		rec := f.do(req)
+		require.Equal(t, http.StatusNotFound, rec.Code, req.URL.Path)
+		require.Contains(t, rec.Body.String(), errHostedSignIn, req.URL.Path)
+	}
+	require.Equal(t, http.StatusOK, f.do(browserRequest(http.MethodGet, "/api/servers", cookie)).Code)
+}

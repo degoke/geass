@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -28,18 +27,27 @@ import (
 // matches a prefix or a suffix would take, so they are looked up first, and the dispatch of the rest stays simple.
 var fixedReadRoutes = map[string]func(s *Server, w http.ResponseWriter, r *http.Request){
 	"/api/session":                   (*Server).handleDashboardSession,
+	"/api/secrets/key":               (*Server).handleSecretsKey,
+	"/api/secrets/recovery":          (*Server).handleSecretsRecovery,
+	"/api/secrets/key-requests":      (*Server).handleSecretsKeyRequests,
 	"/api/bootstrap":                 (*Server).handleBootstrap,
 	"/api/token":                     (*Server).handleAPIToken,
 	"/api/token/services":            (*Server).handleAPITokenServices,
 	"/api/tokens":                    (*Server).handleAPITokensList,
+	"/api/tokens/scopes":             (*Server).handleAPITokenScopes,
+	"/api/users":                     (*Server).handleAPIUsersList,
 	"/api/usage":                     (*Server).handleAPIUsage,
+	"/api/servers":                   (*Server).handleAPIServers,
 	"/api/orgs":                      (*Server).handleAPIOrgs,
+	"/api/customers":                 (*Server).handleAPICustomers,
 	"/api/shared-databases/mixed":    (*Server).handleAPISharedDatabaseMixing,
 	"/api/events":                    (*Server).handleDashboardEvents,
 	"/api/settings/github":           (*Server).handleAPIGitHubSettings,
 	"/api/settings/cloudflare":       (*Server).handleAPICloudflareSettings,
 	"/api/settings/registry":         (*Server).handleAPIRegistrySettings,
 	"/api/settings/etcd-snapshots":   (*Server).handleAPIEtcdSnapshotSettings,
+	"/api/settings/certificates":     (*Server).handleAPICertificateSettings,
+	"/api/settings/addons":           (*Server).handleAPIAddonSettings,
 	"/api/settings/auth":             (*Server).handleAPIAuthSettings,
 	"/api/settings/alerts":           (*Server).handleAPIAlertSettings,
 	"/api/alerts":                    (*Server).handleAPIOrgAlerts,
@@ -59,11 +67,15 @@ func (s *Server) handleAPIRead(w http.ResponseWriter, r *http.Request) {
 		handle(s, w, r)
 		return
 	}
-	switch {
-	case strings.HasPrefix(r.URL.Path, v1Prefix):
+	if strings.HasPrefix(r.URL.Path, v1Prefix) {
 		s.v1Router().ServeHTTP(w, r)
-	case strings.HasPrefix(r.URL.Path, "/api/projects/") && strings.HasSuffix(r.URL.Path, "/github/installations"):
-		s.handleProjectGitHubInstallations(w, r)
+		return
+	}
+	if kind, name, action, run, ok := activityRoute(r.URL.Path); ok {
+		s.handleAPIResourceActivity(w, r, kind, name, action, run)
+		return
+	}
+	switch {
 	case strings.HasPrefix(r.URL.Path, "/api/servers/") && strings.HasSuffix(r.URL.Path, "/impact"):
 		s.handleAPIServerImpact(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/projects/") && strings.HasSuffix(r.URL.Path, "/github/repos"):
@@ -115,15 +127,11 @@ func (s *Server) dashboardPlatform(ctx context.Context, data dashboardBootstrap)
 	info := s.dashboardPlatformFromInventory(ctx, data)
 	if readiness, err := s.platformReadiness(ctx); err == nil {
 		info.HasDashboardURL = readiness.HasDashboardURL
-		info.HasGitHubApp = readiness.HasGitHubApp || readiness.GitHubProvider != ""
-		info.GitHubProvider = readiness.GitHubProvider
+		info.HasGitHubApp = readiness.HasGitHubApp
 		info.HasCloudflare = readiness.HasCloudflare
 		info.RegistryRepository = readiness.Config.Spec.Registry.Repository
 		info.CloudflareReady = readiness.CloudflareReady
 		info.DashboardURL = readiness.DashboardURL
-		// Whether a platform keeps the installer, updates, sign-in and the dashboard's domain for itself is told to the
-		// platform's administrators, whose pages they are, from the configuration this has read already.
-		info.Managed = dashboardManagedOf(managedStateOf(readiness.Config))
 		if readiness.HasCloudflare {
 			summary := s.cloudflareConnectionSummary(ctx, readiness.Config)
 			info.CloudflareZoneID = summary.ZoneID
@@ -158,10 +166,6 @@ func releaseOf(clusters []geassv1alpha1.GeassCluster) dashboardRelease {
 
 func (s *Server) dashboardPlatformFromInventory(ctx context.Context, data dashboardBootstrap) dashboardPlatform {
 	info := dashboardPlatform{}
-	// Whose GitHub App the cluster uses is not how the platform is set up: an organization's projects connect through it.
-	if connections, err := s.externalGitHubConnections(ctx); err == nil && len(connections) > 0 {
-		info.HasGitHubApp, info.GitHubProvider = true, connections[0].Spec.External.Provider
-	}
 	for _, report := range data.HAReadiness.Items {
 		if report.Status.HealthyNodes > info.HealthyNodes {
 			info.HealthyNodes = report.Status.HealthyNodes
@@ -255,42 +259,15 @@ func (s *Server) handleAPIGitHubSettings(w http.ResponseWriter, r *http.Request)
 		"hasGitHubApp":    readiness.HasGitHubApp,
 		"dashboardURL":    readiness.DashboardURL,
 	}
-	// A provider's App is shown as it stands, in place of the steps that set up an App of the cluster's own.
-	connections, err := s.externalGitHubConnections(r.Context())
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{dashboardLiteralError: "could not load GitHub settings"})
-		return
-	}
-	if len(connections) > 0 {
-		projects, err := s.projectsByInstallation(r.Context())
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{dashboardLiteralError: "could not load GitHub settings"})
-			return
-		}
-		views := make([]externalGitHubView, 0, len(connections))
-		for i := range connections {
-			view, err := s.externalView(r.Context(), &connections[i], projects)
-			if err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{dashboardLiteralError: "could not load GitHub settings"})
-				return
-			}
-			views = append(views, view)
-		}
-		payload["hasGitHubApp"] = true
-		payload["external"] = views[0]
-		payload["externalConnections"] = views
-		writeJSON(w, http.StatusOK, payload)
-		return
-	}
 	if readiness.DashboardURL != "" {
 		base := strings.TrimRight(readiness.DashboardURL, "/")
 		payload["callbackURL"] = base + "/github/callback"
-		payload["webhookURL"] = base + "/webhooks/github"
+		payload["webhookURL"] = webhookBase(readiness.DashboardURL) + "/webhooks/github"
 	}
 	if readiness.HasDashboardURL && s.sessionCanMutate(r) {
 		state := s.beginGitHubManifestState(w, r)
-		appName := githubapp.DefaultGeassAppName(readiness.DashboardURL)
-		manifest := githubapp.NewGeassAppManifest(readiness.DashboardURL, appName)
+		appName := githubapp.DefaultGeassAppName(webhookBase(readiness.DashboardURL))
+		manifest := githubapp.NewGeassAppManifest(readiness.DashboardURL, webhookBase(readiness.DashboardURL), appName)
 		raw, err := githubapp.ManifestJSON(manifest)
 		if err == nil {
 			payload["manifest"] = raw
@@ -309,12 +286,6 @@ func (s *Server) handleAPIProjectGitHubRepos(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	token, err := s.githubConnectionToken(r.Context(), connection)
-	if errors.Is(err, githubapp.ErrTokenUnavailable) {
-		// The provider of the cluster's GitHub App has not given a token yet: the message says which installation and
-		// whose App, and nothing of any token.
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{dashboardLiteralError: err.Error()})
-		return
-	}
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{dashboardLiteralError: "could not load GitHub repositories"})
 		return

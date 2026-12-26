@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"regexp"
 
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -29,13 +30,29 @@ const (
 	// ConditionClusterIssuerReady is the GeassCluster condition that says whether certificates can be
 	// issued. It is informational: a cluster without an issuer still runs workloads.
 	ConditionClusterIssuerReady = "ClusterIssuerReady"
+	// ClusterIssuerReasonWaitingForCertManager and ClusterIssuerReasonRegistering are the ClusterIssuerReady reasons of an
+	// issuer that is on its way, not broken.
+	ClusterIssuerReasonWaitingForCertManager = "WaitingForCertManager"
+	ClusterIssuerReasonRegistering           = "IssuerRegistering"
+
+	// ACMEEmailMaxLength is the longest spec.addons.certManager.acmeEmail the GeassCluster CRD accepts.
+	ACMEEmailMaxLength = 254
 )
+
+// acmeEmailPattern is the CRD's pattern for spec.addons.certManager.acmeEmail, without the empty value it also allows.
+var acmeEmailPattern = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+
+// ValidACMEEmail reports whether the CRD accepts a non-empty contact address.
+func ValidACMEEmail(email string) bool {
+	return len(email) <= ACMEEmailMaxLength && acmeEmailPattern.MatchString(email)
+}
 
 // ClusterIssuerGVK is the cert-manager kind. The Go types are not a dependency, so the issuer is handled
 // as unstructured.
 var ClusterIssuerGVK = schema.GroupVersionKind{Group: "cert-manager.io", Version: "v1", Kind: "ClusterIssuer"}
 
-// ClusterIssuer is the issuer Geass wants: ACME over HTTP-01, solved through the Traefik ingress class.
+// ClusterIssuer is the issuer Geass wants: ACME over HTTP-01, solved through the Traefik ingress class. An empty
+// email registers the ACME account with no contact address.
 // It carries the managed-by label, which is how the operator tells it from an issuer of the same name that
 // somebody created by hand and must not be overwritten, and the name of the GeassCluster that owns it, since
 // the issuer is cluster-wide and only one GeassCluster may decide what it says.
@@ -57,6 +74,9 @@ func ClusterIssuer(email, owner string) *unstructured.Unstructured {
 			},
 		},
 	}}
+	if email == "" {
+		unstructured.RemoveNestedField(issuer.Object, "spec", "acme", "email")
+	}
 	issuer.SetGroupVersionKind(ClusterIssuerGVK)
 	issuer.SetName(ClusterIssuerName)
 	issuer.SetLabels(map[string]string{LabelManagedBy: ManagedByValue, LabelCluster: owner})
@@ -115,8 +135,11 @@ func ClusterIssuerSpecCurrent(existing, desired *unstructured.Unstructured) bool
 func MergeClusterIssuerSpec(existing, desired *unstructured.Unstructured) error {
 	for _, field := range clusterIssuerManagedFields {
 		want, found, err := unstructured.NestedFieldCopy(desired.Object, "spec", "acme", field)
-		if err != nil || !found {
+		if err != nil {
 			return err
+		}
+		if !found {
+			continue
 		}
 		if err := unstructured.SetNestedField(existing.Object, want, "spec", "acme", field); err != nil {
 			return err

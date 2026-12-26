@@ -43,7 +43,6 @@ func TestAppRolloutChangedIgnoresLiveSettings(t *testing.T) {
 		"domain":       func(s *geassv1alpha1.GeassAppSpec) { s.Ingress.Host = "other.example.com" },
 		"tls":          func(s *geassv1alpha1.GeassAppSpec) { s.Ingress.TLSEnabled = false },
 		"metrics":      func(s *geassv1alpha1.GeassAppSpec) { s.Metrics.Enabled = true },
-		"retention":    func(s *geassv1alpha1.GeassAppSpec) { s.Logs.RetentionHours = 24 },
 		"failure":      func(s *geassv1alpha1.GeassAppSpec) { s.Deploy.FailureThreshold = 3; s.Deploy.PauseOnFailure = true },
 		"watchPattern": func(s *geassv1alpha1.GeassAppSpec) { s.Source.Git.WatchPatterns = []string{"api/**"} },
 	} {

@@ -8,6 +8,7 @@ import { validateContainerImageReference } from "@/lib/container-image";
 import { FUNCTION_RUNTIMES } from "@/lib/functions";
 import { alertUser, alertError, notifyTemplateAdded } from "@/lib/notify";
 import { availableConnections } from "@/lib/project-resources";
+import { projectBackupStorage } from "@/lib/backups";
 import { projectRegion, sharedServerRegion } from "@/lib/placement";
 import { Button, Muted } from "@/components/geass-ui";
 
@@ -227,10 +228,10 @@ export function ResourceDialog({ project, environment, data }) {
       engine: row.engine || "Postgres",
       placement: row.placement || "InCluster",
       provider: row.provider || "",
+      mode: row.mode || "",
     });
     if (!values) return missingProject();
     if (row.provider === "PlanetScale" && planetConnections[0]) values.connectionRef = resourceName(planetConnections[0]);
-    if (row.provider === "AWS" && awsConnections[0]) values.connectionRef = resourceName(awsConnections[0]);
     return action("/databases/create", values)
       .then((result) => afterCreate(result, "databases", "Added database"))
       .catch((error) => alertError(error.message));
@@ -302,7 +303,7 @@ export function ResourceDialog({ project, environment, data }) {
         { key: "postgres", label: "PostgreSQL", engine: "Postgres", placement: "InCluster" },
         { key: "mysql", label: "MySQL", engine: "MySQL", placement: "InCluster" },
         { key: "mariadb", label: "MariaDB", engine: "MariaDB", placement: "InCluster" },
-        { key: "redis", label: "Redis", engine: "Redis", placement: "InCluster" },
+        { key: "redis", label: "Redis", engine: "Redis", placement: "InCluster", description: "Not backed up" },
         { key: "sqlite", label: "SQLite", engine: "SQLite", placement: "InCluster" },
         {
           key: "planetscale", label: "PlanetScale", engine: "MySQL", placement: "External", provider: "PlanetScale",
@@ -310,9 +311,8 @@ export function ResourceDialog({ project, environment, data }) {
           disabled: true,
         },
         {
-          key: "awsdb", label: "AWS RDS", engine: "Postgres", placement: "External", provider: "AWS",
-          description: awsConnections.length ? "Managed Postgres" : "Needs an AWS connection",
-          disabled: awsConnections.length === 0,
+          key: "awsdb", label: "AWS RDS", engine: "Postgres", placement: "External", provider: "AWS", mode: "Connect",
+          description: "Connect to an existing database",
         },
       ];
       return dbRows
@@ -524,6 +524,12 @@ export function ResourceDialog({ project, environment, data }) {
           })}
         </div>
       )}
+      {step === "server" && project && !projectBackupStorage(data, project) ? (
+        <p className="rw-palette-hint">
+          <Info size={14} aria-hidden /> Not backed up until you{" "}
+          <Link to={`/projects/${project}/settings`} search={{ environment, view: "backups" }} className="rw-settings-text-btn" onClick={() => setOpen(false)}>choose backup storage</Link>
+        </p>
+      ) : null}
       <span className="rw-palette-scope"><Search size={11} aria-hidden /> Adding to {environment}</span>
     </Modal>
   );

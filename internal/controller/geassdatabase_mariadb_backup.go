@@ -1,17 +1,5 @@
 /*
-Copyright 2026 Adegoke Adewoye.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Copyright 2026 Adegoke Adewoye. All rights reserved.
 */
 
 package controller
@@ -20,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -93,15 +82,17 @@ func mariadbContinuousBackups(db *geassv1alpha1.GeassDatabase) bool {
 }
 
 // mariadbBucket is a bucket and a folder of it, as the operator is told about it. The credentials are in a Secret of
-// the database's namespace, which Geass keeps (ensureWorkspaceSecret). The endpoint is AWS's, unless a build for
-// testing says otherwise.
-func mariadbBucket(bucket, region, prefix, secret string) *mariadbv1.S3 {
-	endpoint, tls := "s3."+region+".amazonaws.com", true
-	if standInS3Endpoint != "" {
+// the database's namespace, which Geass keeps (ensureWorkspaceSecret).
+func mariadbBucket(storage geassv1alpha1.GeassBackupStorage, prefix, secret string) *mariadbv1.S3 {
+	endpoint, tls := "s3."+storage.Region+".amazonaws.com", true
+	switch {
+	case storage.Endpoint != "":
+		endpoint = strings.TrimPrefix(storage.Endpoint, "https://")
+	case standInS3Endpoint != "":
 		endpoint, tls = standInS3Endpoint, false
 	}
 	return &mariadbv1.S3{
-		Bucket: bucket, Endpoint: endpoint, Region: region, Prefix: prefix,
+		Bucket: storage.Bucket, Endpoint: endpoint, Region: storage.Region, Prefix: prefix,
 		AccessKeyIDSecretKeyRef:     mariadbv1.SecretKeyRef{Name: secret, Key: platform.BackupSecretKeyAccessKeyID},
 		SecretAccessKeySecretKeyRef: mariadbv1.SecretKeyRef{Name: secret, Key: platform.BackupSecretKeySecretAccessKey},
 		TLS:                         &mariadbv1.S3TLS{Enabled: tls},
@@ -127,7 +118,7 @@ func mariadbPhysicalBackupSpec(db *geassv1alpha1.GeassDatabase, archive *geassv1
 		Schedule: &mariadbv1.PhysicalBackupSchedule{Cron: platform.DumpSchedule(db.UID), Suspend: true},
 		Target:   "PreferReplica",
 		Storage: mariadbv1.PhysicalBackupStorage{S3: mariadbBucket(
-			archive.Spec.Storage.Bucket, archive.Spec.Storage.Region, platform.PhysicalObjectPrefix(archive.Spec.Project, archive.Spec.ServerName), secret)},
+			archive.Spec.Storage, platform.PhysicalObjectPrefix(archive.Spec.Project, archive.Spec.ServerName), secret)},
 		StagingStorage: stagingStorage(db, storageClass),
 		Compression:    "gzip",
 		MaxRetention:   &metav1.Duration{Duration: retention},
@@ -141,7 +132,7 @@ func mariadbPITRSpec(db *geassv1alpha1.GeassDatabase, archive *geassv1alpha1.Gea
 	return mariadbv1.PointInTimeRecoverySpec{
 		PhysicalBackupRef: mariadbv1.LocalRef{Name: mariadbBackupName(db)},
 		Storage: mariadbv1.PhysicalBackupStorage{S3: mariadbBucket(
-			archive.Spec.Storage.Bucket, archive.Spec.Storage.Region, platform.BinlogObjectPrefix(archive.Spec.Project, archive.Spec.ServerName), secret)},
+			archive.Spec.Storage, platform.BinlogObjectPrefix(archive.Spec.Project, archive.Spec.ServerName), secret)},
 		Compression: "gzip",
 		// A moment past the last archived log restores to the last one, which Geass has already said is what the
 		// window ends at, and a restore is not made to fail for the few minutes that may not have been archived yet.
@@ -400,7 +391,7 @@ func (r *GeassDatabaseReconciler) listPhysicalBackups(ctx context.Context, db *g
 		return nil, nil, false
 	}
 	archive := plan.archive
-	storage := r.backupStorage(plan.access.accessKey, plan.access.secretKey, plan.access.region)
+	storage := r.backupStorage(*plan.access)
 	keys, err := storage.ListKeys(archive.Spec.Storage.Bucket, platform.PhysicalObjectPrefix(archive.Spec.Project, archive.Spec.ServerName))
 	if err != nil {
 		logf.FromContext(ctx).Info("Could not list backups", "database", db.Name, "reason", summarizeStorageError(err))
@@ -415,7 +406,7 @@ func (r *GeassDatabaseReconciler) listPhysicalBackups(ctx context.Context, db *g
 // database: the logs stay, and are looked at again the next day.
 func (r *GeassDatabaseReconciler) pruneBinlogs(ctx context.Context, db *geassv1alpha1.GeassDatabase, plan *backupPlan, copies []string) {
 	archive := plan.archive
-	storage := r.backupStorage(plan.access.accessKey, plan.access.secretKey, plan.access.region)
+	storage := r.backupStorage(*plan.access)
 	log := logf.FromContext(ctx)
 	objects, err := storage.ListObjects(archive.Spec.Storage.Bucket, platform.BinlogObjectPrefix(archive.Spec.Project, archive.Spec.ServerName))
 	if err != nil {
@@ -594,12 +585,8 @@ func (r *GeassDatabaseReconciler) finalizeMariaDBBackups(ctx context.Context, db
 // effort: if it cannot be read the archive keeps what it last knew.
 func (r *GeassDatabaseReconciler) retireMariaDBArchive(ctx context.Context, db *geassv1alpha1.GeassDatabase, wsNS string, archive *geassv1alpha1.GeassBackupArchive) error {
 	secret := &corev1.Secret{}
-	if err := r.Get(ctx, client.ObjectKey{Name: platform.BackupStorageSecretName(archive.Spec.Storage.Bucket), Namespace: platform.SystemNamespace}, secret); err == nil {
-		storage := r.backupStorage(
-			secretValue(secret, platform.BackupSecretKeyAccessKeyID),
-			secretValue(secret, platform.BackupSecretKeySecretAccessKey),
-			secretValue(secret, platform.BackupSecretKeyRegion),
-		)
+	if err := r.Get(ctx, client.ObjectKey{Name: backupStorageSecretName(archive.Spec.Storage, archive.Spec.Storage.Endpoint), Namespace: platform.SystemNamespace}, secret); err == nil {
+		storage := r.backupStorage(backupAccessOf(secret))
 		keys, listErr := storage.ListKeys(archive.Spec.Storage.Bucket, platform.PhysicalObjectPrefix(archive.Spec.Project, archive.Spec.ServerName))
 		if listErr == nil {
 			observed := physicalObservation(platform.PhysicalRestorePoints(keys), nil)
@@ -737,16 +724,16 @@ func (r *GeassDatabaseReconciler) mariadbRestoreBootstrap(ctx context.Context, d
 	if err := validateRestore(db, archive); err != nil {
 		return nil, err
 	}
-	accessKey, secretKey, region, err := r.provisionBackupStorage(ctx, archive.Spec.Project, &archive.Spec.Storage)
+	access, err := r.provisionBackupStorage(ctx, archive.Spec.Project, &archive.Spec.Storage)
 	if err != nil {
 		return nil, platform.Userf("The backup storage is not available: %s", summarizeStorageError(err))
 	}
 	secretName := db.Name + restoreCredentialsSuffix
-	if err := r.ensureWorkspaceSecret(ctx, db, wsNS, secretName, accessKey, secretKey, region); err != nil {
+	if err := r.ensureWorkspaceSecret(ctx, db, wsNS, secretName, access); err != nil {
 		return nil, err
 	}
 	source := archive.DeepCopy()
-	source.Spec.Storage.Region = region
+	source.Spec.Storage = resolvedStorage(&source.Spec.Storage, access)
 
 	// The copy is never run: it only says where the copies are, for the operator to read.
 	backup := &mariadbv1.PhysicalBackup{ObjectMeta: metav1.ObjectMeta{Name: mariadbRestoreSourceName(db), Namespace: wsNS}}
@@ -756,7 +743,7 @@ func (r *GeassDatabaseReconciler) mariadbRestoreBootstrap(ctx context.Context, d
 			MariaDBRef: mariadbv1.MariaDBRef{Name: db.Name, WaitForIt: utilptr.To(false)},
 			Schedule:   &mariadbv1.PhysicalBackupSchedule{Cron: "0 0 1 1 *", Suspend: true},
 			Storage: mariadbv1.PhysicalBackupStorage{S3: mariadbBucket(
-				source.Spec.Storage.Bucket, region, platform.PhysicalObjectPrefix(source.Spec.Project, source.Spec.ServerName), secretName)},
+				source.Spec.Storage, platform.PhysicalObjectPrefix(source.Spec.Project, source.Spec.ServerName), secretName)},
 			Compression: "gzip",
 		}
 		return setSameNamespaceOwner(db, backup, r.Scheme)
@@ -769,7 +756,7 @@ func (r *GeassDatabaseReconciler) mariadbRestoreBootstrap(ctx context.Context, d
 		pitr.Spec = mariadbv1.PointInTimeRecoverySpec{
 			PhysicalBackupRef: mariadbv1.LocalRef{Name: mariadbRestoreSourceName(db)},
 			Storage: mariadbv1.PhysicalBackupStorage{S3: mariadbBucket(
-				source.Spec.Storage.Bucket, region, platform.BinlogObjectPrefix(source.Spec.Project, source.Spec.ServerName), secretName)},
+				source.Spec.Storage, platform.BinlogObjectPrefix(source.Spec.Project, source.Spec.ServerName), secretName)},
 			Compression: "gzip",
 			// A restore to a chosen moment fails when the logs do not reach it, rather than coming up with older data
 			// than was asked for. One to the latest state, or to a copy, has nothing to miss.

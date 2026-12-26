@@ -50,6 +50,7 @@ func (a *App) mcpCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			api.UserAgent = mcpUserAgent(a.Version)
 			options.Client = api
 			server, err := mcpserver.New(cmd.Context(), options)
 			if err != nil {
@@ -69,6 +70,9 @@ func (a *App) mcpCmd() *cobra.Command {
 	return cmd
 }
 
+// mcpShutdownGrace is how long the server waits for calls in progress when it stops. Tests replace it.
+var mcpShutdownGrace = 5 * time.Second
+
 // serveMCPOverHTTP serves one MCP endpoint for many agents. The server holds no credentials: each agent
 // sends its own Geass token, and sees the tools that token allows.
 func (a *App) serveMCPOverHTTP(ctx context.Context, geassURL, address string, options mcpserver.Options) error {
@@ -84,6 +88,7 @@ func (a *App) serveMCPOverHTTP(ctx context.Context, geassURL, address string, op
 		}
 		perAgent := options
 		perAgent.Client = a.NewClient(geassURL, token)
+		perAgent.Client.UserAgent = mcpUserAgent(a.Version)
 		server, err := mcpserver.New(r.Context(), perAgent)
 		if err != nil {
 			return nil
@@ -92,7 +97,11 @@ func (a *App) serveMCPOverHTTP(ctx context.Context, geassURL, address string, op
 		return server.MCP()
 	}, nil)
 
-	httpServer := &http.Server{Addr: address, Handler: requireBearer(handler), ReadHeaderTimeout: 10 * time.Second}
+	// An agent holds a GET open for as long as it is connected, so those end when the server stops.
+	streams, endStreams := context.WithCancel(context.Background())
+	defer endStreams()
+	httpServer := &http.Server{Addr: address, Handler: requireBearer(endGETsWith(streams, handler)), ReadHeaderTimeout: 10 * time.Second}
+	httpServer.RegisterOnShutdown(endStreams)
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return err
@@ -105,15 +114,32 @@ func (a *App) serveMCPOverHTTP(ctx context.Context, geassURL, address string, op
 	go func() { errs <- httpServer.Serve(listener) }()
 	select {
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		shutdown, cancel := context.WithTimeout(context.Background(), mcpShutdownGrace)
 		defer cancel()
-		return httpServer.Shutdown(shutdown)
+		if err := httpServer.Shutdown(shutdown); !errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return httpServer.Close()
 	case err := <-errs:
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}
 		return err
 	}
+}
+
+// endGETsWith ends the GET requests to next when streams is done. Other requests are calls, which may finish.
+func endGETsWith(streams context.Context, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		defer context.AfterFunc(streams, cancel)()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 // requireBearer answers 401 to a request with no token at all, before the MCP handler sees it.

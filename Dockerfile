@@ -5,12 +5,12 @@ FROM --platform=$BUILDPLATFORM node:24 AS dashboard
 
 WORKDIR /workspace/dashboard-ui
 COPY dashboard-ui/package.json dashboard-ui/pnpm-lock.yaml ./
-RUN corepack enable && pnpm install --frozen-lockfile
+RUN npm install --global pnpm@10 && pnpm install --frozen-lockfile
 COPY dashboard-ui/ ./
 RUN pnpm build
 
 # Build the manager binary
-FROM --platform=$BUILDPLATFORM golang:1.26 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27 AS builder
 ARG TARGETOS
 ARG TARGETARCH
 # The release the operator is built as (pkg/release). It is how the cluster knows which operator it runs.
@@ -34,9 +34,33 @@ COPY --from=dashboard /workspace/internal/dashboard/frontend/dist internal/dashb
 # of Podman, provides them and BUILDPLATFORM.
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -a -ldflags "-X github.com/degoke/geass/pkg/release.Version=${VERSION}" -o manager ./cmd/main.go
 
+# The secrets agent that customer servers pull: docker build --target secrets. It has no dashboard and no controllers.
+FROM --platform=$BUILDPLATFORM golang:1.27 AS secrets-builder
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /workspace
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd/geass-secrets/ cmd/geass-secrets/
+COPY internal/netcheck/ internal/netcheck/
+COPY pkg/ pkg/
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags "-s -w" -o geass-secrets ./cmd/geass-secrets
+
+FROM gcr.io/distroless/static:nonroot AS secrets
+LABEL org.opencontainers.image.description="The Geass secrets agent" \
+      org.opencontainers.image.licenses="LicenseRef-Proprietary"
+COPY --from=secrets-builder /workspace/geass-secrets /geass-secrets
+USER 65532:65532
+ENTRYPOINT ["/geass-secrets"]
+
 # Use distroless as minimal base image to package the manager binary
 # Refer to https://github.com/GoogleContainerTools/distroless for more details
 FROM gcr.io/distroless/static:nonroot
+# GitHub connects the package it publishes on ghcr.io to the repository named in "source", and the package then follows
+# that repository's access. Only management servers pull this image.
+LABEL org.opencontainers.image.source="https://github.com/degoke/geass" \
+      org.opencontainers.image.description="The Geass operator, with the dashboard" \
+      org.opencontainers.image.licenses="LicenseRef-Proprietary"
 WORKDIR /
 COPY --from=builder /workspace/manager .
 USER 65532:65532

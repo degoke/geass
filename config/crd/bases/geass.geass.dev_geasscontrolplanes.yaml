@@ -1,0 +1,341 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: geasscontrolplanes.geass.geass.dev
+spec:
+  group: geass.geass.dev
+  names:
+    kind: GeassControlPlane
+    listKind: GeassControlPlaneList
+    plural: geasscontrolplanes
+    singular: geasscontrolplane
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.version
+      name: Version
+      type: string
+    - jsonPath: .status.endpoint
+      name: Endpoint
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='Ready')].status
+      name: Ready
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: GeassControlPlane is one customer's K3s control plane, run on
+          a Geass management cluster.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of GeassControlPlane
+            properties:
+              address:
+                description: address is the public IP address that the customer's
+                  servers reach this control plane at.
+                type: string
+                x-kubernetes-validations:
+                - message: address must be an IP address
+                  rule: isIP(self)
+              apiHost:
+                description: |-
+                  apiHost serves the control plane on port 443 of the management cluster's ingress controller, chosen by the TLS
+                  server name, instead of on a node port. Point it, and the same name with "-relay" after its first label, at the
+                  management cluster. The customer's servers join at https://<apiHost>:443, and run a relay that takes their pods'
+                  connections to the API server there. It cannot be changed after the control plane is created.
+                maxLength: 240
+                pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$
+                type: string
+              dashboard:
+                description: dashboard gives the customer's dashboard a Service, which
+                  the console sends the organization's requests to.
+                properties:
+                  host:
+                    description: host is the console's host name, which the dashboard's
+                      links use.
+                    maxLength: 253
+                    pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$
+                    type: string
+                required:
+                - host
+                type: object
+              datastore:
+                description: |-
+                  datastore holds the cluster's state outside the server's volume. Without it, the state is in SQLite on the
+                  volume. It cannot be changed after the control plane is created.
+                properties:
+                  endpointSecretRef:
+                    description: |-
+                      endpointSecretRef is the key of a Secret in this namespace that holds the datastore endpoint, such as
+                      postgres://user:password@host:5432/database.
+                    properties:
+                      key:
+                        description: The key of the secret to select from.  Must be
+                          a valid secret key.
+                        type: string
+                      name:
+                        default: ""
+                        description: |-
+                          Name of the referent.
+                          This field is effectively required, but due to backwards compatibility is
+                          allowed to be empty. Instances of this type with an empty value here are
+                          almost certainly wrong.
+                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                        type: string
+                      optional:
+                        description: Specify whether the Secret or its key must be
+                          defined
+                        type: boolean
+                    required:
+                    - key
+                    type: object
+                    x-kubernetes-map-type: atomic
+                required:
+                - endpointSecretRef
+                type: object
+              hostnames:
+                description: hostnames are more names that the server's certificate
+                  is valid for.
+                items:
+                  type: string
+                type: array
+                x-kubernetes-list-type: set
+              paused:
+                description: |-
+                  paused stops the K3s server and the customer's Geass operator, and keeps their data. What already runs on the
+                  customer's servers keeps running. Nothing can be deployed or changed until the control plane is started again.
+                type: boolean
+              port:
+                description: |-
+                  port is the node port of the management cluster that serves this control plane at address. Unset means a free
+                  port is picked, and status.port shows it.
+                format: int32
+                maximum: 32767
+                minimum: 30000
+                type: integer
+              resources:
+                description: resources are the server's CPU and memory requests and
+                  limits.
+                properties:
+                  claims:
+                    description: |-
+                      Claims lists the names of resources, defined in spec.resourceClaims,
+                      that are used by this container.
+
+                      This field depends on the
+                      DynamicResourceAllocation feature gate.
+
+                      This field is immutable. It can only be set for containers.
+                    items:
+                      description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                      properties:
+                        name:
+                          description: |-
+                            Name must match the name of one entry in pod.spec.resourceClaims of
+                            the Pod where this field is used. It makes that resource available
+                            inside a container.
+                          type: string
+                        request:
+                          description: |-
+                            Request is the name chosen for a request in the referenced claim.
+                            If empty, everything from the claim is made available, otherwise
+                            only the result of this request.
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  limits:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: |-
+                      Limits describes the maximum amount of compute resources allowed.
+                      More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                    type: object
+                  requests:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: |-
+                      Requests describes the minimum amount of compute resources required.
+                      If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                      otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                      More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                    type: object
+                type: object
+              serverNetwork:
+                description: |-
+                  serverNetwork is the private network between the customer's servers. With WireGuard, their traffic is encrypted, and
+                  the servers can be in different clouds or buildings. Without it, the servers must share a private network, and
+                  the traffic is not encrypted. A change restarts the K3s server, and each of the customer's servers must join again.
+                enum:
+                - WireGuard
+                type: string
+              storage:
+                description: storage is the server's volume.
+                properties:
+                  size:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: size is the volume's size. The default is 2Gi.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  storageClassName:
+                    description: storageClassName is the storage class of the volume.
+                      The default is the cluster's default class.
+                    type: string
+                type: object
+              version:
+                description: |-
+                  version is the K3s release the server runs, such as v1.36.5+k3s1. A newer release upgrades the server. An older
+                  one is refused.
+                pattern: ^v1\.[0-9]+\.[0-9]+\+k3s[0-9]+$
+                type: string
+            required:
+            - address
+            - version
+            type: object
+            x-kubernetes-validations:
+            - message: 'datastore cannot be changed: the cluster''s state stays where
+                it was created'
+              rule: has(oldSelf.datastore) == has(self.datastore) && (!has(self.datastore)
+                || self.datastore == oldSelf.datastore)
+            - message: 'apiHost cannot be changed: the customer''s servers joined
+                at it'
+              rule: has(oldSelf.apiHost) == has(self.apiHost) && (!has(self.apiHost)
+                || self.apiHost == oldSelf.apiHost)
+          status:
+            description: status defines the observed state of GeassControlPlane
+            properties:
+              conditions:
+                description: conditions hold the Ready condition.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              dashboardURL:
+                description: dashboardURL is where the customer's dashboard is published.
+                type: string
+              endpoint:
+                description: endpoint is the URL that the customer's servers join.
+                type: string
+              joinTokenSecretName:
+                description: joinTokenSecretName names the Secret whose key "token"
+                  joins a server as a K3s agent.
+                type: string
+              kubeconfigSecretName:
+                description: |-
+                  kubeconfigSecretName names the Secret with an admin kubeconfig. Its key "value" uses the address inside the
+                  management cluster, and "external" uses the endpoint.
+                type: string
+              observedGeneration:
+                description: observedGeneration is the generation the conditions describe.
+                format: int64
+                type: integer
+              operatorImage:
+                description: operatorImage is the release of the customer's Geass
+                  operator whose CRDs the cluster has.
+                type: string
+              port:
+                description: port is the node port that serves this control plane.
+                format: int32
+                type: integer
+              version:
+                description: version is the K3s release the server was last given.
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

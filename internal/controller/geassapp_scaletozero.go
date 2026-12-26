@@ -23,7 +23,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
-	"github.com/degoke/geass/pkg/abuse"
 	"github.com/degoke/geass/pkg/platform"
 )
 
@@ -52,9 +51,9 @@ const (
 	reasonWaking                    = "Waking"
 	reasonScaleToZeroActive         = "Active"
 	reasonScaleToZeroNeedsAddon     = "AddonNotInstalled"
+	reasonScaleToZeroInstalling     = "AddonInstalling"
 	reasonScaleToZeroNeedsHost      = "NoPublicHost"
 	reasonScaleToZeroUsesAutoscaler = "AutoscalingSet"
-	reasonScaleToZeroSuspended      = "Suspended"
 
 	// annotationTemplateFingerprint is on a service's Deployment: what its pods are made from, so a change of
 	// version is known when it happens.
@@ -142,11 +141,6 @@ func (r *GeassAppReconciler) planScaleToZero(ctx context.Context, app *geassv1al
 	if !plan.requested {
 		return plan, nil
 	}
-	if abuse.Suspended(app) {
-		// A request would wake it: it stays at zero, and the proxy is set aside until it is released.
-		plan.reason, plan.message = reasonScaleToZeroSuspended, "Scale to zero is set aside while the platform's administrators keep the service suspended: it stays at zero copies"
-		return plan, nil
-	}
 	plan.idleSeconds, plan.maxReplicas = app.Spec.ScaleToZero.IdleSeconds, app.Spec.ScaleToZero.MaxReplicas
 	if plan.idleSeconds <= 0 {
 		plan.idleSeconds = defaultIdleSeconds
@@ -167,7 +161,15 @@ func (r *GeassAppReconciler) planScaleToZero(ctx context.Context, app *geassv1al
 		return plan, err
 	}
 	if !installed {
-		plan.reason, plan.message = reasonScaleToZeroNeedsAddon, "Scale to zero needs the serverless add-on: set spec.addons.serverless.enabled on the GeassCluster"
+		hosted, err := hostedControlPlane(ctx, r.Client)
+		if err != nil {
+			return plan, err
+		}
+		if hosted {
+			plan.reason, plan.message = reasonScaleToZeroInstalling, "Installing scale to zero"
+			return plan, nil
+		}
+		plan.reason, plan.message = reasonScaleToZeroNeedsAddon, "Scale to zero needs the serverless add-on: turn it on under Settings > Add-ons"
 		return plan, nil
 	}
 	plan.active, plan.reason, plan.message = true, reasonScaleToZeroActive, "Sleeps after idle, wakes on the next request"
@@ -495,9 +497,6 @@ func scaleToZeroCondition(plan scaleToZeroPlan, conditions []metav1.Condition) [
 // that is whatever its Deployment has been scaled to: an idle one is at zero, and that is as it should be, so
 // it is ready, not starting.
 func effectiveReplicas(app *geassv1alpha1.GeassApp, deploy *appsv1.Deployment, plan scaleToZeroPlan) int32 {
-	if abuse.Suspended(app) {
-		return 0
-	}
 	if plan.verifying {
 		return max(1, deploymentReplicasOf(deploy))
 	}

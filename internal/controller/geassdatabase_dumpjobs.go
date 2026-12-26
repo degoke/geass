@@ -118,6 +118,7 @@ func dumpPodSpec(in dumpJobInput) corev1.PodSpec {
 	// fails its own pod instead of filling the node and evicting other workloads.
 	scratch := databaseStorageQuantity(in.db)
 	scratch.Add(databaseStorageQuantity(in.db))
+	scratch.Add(*resource.NewQuantity(dumpPartMiB<<20, resource.BinarySI))
 	resources := corev1.ResourceRequirements{
 		Requests: corev1.ResourceList{
 			corev1.ResourceCPU:    resource.MustParse("100m"),
@@ -236,15 +237,47 @@ esac`, backupMountPath, dumpBaseName, in.target.port, waitForRqliteScript(in.tar
 // curlS3 is how curl talks to the bucket. The S3 flavour of SigV4 needs the payload header spelled
 // out, and an unsigned payload is what S3 accepts for a streamed file over TLS. --fail makes an
 // HTTP error fail the Job instead of being saved as the file. The caller adds the URL.
-//
-// One PUT can carry up to 5 GB, so a compressed snapshot beyond that fails visibly, as a failed
-// backup, rather than silently.
 const curlS3 = `curl --fail --silent --show-error --aws-sigv4 "aws:amz:${REGION}:s3" --user "${ACCESS_KEY_ID}:${ACCESS_SECRET_KEY}" -H "x-amz-content-sha256: UNSIGNED-PAYLOAD"`
 
-// uploadScript stores the copy under a name made from the moment it was taken.
-const uploadScript = `set -eu
-KEY="${PREFIX}$(date -u +%Y%m%dT%H%M%SZ).${EXT}"
-` + curlS3 + ` --upload-file "/backup/dump.${EXT}" "${S3_BASE}/${KEY}"`
+const (
+	// dumpPartMiB is the size of the parts a large copy is uploaded in, and dumpSinglePutMiB the largest copy that is
+	// uploaded in one request. S3 takes at most 5 GB in one, and 10,000 parts of one object.
+	dumpPartMiB      = 512
+	dumpSinglePutMiB = 4096
+)
+
+// uploadScript stores the copy under a name made from the moment it was taken. A copy that is too large for one request
+// goes up in parts, one at a time through a file beside it. The object appears only when the last request joins them, so
+// a copy that was cut short is never a restore point. That request can answer 200 and hold an error.
+var uploadScript = fmt.Sprintf(`set -eu
+KEY="${PREFIX}$(date -u +%%Y%%m%%dT%%H%%M%%SZ).${EXT}"
+FILE="/backup/dump.${EXT}"
+SIZE=$(stat -c %%s "$FILE")
+PART=$((${PART_MIB:-%[1]d} * 1048576))
+if [ "$SIZE" -le $((${SINGLE_MIB:-%[2]d} * 1048576)) ]; then
+  %[3]s --upload-file "/backup/dump.${EXT}" "${S3_BASE}/${KEY}"
+  exit 0
+fi
+OBJECT="${S3_BASE}/${KEY}"
+ID=$(%[3]s -X POST -H "Content-Type: application/gzip" --data-binary "" "${OBJECT}?uploads=" | tr -d '\r\n' | sed -n 's:.*<UploadId>\(.*\)</UploadId>.*:\1:p')
+[ -n "$ID" ] || { echo "the storage did not start the upload" >&2; exit 1; }
+ID=$(printf %%s "$ID" | sed 's/%%/%%25/g; s/+/%%2B/g; s:/:%%2F:g; s/=/%%3D/g')
+trap 'rm -f /backup/part /backup/parts.xml; %[3]s -X DELETE "${OBJECT}?uploadId=${ID}" || true' EXIT
+echo "<CompleteMultipartUpload>" > /backup/parts.xml
+N=0
+while [ $((N * PART)) -lt "$SIZE" ]; do
+  dd if="$FILE" of=/backup/part bs=1048576 skip=$((N * PART / 1048576)) count=$((PART / 1048576)) 2>/dev/null
+  N=$((N + 1))
+  TAG=$(%[3]s --retry 3 -D - -o /dev/null --upload-file /backup/part "${OBJECT}?partNumber=${N}&uploadId=${ID}" | tr -d '\r' | sed -n 's/^[Ee][Tt][Aa][Gg]: *//p' | tail -n 1)
+  [ -n "$TAG" ] || { echo "part ${N} was not stored" >&2; exit 1; }
+  echo "<Part><PartNumber>${N}</PartNumber><ETag>${TAG}</ETag></Part>" >> /backup/parts.xml
+done
+echo "</CompleteMultipartUpload>" >> /backup/parts.xml
+ANSWER=$(%[3]s -X POST -H "Content-Type: application/xml" --data-binary @/backup/parts.xml "${OBJECT}?uploadId=${ID}")
+case "$ANSWER" in
+  *CompleteMultipartUploadResult*) trap - EXIT ;;
+  *) echo "the storage did not join the parts: $ANSWER" >&2; exit 1 ;;
+esac`, dumpPartMiB, dumpSinglePutMiB, curlS3)
 
 const downloadScript = `set -eu
 ` + curlS3 + ` --output /backup/dump.${EXT} "${S3_BASE}/${KEY}"`

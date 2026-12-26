@@ -192,20 +192,9 @@ func (s *Server) dispatchGitHubEvent(ctx context.Context, w http.ResponseWriter,
 	writeWebhookAnswer(w, delivery, map[string]any{"triggered": triggered})
 }
 
-// installationRequiredKey marks the context of an event that only counts for the projects connected to the installation
-// it names, whatever organizations are: every forwarded event, since the App it comes from is shared by many clusters.
-type installationRequiredKey struct{}
-
-func withInstallationRequired(ctx context.Context) context.Context {
-	return context.WithValue(ctx, installationRequiredKey{}, true)
-}
-
 // eventNeedsInstallation is whether an event must name the installation of a project for it to count for that project:
-// with organizations on (two of them can build repositories of the same name), and for a forwarded event.
+// with organizations on, two of them can build repositories of the same name.
 func (s *Server) eventNeedsInstallation(ctx context.Context) bool {
-	if required, _ := ctx.Value(installationRequiredKey{}).(bool); required {
-		return true
-	}
 	return s.tenancyOn(ctx)
 }
 
@@ -257,6 +246,7 @@ func (s *Server) triggerWebhookBuilds(ctx context.Context, payload githubWebhook
 			failures = append(failures, fmt.Errorf("%s: %w", app.Name, err))
 			continue
 		}
+		s.auditGitHubBuild(ctx, app)
 		triggered++
 	}
 	return triggered, errors.Join(failures...)

@@ -1,0 +1,24 @@
+# The operator of a Geass management cluster: it runs each customer's K3s server as a pod (GeassControlPlane) and
+# nothing else. It runs no migrations and no dashboard, and it has only the access this needs.
+#
+#   kubectl apply --server-side -f config/crd/bases/geass.geass.dev_geasscontrolplanes.yaml
+#   cd config/control-plane-host && kustomize edit set image controller=ghcr.io/degoke/geass:vX.Y.Z
+#   kustomize build config/control-plane-host | kubectl apply --server-side -f -
+#
+# The host needs fs.inotify.max_user_instances=8192 and fs.inotify.max_user_watches=1048576: each K3s server uses
+# about 20 inotify instances. See docs/hosted-architecture.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+transformers:
+- namespace-transformer.yaml
+resources:
+- namespace.yaml
+- rbac.yaml
+- manager.yaml
+- metrics.yaml
+- storage.yaml
+- alerting.yaml
+- dashboard.yaml
+images:
+- name: controller
+  newName: ghcr.io/degoke/geass

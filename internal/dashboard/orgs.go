@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
@@ -36,7 +35,6 @@ type orgView struct {
 	DisplayName string          `json:"displayName"`
 	IdPID       string          `json:"idpID"`
 	Suspended   bool            `json:"suspended"`
-	ClusterRef  string          `json:"clusterRef,omitempty"`
 	Workspaces  []workspaceView `json:"workspaces"`
 	Projects    int             `json:"projects"`
 	// What the platform sets for all its projects.
@@ -104,9 +102,6 @@ func (s *Server) handleAPIOrgs(w http.ResponseWriter, r *http.Request) {
 	for i := range orgs {
 		org := &orgs[i]
 		view := orgView{Name: org.Name, DisplayName: org.Spec.DisplayName, IdPID: org.Spec.IdPID, Suspended: org.Spec.Suspended, Projects: perOrg[org.Name], Workspaces: []workspaceView{}}
-		if org.Spec.ClusterRef != nil {
-			view.ClusterRef = org.Spec.ClusterRef.Name
-		}
 		view.MaxProjects, view.Quota, view.Region = org.Spec.MaxProjects, orgQuotaViewOf(org.Spec.Quota), org.Spec.Region
 		view.RequiredTags, view.AllowedDomains = org.Spec.RequiredTags, org.Spec.AllowedDomains
 		view.AutoCreated = org.Annotations[annotationAutoCreated] == boolTrue
@@ -168,22 +163,6 @@ func idpIDTaken(orgs []geassv1alpha1.GeassOrganization, idpID, except string) bo
 	return slices.ContainsFunc(orgs, func(o geassv1alpha1.GeassOrganization) bool { return o.Name != except && o.Spec.IdPID == idpID })
 }
 
-// clusterRefFrom reads and checks the cluster a form names: nothing for the platform's default, or one that exists.
-func (s *Server) clusterRefFrom(r *http.Request, value string) (*corev1.LocalObjectReference, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return nil, nil
-	}
-	var cluster geassv1alpha1.GeassCluster
-	if err := s.Client.Get(r.Context(), client.ObjectKey{Name: value, Namespace: systemNamespace}, &cluster); err != nil {
-		if apierrors.IsNotFound(err) {
-			return nil, fmt.Errorf("the cluster %q does not exist", value)
-		}
-		return nil, err
-	}
-	return &corev1.LocalObjectReference{Name: value}, nil
-}
-
 func (s *Server) handleOrgCreate(w http.ResponseWriter, r *http.Request) {
 	displayName, idpID := strings.TrimSpace(r.FormValue("displayName")), strings.TrimSpace(r.FormValue("idpID"))
 	if err := checkOrgText("The name", displayName, maxOrgDisplayName); err != nil {
@@ -203,11 +182,6 @@ func (s *Server) handleOrgCreate(w http.ResponseWriter, r *http.Request) {
 		orgFail(w, http.StatusConflict, "another organization is already known by that id")
 		return
 	}
-	clusterRef, err := s.clusterRefFrom(r, r.FormValue("clusterRef"))
-	if err != nil {
-		orgFail(w, http.StatusBadRequest, err.Error())
-		return
-	}
 	name, err := randomID("org-", 4)
 	if err != nil {
 		writeDashboardUnavailable(w)
@@ -215,7 +189,7 @@ func (s *Server) handleOrgCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	org := &geassv1alpha1.GeassOrganization{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: systemNamespace},
-		Spec:       geassv1alpha1.GeassOrganizationSpec{DisplayName: displayName, IdPID: idpID, ClusterRef: clusterRef},
+		Spec:       geassv1alpha1.GeassOrganizationSpec{DisplayName: displayName, IdPID: idpID},
 	}
 	if err := s.applyOrgPolicyForm(r.Context(), r, org, orgs); err != nil {
 		var refused userError
@@ -300,13 +274,6 @@ func (s *Server) handleOrgUpdate(w http.ResponseWriter, r *http.Request, name st
 		}
 		if formHasValue(r, "suspended") {
 			org.Spec.Suspended = r.FormValue("suspended") == "on" || r.FormValue("suspended") == boolTrue
-		}
-		if formHasValue(r, "clusterRef") {
-			ref, err := s.clusterRefFrom(r, r.FormValue("clusterRef"))
-			if err != nil {
-				return userError{http.StatusBadRequest, err.Error()}
-			}
-			org.Spec.ClusterRef = ref
 		}
 		return s.applyOrgPolicyForm(r.Context(), r, org, orgs)
 	})

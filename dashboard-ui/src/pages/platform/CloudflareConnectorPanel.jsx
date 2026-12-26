@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { action } from "@/lib/api";
-import { canMutate, useBootstrap } from "@/lib/dashboard";
+import { canMutate, isHosted, useBootstrap } from "@/lib/dashboard";
 import { alertUser, alertError } from "@/lib/notify";
 import { Button, Field, FormStack, Input, KeyValueTable, Select } from "@/components/geass-ui";
 import { SettingsDivider, SettingsFormActions, SettingsPanel } from "@/layout/SettingsShell";
@@ -28,15 +28,20 @@ function shortId(value) {
   return `${text.slice(0, 8)}…${text.slice(-4)}`;
 }
 
+const TUNNEL = "cloudflare-tunnel";
+
 export function CloudflareConnectorPanel({ reload, info, inSheet = false }) {
   const { data } = useBootstrap();
   const queryClient = useQueryClient();
   const connected = Boolean(info?.connected);
   const ready = Boolean(info?.ready);
+  const hosted = isHosted(data);
   const [values, setValues] = useState({
     apiToken: "",
     accountId: info?.accountId || "",
     zoneId: info?.zoneId || "",
+    exposure: info?.exposure || "ingress",
+    address: info?.address || "",
   });
   const [zones, setZones] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -54,6 +59,10 @@ export function CloudflareConnectorPanel({ reload, info, inSheet = false }) {
     if (info?.accountId) setValues((prev) => ({ ...prev, accountId: info.accountId }));
     if (info?.zoneId) setValues((prev) => ({ ...prev, zoneId: info.zoneId }));
   }, [info?.accountId, info?.zoneId]);
+
+  useEffect(() => {
+    setValues((prev) => ({ ...prev, exposure: info?.exposure || "ingress", address: info?.address || "" }));
+  }, [info?.exposure, info?.address]);
 
   useEffect(() => {
     if (info?.zones?.length) setZones(info.zones);
@@ -127,6 +136,10 @@ export function CloudflareConnectorPanel({ reload, info, inSheet = false }) {
         return;
       }
       const payload = { accountId, zoneId, zoneName };
+      if (hosted) {
+        payload.exposure = values.exposure;
+        payload.address = values.exposure === TUNNEL ? "" : values.address.trim();
+      }
       if (zonesForSave.length > 0) {
         payload.zonesJson = JSON.stringify(
           zonesForSave.map((zone) => ({ id: zone.id, name: zone.name })),
@@ -175,26 +188,44 @@ export function CloudflareConnectorPanel({ reload, info, inSheet = false }) {
     }
   };
 
-  const summaryItems = [{ label: "Status", value: ready ? "Connected — tunnel active" : "Pending — finishing setup" }];
+  const readyLabel = hosted ? "Connected" : "Connected — tunnel active";
+  const summaryItems = [{ label: "Status", value: ready ? readyLabel : "Pending — finishing setup" }];
   if (zoneDomain) {
     summaryItems.push({ label: "DNS zone", value: zoneDomain });
+  }
+  if (hosted) {
+    const tunnel = info?.exposure === TUNNEL;
+    summaryItems.push({ label: "Publish services with", value: tunnel ? "Cloudflare Tunnel" : "DNS records" });
+    if (!tunnel) summaryItems.push({ label: "Server IP address", value: info?.address || info?.detectedAddress || "—" });
   }
   if (info?.zoneId) {
     summaryItems.push({ label: "Zone ID", value: info.zoneId });
   }
-  if (info?.tunnelId) {
+  if (info?.tunnelId && (!hosted || info.exposure === TUNNEL)) {
     summaryItems.push({ label: "Tunnel ID", value: info.tunnelId });
   }
+
+  const cancelEditing = () => {
+    setEditing(false);
+    setValues({
+      apiToken: "",
+      accountId: info?.accountId || "",
+      zoneId: info?.zoneId || "",
+      exposure: info?.exposure || "ingress",
+      address: info?.address || "",
+    });
+  };
 
   const setupForm = (
     <FormStack className="rw-rail-form rw-cf-form" onSubmit={submit}>
       <Field label="API token">
         <Input
           type="password"
+          aria-label="API token"
           value={values.apiToken}
           onChange={(event) => setValues({ ...values, apiToken: event.target.value })}
           autoComplete="off"
-          placeholder="Paste token from Cloudflare"
+          placeholder={connected && hosted ? "Leave empty to keep the current token" : "Paste token from Cloudflare"}
         />
       </Field>
 
@@ -210,6 +241,7 @@ export function CloudflareConnectorPanel({ reload, info, inSheet = false }) {
         <Field label="DNS zone">
           <Select
             required
+            aria-label="DNS zone"
             value={values.zoneId}
             onChange={(event) => {
               const nextZoneId = event.target.value;
@@ -233,13 +265,36 @@ export function CloudflareConnectorPanel({ reload, info, inSheet = false }) {
         </Field>
       ) : null}
 
+      {hosted ? (
+        <>
+          <Field label="Publish services with">
+            <Select aria-label="Publish services with" value={values.exposure} onChange={(event) => setValues({ ...values, exposure: event.target.value })}>
+              <option value="ingress">DNS records</option>
+              <option value={TUNNEL}>Cloudflare Tunnel</option>
+            </Select>
+          </Field>
+          {values.exposure === TUNNEL ? null : (
+            <Field label="Server IP address">
+              <Input
+                aria-label="Server IP address"
+                value={values.address}
+                onChange={(event) => setValues({ ...values, address: event.target.value })}
+                autoComplete="off"
+                placeholder={info?.detectedAddress || "203.0.113.10"}
+              />
+            </Field>
+          )}
+          <p className="rw-settings-section-desc">Each service without a domain gets a public one in this zone.</p>
+        </>
+      ) : null}
+
       <SettingsFormActions>
         {connected && editing ? (
           <>
-            <Button type="button" variant="outline" onClick={() => { setEditing(false); setValues((prev) => ({ ...prev, apiToken: "" })); }}>
+            <Button type="button" variant="outline" onClick={cancelEditing}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!canMutate(data) || saving || !values.apiToken.trim()}>
+            <Button type="submit" disabled={!canMutate(data) || saving || (!hosted && !values.apiToken.trim())}>
               {saving ? "Saving…" : "Save changes"}
             </Button>
           </>
@@ -260,7 +315,9 @@ export function CloudflareConnectorPanel({ reload, info, inSheet = false }) {
             <span className={`rw-integration-status is-${connectionStatus}`}>
               {ready ? "Connected" : "Pending"}
             </span>
-            {!ready ? <p className="rw-cf-connected-lead">Creating the tunnel and DNS records.</p> : null}
+            {info?.message || !ready ? (
+              <p className="rw-cf-connected-lead">{info?.message || (hosted ? "Creating the DNS records." : "Creating the tunnel and DNS records.")}</p>
+            ) : null}
           </div>
 
           <SettingsPanel className="rw-cf-summary">
@@ -278,7 +335,7 @@ export function CloudflareConnectorPanel({ reload, info, inSheet = false }) {
                 {refreshing ? "Refreshing…" : "Refresh zones"}
               </Button>
               <Button type="button" variant="outline" disabled={!canMutate(data)} onClick={() => setEditing(true)}>
-                Update API token
+                {hosted ? "Change" : "Update API token"}
               </Button>
               <Button
                 type="button"
@@ -293,7 +350,7 @@ export function CloudflareConnectorPanel({ reload, info, inSheet = false }) {
             </div>
           ) : (
             <div className="rw-cf-update-block">
-              <h3 className="rw-settings-subtitle">Update credentials</h3>
+              <h3 className="rw-settings-subtitle">{hosted ? "Change the connection" : "Update credentials"}</h3>
               {setupForm}
             </div>
           )}
@@ -314,7 +371,9 @@ export function CloudflareConnectorPanel({ reload, info, inSheet = false }) {
           <SettingsPanel className="rw-cf-disconnect">
             <h3 className="rw-settings-subtitle">Disconnect Cloudflare</h3>
             <p className="rw-settings-section-desc">
-              Stops cloudflared and automatic DNS updates. Your Cloudflare account and tunnel are kept.
+              {hosted
+                ? "Geass stops updating DNS and stops the tunnel. The DNS records and the tunnel stay in Cloudflare."
+                : "Stops cloudflared and automatic DNS updates. Your Cloudflare account and tunnel are kept."}
             </p>
             <FormStack className="rw-rail-form rw-cf-disconnect-form">
               <Field label="Confirmation" description='Type "remove-cloudflare".'>

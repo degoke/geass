@@ -21,7 +21,7 @@ func TestACurrentCopyIsOneThatIsNotOlderThanTwoMissedOnes(t *testing.T) {
 		{Name: "etcd-snapshot-b", WrittenAt: snapshotNow.Add(-3 * time.Hour)},
 		{Name: "etcd-snapshot-c", WrittenAt: snapshotNow.Add(-15 * time.Hour)},
 	}
-	got := AssessEtcdSnapshots(copies, snapshotNow, snapshotNow.Add(-48*time.Hour))
+	got := AssessEtcdSnapshots(copies, EtcdSnapshotsTwiceDaily, snapshotNow, snapshotNow.Add(-48*time.Hour))
 	require.Equal(t, metav1.ConditionTrue, got.Status)
 	require.Equal(t, EtcdSnapshotsReasonCurrent, got.Reason)
 	require.Equal(t, "etcd-snapshot-b", got.Newest.Name, "the newest is the one that counts, wherever it is in the listing")
@@ -32,24 +32,42 @@ func TestACurrentCopyIsOneThatIsNotOlderThanTwoMissedOnes(t *testing.T) {
 
 func TestACopyThatStoppedArrivingIsStale(t *testing.T) {
 	// K3s sends one every 12 hours: the newest being a day and a half old means at least two did not arrive.
-	got := AssessEtcdSnapshots([]EtcdSnapshotCopy{{Name: "etcd-snapshot-a", WrittenAt: snapshotNow.Add(-36 * time.Hour)}}, snapshotNow, snapshotNow.Add(-72*time.Hour))
+	got := AssessEtcdSnapshots([]EtcdSnapshotCopy{{Name: "etcd-snapshot-a", WrittenAt: snapshotNow.Add(-36 * time.Hour)}}, EtcdSnapshotsTwiceDaily, snapshotNow, snapshotNow.Add(-72*time.Hour))
 	require.Equal(t, metav1.ConditionFalse, got.Status)
 	require.Equal(t, EtcdSnapshotsReasonStale, got.Reason)
 	require.Contains(t, got.Message, "36 hours old")
 	require.Contains(t, got.Message, "journalctl -u k3s")
 
-	just := AssessEtcdSnapshots([]EtcdSnapshotCopy{{Name: "x", WrittenAt: snapshotNow.Add(-EtcdSnapshotsStaleAfter)}}, snapshotNow, snapshotNow.Add(-72*time.Hour))
+	just := AssessEtcdSnapshots([]EtcdSnapshotCopy{{Name: "x", WrittenAt: snapshotNow.Add(-EtcdSnapshotsStaleAfter)}}, EtcdSnapshotsTwiceDaily, snapshotNow, snapshotNow.Add(-72*time.Hour))
 	require.Equal(t, EtcdSnapshotsReasonCurrent, just.Reason, "right at the limit is not past it")
 }
 
+func TestAManagementServerIsLateAfterThreeHours(t *testing.T) {
+	aged := func(age time.Duration) EtcdSnapshotsAssessment {
+		return AssessEtcdSnapshots([]EtcdSnapshotCopy{{Name: "x", WrittenAt: snapshotNow.Add(-age)}}, EtcdSnapshotsHourly, snapshotNow, snapshotNow.Add(-72*time.Hour))
+	}
+	require.Equal(t, EtcdSnapshotsReasonCurrent, aged(3*time.Hour).Reason)
+	late := aged(3*time.Hour + time.Minute)
+	require.Equal(t, EtcdSnapshotsReasonStale, late.Reason)
+	require.Contains(t, late.Message, "each hour")
+	require.Contains(t, late.Message, "etcd-snapshots enable", "a server from before the hourly schedule is late too, and this is what it needs")
+	require.Contains(t, late.Message, "journalctl -u k3s")
+	require.NotContains(t, late.Message, "twice a day")
+
+	waiting := AssessEtcdSnapshots(nil, EtcdSnapshotsHourly, snapshotNow, snapshotNow.Add(-time.Hour))
+	require.Equal(t, EtcdSnapshotsReasonWaiting, waiting.Reason)
+	require.NotContains(t, waiting.Message, "12:00")
+	require.Equal(t, EtcdSnapshotsReasonNoCopy, AssessEtcdSnapshots(nil, EtcdSnapshotsHourly, snapshotNow, snapshotNow.Add(-2*time.Hour)).Reason)
+}
+
 func TestAnEmptyBucketIsWaitedForUntilTheFirstCopyIsOverdue(t *testing.T) {
-	waiting := AssessEtcdSnapshots(nil, snapshotNow, snapshotNow.Add(-2*time.Hour))
+	waiting := AssessEtcdSnapshots(nil, EtcdSnapshotsTwiceDaily, snapshotNow, snapshotNow.Add(-2*time.Hour))
 	require.Equal(t, metav1.ConditionFalse, waiting.Status)
 	require.Equal(t, EtcdSnapshotsReasonWaiting, waiting.Reason)
 	require.Contains(t, waiting.Message, "k3s etcd-snapshot save", "a person can take one now instead of waiting for noon")
 	require.Nil(t, waiting.Newest)
 
-	overdue := AssessEtcdSnapshots(nil, snapshotNow, snapshotNow.Add(-EtcdSnapshotsFirstCopyWithin-time.Minute))
+	overdue := AssessEtcdSnapshots(nil, EtcdSnapshotsTwiceDaily, snapshotNow, snapshotNow.Add(-EtcdSnapshotsFirstCopyWithin-time.Minute))
 	require.Equal(t, EtcdSnapshotsReasonNoCopy, overdue.Reason)
 	require.Contains(t, overdue.Message, "etcd-snapshots enable", "the usual reason is that K3s was never told")
 	require.Contains(t, overdue.Message, "13 hours")
@@ -113,7 +131,7 @@ func TestTheCredentialsAreReadFromTheNamedSecretOrTheDefault(t *testing.T) {
 func TestNothingAMessageSaysCarriesTheKey(t *testing.T) {
 	copies := []EtcdSnapshotCopy{{Name: "etcd-snapshot-a", WrittenAt: snapshotNow.Add(-1 * time.Hour)}}
 	for _, got := range []EtcdSnapshotsAssessment{
-		AssessEtcdSnapshots(copies, snapshotNow, snapshotNow), AssessEtcdSnapshots(nil, snapshotNow, snapshotNow),
+		AssessEtcdSnapshots(copies, EtcdSnapshotsTwiceDaily, snapshotNow, snapshotNow), AssessEtcdSnapshots(nil, EtcdSnapshotsTwiceDaily, snapshotNow, snapshotNow),
 	} {
 		require.False(t, strings.Contains(got.Message, "ACCESS"))
 	}

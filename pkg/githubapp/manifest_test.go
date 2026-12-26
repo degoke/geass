@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
 func TestNewGeassAppManifest(t *testing.T) {
-	manifest := NewGeassAppManifest("https://geass.example.com/", "Geass Dev")
+	manifest := NewGeassAppManifest("https://geass.example.com/", "", "Geass Dev")
 	require.Equal(t, "Geass Dev", manifest.Name)
 	require.Equal(t, "https://geass.example.com", manifest.URL)
 	require.Equal(t, "https://geass.example.com/webhooks/github", manifest.HookAttributes.URL)
@@ -27,6 +28,10 @@ func TestNewGeassAppManifest(t *testing.T) {
 	require.Len(t, manifest.DefaultPermissions, 6, "nothing is asked for that Geass does not use")
 	require.Equal(t, []string{"push", "pull_request"}, manifest.DefaultEvents)
 
+	hosted := NewGeassAppManifest("https://console.example.com", "https://acme.example.com", "Geass-acme")
+	require.Equal(t, "https://acme.example.com/webhooks/github", hosted.HookAttributes.URL)
+	require.Equal(t, "https://console.example.com/github/callback", hosted.CallbackURLs[0])
+
 	raw, err := ManifestJSON(manifest)
 	require.NoError(t, err)
 	require.Contains(t, raw, `"name":"Geass Dev"`)
@@ -35,7 +40,7 @@ func TestNewGeassAppManifest(t *testing.T) {
 // The permissions the manifest asks for and the ones an existing app is checked against are the same list: a
 // permission added to one and not the other would be asked of new apps and never reported missing on old ones.
 func TestTheManifestAsksForExactlyWhatTheTestGitHubAppCheckLooksFor(t *testing.T) {
-	asked := NewGeassAppManifest("https://geass.example.com", "Geass").DefaultPermissions
+	asked := NewGeassAppManifest("https://geass.example.com", "", "Geass").DefaultPermissions
 	needed := map[string]string{}
 	for _, need := range NeededPermissions {
 		needed[need.Key] = need.Level
@@ -46,6 +51,8 @@ func TestTheManifestAsksForExactlyWhatTheTestGitHubAppCheckLooksFor(t *testing.T
 func TestDefaultGeassAppNameIsInstanceSpecific(t *testing.T) {
 	require.Equal(t, "Geass-adegoke-xyz", DefaultGeassAppName("https://geass.adegoke.xyz"))
 	require.NotEqual(t, "Geass", DefaultGeassAppName("https://geass.adegoke.xyz"))
+	require.Equal(t, "Geass-acme-labs-16-171-149-15-ssli", DefaultGeassAppName("https://acme-labs.16-171-149-15.sslip.io"))
+	require.LessOrEqual(t, len(DefaultGeassAppName("https://"+strings.Repeat("a", 60)+".example.com")), 34)
 }
 
 func TestConvertManifestCode(t *testing.T) {

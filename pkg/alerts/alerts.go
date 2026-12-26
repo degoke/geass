@@ -72,13 +72,14 @@ var Kinds = []Kind{
 	{geassv1alpha1.AlertBuildFailed, "Build failed", "A build of a repository service failed."},
 	{geassv1alpha1.AlertDeployFailed, "Deploy failed", "A service, function, database or bucket could not be deployed and Geass gave up on it."},
 	{geassv1alpha1.AlertServiceDown, "Service down", "A service that should be running has had no ready replica for five minutes."},
-	{geassv1alpha1.AlertBackupFailed, "Backups failing", "A database's backups are failing, so recent changes may not be recoverable."},
+	{geassv1alpha1.AlertBackupFailed, "Backups failing", "A database's backups are failing, or their storage is not working, so recent changes may not be recoverable."},
+	{geassv1alpha1.AlertBackupMissing, "No backup storage", "A database has backups on, and no storage is chosen for them."},
 	{geassv1alpha1.AlertNodeUnhealthy, "Node not ready", "A node of the cluster is not ready, or could not be set up."},
+	{geassv1alpha1.AlertNodeMemory, "Low memory", "A node is nearly out of memory."},
 	{geassv1alpha1.AlertWorkloadCrashLooping, "Crash loop", "A pod keeps crashing and being restarted."},
 	{geassv1alpha1.AlertStorageFilling, "Storage filling", "A volume or a node's disk is nearly full."},
 	{geassv1alpha1.AlertStorageFailing, "Storage failing", "A node's disk has gone read-only, or a volume has lost a copy of its data or cannot be read."},
 	{geassv1alpha1.AlertClusterIssue, "Cluster problem", "A cluster upgrade stopped, certificates cannot be issued, network policies are not enforced, copies of the cluster's state have stopped reaching their bucket, or the operator is not doing its work."},
-	{geassv1alpha1.AlertAbuseSuspected, "Abuse suspected", "The abuse detection (spec.tenancy.abuse) suspects a service of an organization of abusing the platform's machines, such as by mining. A signal, not proof."},
 }
 
 // ValidKind reports whether id is a kind a channel can subscribe to.
@@ -150,10 +151,9 @@ func (c Config) Channel(id string) (Channel, bool) {
 }
 
 // PlatformKind is whether an alert is for the platform's administrators alone: one about the platform's own machines and
-// services, which belong to no project and so to no organization, and a suspicion of abuse, which is not for the
-// organization it is about.
+// services, which belong to no project and so to no organization.
 func PlatformKind(id string) bool {
-	return id == geassv1alpha1.AlertNodeUnhealthy || id == geassv1alpha1.AlertClusterIssue || id == geassv1alpha1.AlertAbuseSuspected
+	return id == geassv1alpha1.AlertNodeUnhealthy || id == geassv1alpha1.AlertNodeMemory || id == geassv1alpha1.AlertClusterIssue
 }
 
 // OrgKinds are the kinds of alert an organization's channel can hear about: those about a project.

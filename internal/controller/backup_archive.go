@@ -15,6 +15,7 @@ import (
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 	"github.com/degoke/geass/pkg/cloud"
 	"github.com/degoke/geass/pkg/platform"
+	"github.com/degoke/geass/pkg/webhooks"
 )
 
 // backupStorageAPI is the slice of the AWS client that backups use. Tests substitute it.
@@ -28,22 +29,51 @@ type backupStorageAPI interface {
 	PutObject(bucket, key string, body []byte) error
 }
 
-// backupStorageFactory builds a storage client from AWS credentials.
-type backupStorageFactory func(accessKey, secretKey, region string) backupStorageAPI
+// backupAccess is a credential for a bucket and where the bucket is. endpoint is the https address of an S3-compatible
+// storage, and empty for AWS.
+type backupAccess struct {
+	accessKey, secretKey, region, endpoint string
+}
+
+// backupStorageFactory builds a storage client from a credential.
+type backupStorageFactory func(access backupAccess) backupStorageAPI
 
 func awsBackupStorageFactory(httpClient *http.Client) backupStorageFactory {
-	return func(accessKey, secretKey, region string) backupStorageAPI {
-		client := &cloud.AWSClient{HTTP: httpClient, AccessKey: accessKey, SecretKey: secretKey, Region: region}
-		if standInS3Endpoint != "" {
+	return func(access backupAccess) backupStorageAPI {
+		client := &cloud.AWSClient{HTTP: httpClient, AccessKey: access.accessKey, SecretKey: access.secretKey, Region: access.region}
+		switch {
+		case access.endpoint != "":
+			// A person typed this address in, so the client refuses one inside the cluster or on a private network.
+			client.Endpoint, client.HTTP = access.endpoint, storageEndpointHTTP
+		case standInS3Endpoint != "":
 			client.Endpoint = "http://" + standInS3Endpoint
 		}
 		return client
 	}
 }
 
+// storageEndpointHTTP is the client for S3-compatible storages.
+var storageEndpointHTTP = webhooks.NewHTTPClient()
+
+// backupAccessOf reads a bucket's credential from its Secret.
+func backupAccessOf(secret *corev1.Secret) backupAccess {
+	return backupAccess{
+		accessKey: secretValue(secret, platform.BackupSecretKeyAccessKeyID),
+		secretKey: secretValue(secret, platform.BackupSecretKeySecretAccessKey),
+		region:    secretValue(secret, platform.BackupSecretKeyRegion),
+		endpoint:  secretValue(secret, platform.BackupSecretKeyEndpoint),
+	}
+}
+
 // standInS3Endpoint is the host and port of an S3 server that stands in for AWS, and is empty everywhere but in a
 // build made for testing against one (see backup_standin.go). A bucket is always AWS's in a release.
 var standInS3Endpoint string
+
+// storageEndpointURL is the address the database operators are told: the storage's own, the stand-in's in a build made for
+// testing, and "" for AWS.
+func storageEndpointURL(endpoint string) string {
+	return firstNonEmpty(endpoint, standInS3URL())
+}
 
 // standInS3URL is the stand-in's address as the Postgres operator is told it, and "" in a release, where the operator
 // uses AWS's own.
@@ -54,23 +84,19 @@ func standInS3URL() string {
 	return "http://" + standInS3Endpoint
 }
 
-// backupObjectBaseURL is the address a snapshot's key is appended to: AWS's, or in a build made for testing the
-// stand-in's, which is addressed by path.
-func backupObjectBaseURL(bucket, region string) string {
-	if url := standInS3URL(); url != "" {
-		return url + "/" + bucket
+// backupObjectBaseURL is the address a snapshot's key is appended to. A storage that is not AWS is addressed by path,
+// which every S3-compatible one accepts.
+func backupObjectBaseURL(storage geassv1alpha1.GeassBackupStorage) string {
+	if url := storageEndpointURL(storage.Endpoint); url != "" {
+		return url + "/" + storage.Bucket
 	}
-	return platform.BackupObjectBaseURL(bucket, region)
+	return platform.BackupObjectBaseURL(storage.Bucket, storage.Region)
 }
 
-// awsConnection is a project's AWS credentials, resolved from one of its cloud connections.
-type awsConnection struct {
-	accessKey, secretKey, region string
-}
-
-// resolveAWSConnection reads an AWS cloud connection that belongs to the project. regionOverride
-// wins over the connection's own region, which wins over the default.
-func resolveAWSConnection(ctx context.Context, c client.Reader, project, name, regionOverride string) (*awsConnection, error) {
+// resolveBackupConnection reads the connection that a project's backup storage names. The storage's own region and
+// endpoint win over the connection's.
+func resolveBackupConnection(ctx context.Context, c client.Reader, project string, storage geassv1alpha1.GeassBackupStorage) (*backupAccess, error) {
+	name := storage.ConnectionRef.Name
 	connection := &geassv1alpha1.GeassCloudConnection{}
 	if err := c.Get(ctx, client.ObjectKey{Name: name, Namespace: platform.SystemNamespace}, connection); err != nil {
 		return nil, fmt.Errorf("cloud connection %q is unavailable", name)
@@ -78,20 +104,29 @@ func resolveAWSConnection(ctx context.Context, c client.Reader, project, name, r
 	if err := platform.ValidateCloudConnectionForProject(ctx, c, *connection, project); err != nil {
 		return nil, err
 	}
-	if connection.Spec.Provider != geassv1alpha1.CloudProviderAWS {
-		return nil, platform.UserError("Backups need an AWS connection")
+	endpoint := ""
+	switch connection.Spec.Provider {
+	case geassv1alpha1.CloudProviderAWS:
+	case geassv1alpha1.CloudProviderS3:
+		if endpoint = firstNonEmpty(storage.Endpoint, connection.Spec.Endpoint); endpoint == "" {
+			return nil, platform.Userf("Connection %q has no storage address", name)
+		}
+	default:
+		return nil, platform.UserError("Backups need an AWS or S3-compatible connection")
 	}
 	secret := &corev1.Secret{}
 	if err := c.Get(ctx, client.ObjectKey{Name: connection.Spec.SecretRef.Name, Namespace: platform.SystemNamespace}, secret); err != nil {
 		return nil, fmt.Errorf("credentials for cloud connection %q are unavailable", name)
 	}
-	resolved := &awsConnection{
+	resolved := &backupAccess{
 		accessKey: secretValue(secret, platform.SecretKeyAccessKeyID),
 		secretKey: secretValue(secret, platform.SecretKeySecretAccessKey),
-		region:    firstNonEmpty(regionOverride, connection.Spec.Region, secretValue(secret, platform.SecretKeyRegion), "us-east-1"),
+		region: firstNonEmpty(storage.Region, connection.Spec.Region, secretValue(secret, platform.SecretKeyRegion),
+			platform.S3EndpointRegion(endpoint)),
+		endpoint: endpoint,
 	}
 	if resolved.accessKey == "" || resolved.secretKey == "" {
-		return nil, fmt.Errorf("AWS access key and secret key are required on cloud connection %q", name)
+		return nil, fmt.Errorf("access key and secret key are required on cloud connection %q", name)
 	}
 	return resolved, nil
 }

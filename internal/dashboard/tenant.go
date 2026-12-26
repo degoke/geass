@@ -32,6 +32,11 @@ type Tenant struct {
 	// Project, when it is set, narrows the tenant to that one project of the organization. A project's API token
 	// acts for it.
 	Project string
+	// Everyone is every organization's projects, and those that belong to none. It is what a token of the platform that is
+	// limited to projects acts for: the platform's settings are not for it, so it is not Platform.
+	Everyone bool
+	// limit, when it is set, narrows the tenant to the projects and environments of a scoped token.
+	limit *tenantLimit
 }
 
 type tenantContextKey struct{}
@@ -63,13 +68,20 @@ func isPlatformContext(ctx context.Context) bool {
 
 // sees is whether the tenant is allowed to know the project exists.
 func (t Tenant) sees(project *geassv1alpha1.GeassProject) bool {
-	return t.seesOwner(project.Spec.Org, project.Spec.Workspace, project.Name)
+	return t.seesOwner(project.Spec.Org, project.Spec.Workspace, project.Name, createdByToken(project))
 }
 
-// seesOwner is sees for a project that is known by its organization, workspace and name, which is how an event names it.
-func (t Tenant) seesOwner(org, workspace, project string) bool {
+// seesOwner is sees for a project that is known by its organization, workspace and name, and the token that made it, which
+// is how an event names it.
+func (t Tenant) seesOwner(org, workspace, project, createdBy string) bool {
 	if t.Platform {
 		return true
+	}
+	if !t.limit.reaches(project, createdBy) {
+		return false
+	}
+	if t.Everyone {
+		return t.limit != nil
 	}
 	if t.Org == "" || org != t.Org {
 		return false
@@ -82,12 +94,12 @@ func (t Tenant) seesOwner(org, workspace, project string) bool {
 
 // seesOrgOwned is whether the tenant may know an object that belongs to an organization as a whole exists. The people of
 // the organization do, in whichever workspace they work, since the objects are what its projects use. A project's own token
-// does not: it reaches what is its own.
+// does not, nor one that is limited to projects: it reaches what is its own.
 func (t Tenant) seesOrgOwned(org string) bool {
 	if t.Platform {
 		return true
 	}
-	return t.Org != "" && org == t.Org && t.Project == ""
+	return t.Org != "" && org == t.Org && t.Project == "" && t.limit == nil
 }
 
 // managesOrgOwned is whether the tenant may change an object that belongs to an organization as a whole. That is for
@@ -156,7 +168,7 @@ func classOf(obj runtime.Object) kindClass {
 	case *geassv1alpha1.GeassProject, *geassv1alpha1.GeassApp, *geassv1alpha1.GeassDatabase, *geassv1alpha1.GeassObjectStore,
 		*geassv1alpha1.GeassLogicalDatabase, *geassv1alpha1.GeassBuild, *geassv1alpha1.GeassDeployment,
 		*geassv1alpha1.GeassConsoleSession, *geassv1alpha1.GeassGitHubConnection, *geassv1alpha1.GeassBackupArchive,
-		*geassv1alpha1.GeassCloudConnection, *geassv1alpha1.GeassNetworkLog:
+		*geassv1alpha1.GeassCloudConnection:
 		return kindProjectOwned
 	case *geassv1alpha1.GeassCluster, *geassv1alpha1.GeassNode, *geassv1alpha1.GeassPlatformConfig,
 		*geassv1alpha1.GeassHAReadiness, *geassv1alpha1.GeassOrganization:
@@ -171,7 +183,7 @@ func classOfList(list runtime.Object) kindClass {
 	case *geassv1alpha1.GeassProjectList, *geassv1alpha1.GeassAppList, *geassv1alpha1.GeassDatabaseList, *geassv1alpha1.GeassObjectStoreList,
 		*geassv1alpha1.GeassLogicalDatabaseList, *geassv1alpha1.GeassBuildList, *geassv1alpha1.GeassDeploymentList,
 		*geassv1alpha1.GeassConsoleSessionList, *geassv1alpha1.GeassGitHubConnectionList, *geassv1alpha1.GeassBackupArchiveList,
-		*geassv1alpha1.GeassCloudConnectionList, *geassv1alpha1.GeassNetworkLogList:
+		*geassv1alpha1.GeassCloudConnectionList:
 		return kindProjectOwned
 	case *geassv1alpha1.GeassClusterList, *geassv1alpha1.GeassNodeList, *geassv1alpha1.GeassPlatformConfigList,
 		*geassv1alpha1.GeassHAReadinessList, *geassv1alpha1.GeassOrganizationList:
@@ -206,8 +218,6 @@ func ownerOf(obj runtime.Object) owner {
 		return ownedBy(o.Spec.Project)
 	case *geassv1alpha1.GeassCloudConnection:
 		return ownedByProjectOrOrg(o.Spec.Project, o.Spec.Org)
-	case *geassv1alpha1.GeassNetworkLog:
-		return ownedBy(o.Spec.Project)
 	case *geassv1alpha1.GeassGitHubConnection:
 		// The connection has no project of its own; the dashboard names it after the project that made it.
 		if project, ok := strings.CutSuffix(o.Name, githubConnectionSuffix); ok {
@@ -308,7 +318,7 @@ func (c *tenantClient) allows(ctx context.Context, tenant Tenant, obj client.Obj
 		}
 		return false, err
 	}
-	return tenant.sees(&project), nil
+	return tenant.sees(&project) && tenant.allowsEnvironment(project.Name, obj, write), nil
 }
 
 // zero empties an object that was read and then found not to be the tenant's, so no part of it is left in the caller.
@@ -396,7 +406,7 @@ func (c *tenantClient) List(ctx context.Context, list client.ObjectList, opts ..
 			if err != nil {
 				return err
 			}
-			if visible {
+			if visible && tenant.allowsEnvironment(who.project, item, false) {
 				kept = append(kept, item)
 			}
 		}
@@ -407,6 +417,19 @@ func (c *tenantClient) List(ctx context.Context, list client.ObjectList, opts ..
 // stampProject makes a project an organization creates its own: the organization is the tenant's and cannot be another's,
 // and the workspace is the tenant's when it works in one.
 func (c *tenantClient) stampProject(tenant Tenant, project *geassv1alpha1.GeassProject) error {
+	delete(project.Annotations, platform.AnnotationCreatedByToken)
+	if tenant.limit != nil {
+		if tenant.limit.createdBy == "" {
+			return c.denied(project, errors.New("a token that is limited to projects cannot create one"))
+		}
+		if project.Annotations == nil {
+			project.Annotations = map[string]string{}
+		}
+		project.Annotations[platform.AnnotationCreatedByToken] = tenant.limit.createdBy
+	}
+	if tenant.Everyone {
+		return nil
+	}
 	if tenant.Org == "" {
 		return c.denied(project, errors.New("no organization to make the project in"))
 	}
@@ -484,6 +507,12 @@ func (c *tenantClient) authorizeChange(ctx context.Context, tenant Tenant, obj c
 		if tenant.Workspace != "" && after.Spec.Workspace != before.Spec.Workspace {
 			return c.denied(obj, errors.New("a project cannot be moved out of the workspace it is in"))
 		}
+		if createdByToken(after) != createdByToken(before) {
+			return c.denied(obj, errors.New("which token made a project cannot be changed"))
+		}
+		if !tenant.allowsProjectChange(before, after) {
+			return c.denied(obj, errPartOfProject)
+		}
 	}
 	if visible, err := c.allows(ctx, tenant, obj, true); err != nil {
 		return err
@@ -542,6 +571,11 @@ func (c *tenantClient) Delete(ctx context.Context, obj client.Object, opts ...cl
 	if scoped {
 		if err := c.authorizeChange(ctx, tenant, obj); err != nil {
 			return err
+		}
+		if project, ok := obj.(*geassv1alpha1.GeassProject); ok {
+			if _, all := tenant.limit.environments(project.Name); !all {
+				return c.denied(obj, errPartOfProject)
+			}
 		}
 	}
 	return c.Client.Delete(ctx, obj, opts...)

@@ -83,6 +83,9 @@ func alertRules() *monitoringv1.PrometheusRule {
 	// node by its address, so its name is joined from node_uname_info, which is what the node's other alerts are named by.
 	nodeFree := `min by (instance) (node_filesystem_avail_bytes{fstype=~"ext4|xfs|btrfs|zfs"} / node_filesystem_size_bytes{fstype=~"ext4|xfs|btrfs|zfs"})`
 
+	// A node's free memory as a fraction of its size. A node stops pods when 5% or less is left (platform.NodeReserveFor).
+	nodeMemoryFree := `max by (instance) (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)`
+
 	// A node's disk that has gone read-only, which is what the kernel does to a filesystem that has met errors it cannot go on
 	// past: a failing disk, or a corrupted filesystem. Only the places that hold the system and its data are looked at: a
 	// read-only mount of a file or a firmware partition is somebody's choice.
@@ -111,14 +114,15 @@ func alertRules() *monitoringv1.PrometheusRule {
 						"Deploy failed", where, "Geass gave up on deploying this after repeated errors. Open it in the dashboard, fix what it says, then save or redeploy to try again."),
 					problem("GeassServiceDown", geassv1alpha1.AlertServiceDown, "5m",
 						"Service down", where, "No replica of this service has been ready for five minutes."),
-					problem("GeassBackupsFailing", geassv1alpha1.AlertBackupFailed, "",
-						"Backups failing", where, "This database's backups are failing, so its recent changes may not be recoverable. Open it in the dashboard to see why."),
+					// Storage that was set up a moment ago can refuse its new key for a short time.
+					problem("GeassBackupsFailing", geassv1alpha1.AlertBackupFailed, "5m",
+						"Backups failing", where, "This database's backups are failing, or their storage is not working, so its recent changes may not be recoverable. Open it in the dashboard to see why."),
+					problem("GeassBackupStorageMissing", geassv1alpha1.AlertBackupMissing, "1h",
+						"No backup storage", where, "This database has backups on, and no storage is chosen for them, so nothing is backed up. Open it in the dashboard and choose where its backups are stored."),
 					problem("GeassNodeNotReady", geassv1alpha1.AlertNodeUnhealthy, "5m",
 						"Node not ready", `{{ $labels.resource }}`, "This node has not been ready for five minutes, or could not be set up. Workloads on it are not running."),
 					problem("GeassClusterProblem", geassv1alpha1.AlertClusterIssue, "10m",
 						"Cluster problem", cluster, "Open the cluster page in the dashboard for the details."),
-					problem("GeassAbuseSuspected", geassv1alpha1.AlertAbuseSuspected, "",
-						"Abuse suspected", `{{ $labels.resource }} ({{ $labels.detail }})`, "Geass's abuse detection suspects this service of an organization of abusing the platform's machines, such as by mining. It is a signal, not proof: read the evidence (GET /api/v1/abuse/suspects), then clear or release it."),
 				},
 			},
 			{
@@ -137,6 +141,9 @@ func alertRules() *monitoringv1.PrometheusRule {
 					kubernetes("GeassNodeDiskFilling", geassv1alpha1.AlertStorageFilling, "warning", "node", "15m",
 						`label_replace(label_replace((`+nodeFree+` < 0.10) * on (instance) group_left (nodename) max by (instance, nodename) (node_uname_info), "resource", "$1", "nodename", "(.+)"), "path", "/cluster", "instance", ".*")`,
 						"Storage filling", `{{ $labels.resource }}`, "A disk of this node is more than 90% full. Free some space, or the node will start failing."),
+					kubernetes("GeassNodeMemoryLow", geassv1alpha1.AlertNodeMemory, "warning", "node", "10m",
+						`label_replace(label_replace((`+nodeMemoryFree+` < 0.10) * on (instance) group_left (nodename) max by (instance, nodename) (node_uname_info), "resource", "$1", "nodename", "(.+)"), "path", "/cluster", "instance", ".*")`,
+						"Low memory", `{{ $labels.resource }}`, "Less than 10% of this node's memory is free. If it runs out, the services that use more than they reserve restart first. Move a service to another node, lower what services use, or add a node."),
 					kubernetes("GeassNodeDiskReadOnly", geassv1alpha1.AlertStorageFailing, "critical", "node", "2m",
 						`label_replace(label_replace((`+nodeReadOnly+`) * on (instance) group_left (nodename) max by (instance, nodename) (node_uname_info), "resource", "$1", "nodename", "(.+)"), "path", "/cluster", "instance", ".*")`,
 						"Storage failing", `{{ $labels.resource }}`, "A disk of this node has gone read-only, which is what the system does to a disk that is failing or a filesystem that is corrupted. What writes to it fails. Look at `dmesg` on the machine, and move what matters to another node."),

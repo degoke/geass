@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Plus } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Server } from "lucide-react";
 import { action } from "@/lib/api";
 import { notify } from "@/lib/notify";
 import {
@@ -14,6 +14,7 @@ import {
   useProviders,
   useRefreshCompute,
 } from "@/lib/compute";
+import { ConnectorCard } from "@/components/ConnectorCard";
 import { Badge, Button, Checkbox, Field, FormStack, Input, Muted, Select, Textarea } from "@/components/geass-ui";
 import { Alert, ConfirmDelete, Optional, Required } from "@/components/compute/ComputeBits";
 import { SettingsFormActions, SettingsSection, SettingsSheet } from "@/layout/SettingsShell";
@@ -23,9 +24,31 @@ const EXTRA_PURPOSES = ["Storage", "Database"];
 /** What a connection is for, as people say it. The API's words are Compute, Storage and Database. */
 const PURPOSE_LABEL = { Compute: "Servers", Storage: "Buckets", Database: "Databases" };
 
+/** PlanetScale is not a server cloud, so the providers list does not have it. Its only credential is the token. */
+const PLANETSCALE = {
+  id: "PlanetScale",
+  label: "PlanetScale",
+  noRegion: true,
+  fields: [{ key: "token", label: "Service token", secret: true }],
+};
+
+/** A storage for backups is not a server cloud either. Its address cannot change: the backups are there. */
+const S3_STORAGE = {
+  id: "S3",
+  label: "S3-compatible storage",
+  noRegion: true,
+  fields: [{ key: "accessKeyId", label: "Access key ID" }, { key: "secretAccessKey", label: "Secret access key", secret: true }],
+};
+
+/** The provider whose form edits a connection. */
+function editableProvider(providers, id) {
+  return providerOf(providers, id) || [PLANETSCALE, S3_STORAGE].find((provider) => provider.id === id);
+}
+
 /** The cloud's name. Amazon's machine driver is called Amazon EC2, which a connection for buckets and databases is not. */
 function cloudLabel(providers, connection) {
   if (connection.provider === "AWS" && !(connection.purposes || []).includes("Compute")) return "AWS";
+  if (connection.provider === S3_STORAGE.id) return S3_STORAGE.label;
   return providerLabel(providers, connection.provider);
 }
 
@@ -34,10 +57,9 @@ function cloudLabel(providers, connection) {
  * each, secret ones as password boxes that are never filled in again. Changing a connection sends only what was typed, so
  * one secret can be replaced without knowing the others.
  */
-function ConnectionForm({ providers, connection, existingNames, onDone, onCancel }) {
+function ConnectionForm({ providers, connection, provider: chosen, existingNames, onDone, onCancel }) {
   const editing = Boolean(connection);
-  const sorted = useMemo(() => [...providers].sort((a, b) => a.label.localeCompare(b.label)), [providers]);
-  const [providerId, setProviderId] = useState(connection?.provider || "");
+  const providerId = connection?.provider || chosen?.id || "";
   const [name, setName] = useState(connection?.name || "");
   const [nameTouched, setNameTouched] = useState(editing);
   const [region, setRegion] = useState(connection?.region || "");
@@ -46,7 +68,7 @@ function ConnectionForm({ providers, connection, existingNames, onDone, onCancel
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const refresh = useRefreshCompute();
-  const provider = providerOf(providers, providerId);
+  const provider = editableProvider(providers, providerId);
   // The form has one place for the connection's default region, whatever the cloud. A cloud that also keeps its region among its
   // credentials (Amazon does) would show a second box for it with the same name; the region the connection names is the one used.
   const credentialFields = (provider?.fields || []).filter((field) => field.key !== "region");
@@ -68,10 +90,6 @@ function ConnectionForm({ providers, connection, existingNames, onDone, onCancel
   const submit = async (event) => {
     event.preventDefault();
     setError("");
-    if (!provider) {
-      setError("Choose a cloud.");
-      return;
-    }
     const typed = {};
     credentialFields.forEach((field) => {
       const value = String(credentials[field.key] || "").trim();
@@ -123,21 +141,7 @@ function ConnectionForm({ providers, connection, existingNames, onDone, onCancel
 
   return (
     <FormStack onSubmit={submit} className="cp-form">
-      {!editing ? (
-        <Field label={<>Cloud<Required /></>} description={provider?.summary}>
-          <Select
-            value={providerId}
-            onChange={(event) => { setProviderId(event.currentTarget.value); setCredentials({}); setError(""); }}
-            aria-label="Cloud"
-            required
-          >
-            <option value="">Choose a cloud…</option>
-            {sorted.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </Select>
-        </Field>
-      ) : (
-        <p className="cp-subtitle">{provider?.label || connection.provider}. {provider?.summary || ""}</p>
-      )}
+      <p className="cp-subtitle">{editing ? `${provider?.label || connection.provider}. ` : ""}{provider?.summary || ""}</p>
       {!editing ? (
         <Field label={<>Name<Required /></>} description="Lowercase letters, numbers and hyphens.">
           <Input
@@ -154,15 +158,17 @@ function ConnectionForm({ providers, connection, existingNames, onDone, onCancel
       ) : null}
       {provider ? (
         <>
-          <Field label={<>Default region<Optional /></>} description={provider.regionHelp || "Used when a pool or server does not name a region."}>
-            <Input
-              value={region}
-              onChange={(event) => setRegion(event.currentTarget.value)}
-              autoComplete="off"
-              spellCheck={false}
-              aria-label="Default region"
-            />
-          </Field>
+          {provider.noRegion ? null : (
+            <Field label={<>Default region<Optional /></>} description={provider.regionHelp || "Used when a pool or server does not name a region."}>
+              <Input
+                value={region}
+                onChange={(event) => setRegion(event.currentTarget.value)}
+                autoComplete="off"
+                spellCheck={false}
+                aria-label="Default region"
+              />
+            </Field>
+          )}
           {credentialFields.map((field) => (
             <Field
               key={field.key}
@@ -230,6 +236,7 @@ function ConnectionCard({ connection, providers, scope, mutable, canEdit, verify
         <div className="cp-conn-title">
           <strong>{connection.name}</strong>
           <span className="cp-conn-cloud">{cloudLabel(providers, connection)}</span>
+          {providerOf(providers, connection.provider)?.experimental ? <Badge tone="warning">Experimental</Badge> : null}
           {(connection.purposes || []).map((purpose) => <Badge key={purpose}>{PURPOSE_LABEL[purpose] || purpose}</Badge>)}
         </div>
         {checking ? (
@@ -319,7 +326,7 @@ export function ConnectionList({ rows, mutable, scopeOf, empty }) {
               providers={providers}
               scope={scopeOf ? scopeOf(row) : undefined}
               mutable={mutable}
-              canEdit={Boolean(providerOf(providers, row.provider))}
+              canEdit={Boolean(editableProvider(providers, row.provider))}
               verifying={verifying === row.name}
               onVerify={() => verify(row)}
               onEdit={() => setEditing(row)}
@@ -365,44 +372,76 @@ export function ConnectionList({ rows, mutable, scopeOf, empty }) {
   );
 }
 
-/** Server clouds: the connections that let Geass create machines. They belong to the cluster. */
+const CLOUD_COPY = {
+  AWS: "EC2 servers in your AWS account.",
+  Hetzner: "Servers in a Hetzner Cloud project.",
+  DigitalOcean: "Droplets in your DigitalOcean account.",
+  Webhook: "Servers from your own machine service.",
+};
+
+function cloudStatus(rows) {
+  if (!rows.length) return "disconnected";
+  return rows.every((row) => row.available) ? "connected" : "pending";
+}
+
+/** Server clouds: the connections that let Geass create machines, a card for each cloud. They belong to the cluster. */
 export function CloudConnections({ mutable }) {
   const connections = useConnections();
   const providersQuery = useProviders();
-  const providers = providersQuery.data || [];
-  const [creating, setCreating] = useState(false);
+  const providers = [...(providersQuery.data || [])].sort((a, b) => Number(Boolean(a.experimental)) - Number(Boolean(b.experimental)) || a.label.localeCompare(b.label));
+  const [active, setActive] = useState("");
+  const [adding, setAdding] = useState(false);
   const rows = (connections.data || []).filter((row) => (row.purposes || []).includes("Compute"));
+  const rowsOf = (id) => rows.filter((row) => row.provider === id);
+  const provider = providerOf(providers, active);
+  const connected = rowsOf(active);
+  const failure = connections.error || providersQuery.error;
+  const open = (id) => { setAdding(false); setActive(id); };
+  const close = () => setActive("");
 
   return (
     <>
-      <SettingsSection
-        title="Server clouds"
-        flat
-        actions={mutable ? (
-          <Button type="button" leftSection={<Plus size={15} />} onClick={() => setCreating(true)} disabled={providersQuery.isPending}>
-            Connect a cloud
-          </Button>
+      <SettingsSection title="Server clouds" flat>
+        {failure ? <Alert tone="danger">{failure.message}</Alert> : null}
+        {!failure && (connections.isPending || providersQuery.isPending) ? <Muted size="sm">Loading clouds…</Muted> : null}
+        {!failure && connections.data && providersQuery.data ? (
+          <div className="rw-settings-connectors-grid">
+            {providers.map((item) => {
+              const status = cloudStatus(rowsOf(item.id));
+              return (
+                <ConnectorCard
+                  key={item.id}
+                  icon={Server}
+                  name={item.label}
+                  status={status}
+                  experimental={item.experimental}
+                  description={CLOUD_COPY[item.id] || "Servers that Geass creates."}
+                  actionLabel={status === "disconnected" ? "Configure" : "Manage"}
+                  onConfigure={() => open(item.id)}
+                />
+              );
+            })}
+          </div>
         ) : null}
-      >
-        {connections.isError ? <Alert tone="danger">{connections.error.message}</Alert> : null}
-        {connections.isPending ? <Muted size="sm">Loading connections…</Muted> : (
-          <ConnectionList rows={rows} mutable={mutable} empty="No server cloud connected." />
-        )}
       </SettingsSection>
 
-      <SettingsSheet opened={creating} onClose={() => setCreating(false)} title="Connect a server cloud">
-        {creating ? (
-          providersQuery.isError ? (
-            <Alert tone="danger">{providersQuery.error.message}</Alert>
-          ) : (
-            <ConnectionForm
-              key="new"
-              providers={providers}
-              existingNames={(connections.data || []).map((row) => row.name)}
-              onDone={() => setCreating(false)}
-              onCancel={() => setCreating(false)}
-            />
-          )
+      <SettingsSheet opened={Boolean(provider)} onClose={close} title={provider?.label || ""}>
+        {provider ? (
+          <div className="rw-settings-stack">
+            {connected.length ? <ConnectionList rows={connected} mutable={mutable} /> : null}
+            {!mutable ? (connected.length ? null : <Muted size="sm">Only admins can connect a cloud.</Muted>) : connected.length && !adding ? (
+              <Button variant="outline" onClick={() => setAdding(true)}>Connect another</Button>
+            ) : (
+              <ConnectionForm
+                key={provider.id}
+                providers={providers}
+                provider={provider}
+                existingNames={(connections.data || []).map((row) => row.name)}
+                onDone={() => setAdding(false)}
+                onCancel={connected.length ? () => setAdding(false) : close}
+              />
+            )}
+          </div>
         ) : null}
       </SettingsSheet>
     </>

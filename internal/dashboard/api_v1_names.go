@@ -24,6 +24,8 @@ const (
 	formProject     = "project"
 	formRegion      = "region"
 	formEnvironment = "environment"
+	formUsername    = "username"
+	formRole        = "role"
 
 	stateReady    = "ready"
 	statePending  = "pending"
@@ -37,6 +39,7 @@ const (
 	jsonBoolean = "boolean"
 	jsonInteger = "integer"
 	jsonArray   = "array"
+	jsonObject  = "object"
 	// jsonItems is the key a list is answered under.
 	jsonItems = "items"
 
@@ -60,5 +63,4 @@ const (
 	tagCompute   = "compute"
 	tagTemplates = "templates"
 	tagTokens    = "tokens"
-	tagGitHub    = "github"
 )

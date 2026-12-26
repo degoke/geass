@@ -433,6 +433,8 @@ func TestAnOrganizationCannotReachThePlatformsOwnRoutes(t *testing.T) {
 	for _, route := range []struct{ method, path string }{
 		{http.MethodGet, "/api/settings/auth"}, {http.MethodGet, "/api/settings/github"}, {http.MethodGet, "/api/settings/registry"},
 		{http.MethodGet, "/api/settings/cloudflare"}, {http.MethodGet, "/api/settings/alerts"},
+		{http.MethodGet, "/api/users"}, {http.MethodGet, "/api/v1/users"}, {http.MethodPost, "/api/users/create"}, {http.MethodPost, "/api/users/role"},
+		{http.MethodPost, "/api/users/password"}, {http.MethodPost, "/api/users/remove"}, {http.MethodPost, "/api/users/sign-out-all"},
 		{http.MethodPost, "/api/settings/domain/save"}, {http.MethodPost, "/api/settings/auth/mode"}, {http.MethodPost, "/api/settings/auth/clear"},
 		{http.MethodPost, "/api/settings/registry/save"}, {http.MethodPost, "/api/settings/alerts/channels"},
 		{http.MethodPost, "/api/nodes/worker-1/placement"}, {http.MethodPost, "/api/platform/default-region"},
@@ -442,7 +444,6 @@ func TestAnOrganizationCannotReachThePlatformsOwnRoutes(t *testing.T) {
 		{http.MethodPost, "/api/templates/create"}, {http.MethodPost, "/api/templates/x/delete"},
 		{http.MethodGet, "/api/orgs"}, {http.MethodPost, "/api/orgs/create"}, {http.MethodPost, "/api/settings/auth/tenancy"},
 		{http.MethodGet, "/api/cluster/metrics"}, {http.MethodGet, "/api/operator/metrics"}, {http.MethodGet, "/api/v1/nodes"},
-		{http.MethodGet, "/api/v1/usage/hours"}, {http.MethodGet, "/api/v1/mail/usage"},
 		{http.MethodGet, "/api/object-stores/" + platform.ClusterObjectStoreName + "/logs"},
 		{http.MethodGet, "/api/v1/github/connections"}, {http.MethodPost, "/api/github/connections/rungeass/save"},
 		{http.MethodPost, "/api/github/connections/rungeass/installations/42/token"},

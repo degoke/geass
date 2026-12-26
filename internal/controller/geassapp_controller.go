@@ -1,17 +1,5 @@
 /*
-Copyright 2026 Adegoke Adewoye.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Copyright 2026 Adegoke Adewoye. All rights reserved.
 */
 
 package controller
@@ -52,7 +40,6 @@ import (
 	ctrlsource "sigs.k8s.io/controller-runtime/pkg/source"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
-	"github.com/degoke/geass/pkg/abuse"
 	"github.com/degoke/geass/pkg/githubapp"
 	"github.com/degoke/geass/pkg/platform"
 	"github.com/degoke/geass/pkg/webhooks"
@@ -86,6 +73,12 @@ type GeassAppReconciler struct {
 	// Recorder records the events of a service, such as a wait for the sandboxed runtime or one the registry policy holds
 	// back. Nil records none.
 	Recorder events.EventRecorder
+	// ImageStart reads an image's start command, for a service whose sealed secrets are set as variables. Nil reads the
+	// image's registry.
+	ImageStart ImageStartReader
+	// DashboardElsewhere is true when the dashboard does not run in this cluster, as on GeassPlatformConfigReconciler:
+	// Cloudflare then publishes services only.
+	DashboardElsewhere bool
 
 	retries reportRetries
 	reports reportDispatcher
@@ -154,6 +147,7 @@ func (r *GeassAppReconciler) reconcileApp(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, r.Update(ctx, &app)
 	}
 
+	savedUsesOwnLogin := usesOwnImageLogin(&app)
 	if !applyAppDeployedSpec(&app) {
 		return r.setNotReady(ctx, &app, "Service has pending changes and no last deployed snapshot")
 	}
@@ -198,7 +192,8 @@ func (r *GeassAppReconciler) reconcileApp(ctx context.Context, req ctrl.Request)
 	if err := r.reconcileFunctionCode(ctx, &app, wsNS); err != nil {
 		return r.setNotReady(ctx, &app, err.Error())
 	}
-	if err := r.reconcileSecret(ctx, &app, wsNS); err != nil {
+	sealedPending, err := r.reconcileSecretOrWait(ctx, &app, wsNS)
+	if err != nil {
 		return r.setNotReady(ctx, &app, err.Error())
 	}
 	plan, err := r.planScaleToZero(ctx, &app)
@@ -220,6 +215,7 @@ func (r *GeassAppReconciler) reconcileApp(ctx context.Context, req ctrl.Request)
 	if err != nil {
 		return r.setNotReady(ctx, &app, err.Error())
 	}
+	r.deleteUnusedImageLogin(ctx, &app, savedUsesOwnLogin)
 	// An organization's service whose sandboxed runtime is not there keeps its Deployment as it was, and waits.
 	if err := r.reconcileSandboxedDeployment(ctx, &app, wsNS, withScaleToZero(plan), withRegistryPullSecret(pullSecret)); err != nil {
 		return r.notReadyFor(ctx, &app, err)
@@ -348,34 +344,42 @@ func (r *GeassAppReconciler) reconcileApp(ctx context.Context, req ctrl.Request)
 		platform.ClearReconcileRetry(&retryState)
 		writeReconcileRetryToAPI(&latest.Status.ReconcileRetry, retryState)
 		completeProvisionSuccess(&latest.Status.Provision)
-		readyStatus, readyReason, readyMessage := appReadyCondition(&app)
-		latest.Status.Conditions = platform.SetCondition(latest.Status.Conditions, platform.ConditionReady, readyStatus, readyReason, readyMessage)
+		latest.Status.Conditions = platform.SetCondition(latest.Status.Conditions, platform.ConditionReady, metav1.ConditionTrue, "AppReady", "Application is ready")
 		latest.Status.Conditions = scaleToZeroCondition(plan, latest.Status.Conditions)
 		latest.Status.Conditions = outOfMemoryCondition(latest.Status.Conditions, oomKill, oomFound)
 	}); err != nil {
 		return ctrl.Result{}, err
 	}
 	app.Status = latest.Status
-	if !abuse.Suspended(&app) {
-		r.notifyDeployOutcome(ctx, &app, webhooks.EventDeploymentSucceeded, "")
-		r.reportToGitHub(ctx, &app, githubapp.DeploymentSuccess, "", wasReady)
-	}
+	r.notifyDeployOutcome(ctx, &app, webhooks.EventDeploymentSucceeded, "")
+	r.reportToGitHub(ctx, &app, githubapp.DeploymentSuccess, "", wasReady)
 
 	log.Info("Reconciled GeassApp", "environment", app.Spec.Environment, "namespace", wsNS)
 	if oomFound {
 		// The condition goes when the kill is no longer recent, and nothing else will wake the service then.
 		return ctrl.Result{RequeueAfter: oomKillExpiry(oomKill, time.Now())}, nil
 	}
-	return ctrl.Result{}, nil
+	return ctrl.Result{RequeueAfter: addonRequeue(plan.reason, sealedPending)}, nil
 }
 
-// appReadyCondition is the Ready condition of a service whose Deployment is as it should be: ready, or, for one that is
-// suspended for abuse and so at zero copies on purpose, not ready and saying why. It is not a failure, and is not retried.
-func appReadyCondition(app *geassv1alpha1.GeassApp) (metav1.ConditionStatus, string, string) {
-	if abuse.Suspended(app) {
-		return metav1.ConditionFalse, abuse.ReasonSuspended, "Scaled to zero by the platform's administrators, who suspect abuse (see the AbuseSuspected condition). It runs again when they release it."
+// addonRequeue is when to look again at a service that waits for an add-on to be installed.
+func addonRequeue(scaleToZeroReason string, sealedPending bool) time.Duration {
+	if scaleToZeroReason == reasonScaleToZeroInstalling {
+		return serverlessRetry
 	}
-	return metav1.ConditionTrue, "AppReady", "Application is ready"
+	if sealedPending {
+		return sealedSecretsRetry
+	}
+	return 0
+}
+
+// reconcileSecretOrWait says whether the service waits for the Secrets Store CSI Driver. That is not a failure.
+func (r *GeassAppReconciler) reconcileSecretOrWait(ctx context.Context, app *geassv1alpha1.GeassApp, wsNS string) (bool, error) {
+	err := r.reconcileSecret(ctx, app, wsNS)
+	if errors.Is(err, errSecretsDriverPending) {
+		return true, nil
+	}
+	return false, err
 }
 
 // appPublicURL is the address a service answers on from outside the cluster, or "" when it has no host.
@@ -527,16 +531,22 @@ func (r *GeassAppReconciler) reconcileSecret(ctx context.Context, app *geassv1al
 			secretData[key] = string(value)
 		}
 	}
+	plain, sealedValues := splitSealed(secretData)
 	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: app.Name + "-secret", Namespace: wsNS},
 	}
-	op, err := controllerutil.CreateOrUpdate(ctx, r.Client, secret, func() error {
+	if len(plain) == 0 {
+		if err := client.IgnoreNotFound(r.Delete(ctx, secret)); err != nil {
+			return err
+		}
+	} else if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, secret, func() error {
 		applyGeassLabels(secret, app, "GeassApp")
-		setSecretStrings(secret, secretData)
+		setSecretStrings(secret, plain)
 		return setSameNamespaceOwner(app, secret, r.Scheme)
-	})
-	_ = op
-	return err
+	}); err != nil {
+		return err
+	}
+	return r.reconcileSecretProviderClass(ctx, app, wsNS, sealedValues)
 }
 
 // workloadOption changes how a service's Deployment and Ingress are made.
@@ -586,11 +596,6 @@ func (r *GeassAppReconciler) reconcileDeployment(ctx context.Context, app *geass
 	replicas := int32(1)
 	if app.Spec.Replicas != nil {
 		replicas = *app.Spec.Replicas
-	}
-	if abuse.Suspended(app) {
-		// Suspended for abuse: no copy runs until a platform administrator releases it. A CPU autoscaler leaves a
-		// Deployment at zero alone.
-		replicas = 0
 	}
 	port := app.Spec.Port
 	if port == 0 {
@@ -662,7 +667,9 @@ func (r *GeassAppReconciler) reconcileDeployment(ctx context.Context, app *geass
 			envFrom = append(envFrom, corev1.EnvFromSource{ConfigMapRef: &corev1.ConfigMapEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: app.Name + "-config"}}})
 		}
 		if len(app.Spec.SecretData) > 0 || app.Spec.SecretRef != nil {
-			envFrom = append(envFrom, corev1.EnvFromSource{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: app.Name + "-secret"}}})
+			// Optional: with only sealed values there is no Secret.
+			envFrom = append(envFrom, corev1.EnvFromSource{SecretRef: &corev1.SecretEnvSource{
+				LocalObjectReference: corev1.LocalObjectReference{Name: app.Name + "-secret"}, Optional: new(true)}})
 		}
 		if len(app.Spec.ConfigData) > 0 {
 			volumes = append(volumes, corev1.Volume{
@@ -675,7 +682,10 @@ func (r *GeassAppReconciler) reconcileDeployment(ctx context.Context, app *geass
 			})
 			volumeMounts = append(volumeMounts, corev1.VolumeMount{Name: "config", MountPath: "/config"})
 		}
-		if len(app.Spec.SecretData) > 0 || app.Spec.SecretRef != nil {
+		if hasSealedSecrets(app) {
+			volumes = append(volumes, sealedSecretsVolume(app))
+			volumeMounts = append(volumeMounts, corev1.VolumeMount{Name: "secret", MountPath: "/secrets", ReadOnly: true})
+		} else if len(app.Spec.SecretData) > 0 || app.Spec.SecretRef != nil {
 			volumes = append(volumes, corev1.Volume{
 				Name: "secret",
 				VolumeSource: corev1.VolumeSource{
@@ -781,12 +791,17 @@ func (r *GeassAppReconciler) reconcileDeployment(ctx context.Context, app *geass
 				Volumes: volumes,
 			},
 		}
-		pullSecret := appImagePullSecret(app)
+		pullSecret := options.pullSecret
 		if pullSecret == nil {
-			pullSecret = options.pullSecret
+			pullSecret = appImagePullSecret(app)
 		}
 		if pullSecret != nil {
 			deploy.Spec.Template.Spec.ImagePullSecrets = []corev1.LocalObjectReference{*pullSecret}
+		}
+		if hasSealedSecrets(app) {
+			if err := r.loadSealedSecretsIntoEnv(ctx, app, wsNS, &deploy.Spec.Template.Spec); err != nil {
+				return err
+			}
 		}
 		placement.ApplyToPodSpec(&deploy.Spec.Template.Spec)
 		if appRunsManyCopies(app) {
@@ -926,6 +941,8 @@ func (r *GeassAppReconciler) resolveGitImage(ctx context.Context, app *geassv1al
 			message = refused
 		} else if wait := buildSandboxWait(build); wait != "" {
 			message = wait
+		} else if wait := buildQueueWait(build); wait != "" {
+			message = wait
 		}
 		result, err = r.setNotReady(ctx, app, message)
 		return result, true, err
@@ -1031,8 +1048,8 @@ func builtImageReference(build *geassv1alpha1.GeassBuild) (string, error) {
 // registryPullSecretName is the Secret in a service's namespace that its pods pull a built image with.
 func registryPullSecretName(app *geassv1alpha1.GeassApp) string { return app.Name + "-registry-pull" }
 
-// reconcileRegistryPullSecret lets a service's pods pull the image Geass built for it when the registry needs
-// a credential. The credential the build pushes with lives in geass-system, and a pod can only use a pull
+// reconcileRegistryPullSecret lets a service's pods pull the image Geass built for it, or the image it runs with its
+// own registry login, when the registry needs a credential. The credential the build pushes with lives in geass-system, and a pod can only use a pull
 // secret from its own namespace, so it is copied here. It returns nil, and removes a copy that is not wanted
 // any more, for a service that has no built image or whose registry needs no credential.
 func (r *GeassAppReconciler) reconcileRegistryPullSecret(ctx context.Context, app *geassv1alpha1.GeassApp, wsNS string) (*corev1.LocalObjectReference, error) {
@@ -1043,6 +1060,9 @@ func (r *GeassAppReconciler) reconcileRegistryPullSecret(ctx context.Context, ap
 		if _, credentialRef, err = r.buildRegistry(ctx, app); err != nil {
 			return nil, err
 		}
+	}
+	if ref := appImagePullSecret(app); ref != nil && ref.Name == platform.ImagePullSecretName(app.Name) {
+		credentialRef = ref
 	}
 	if credentialRef == nil || credentialRef.Name == "" {
 		// Looked for in the cache first: a delete is a request to the API server, and this runs on every pass of
@@ -1080,6 +1100,39 @@ func (r *GeassAppReconciler) reconcileRegistryPullSecret(ctx context.Context, ap
 		return nil, err
 	}
 	return &corev1.LocalObjectReference{Name: secret.Name}, nil
+}
+
+// usesOwnImageLogin reports whether the service pulls its image with the login saved for it.
+func usesOwnImageLogin(app *geassv1alpha1.GeassApp) bool {
+	ref := appImagePullSecret(app)
+	return ref != nil && ref.Name == platform.ImagePullSecretName(app.Name)
+}
+
+// deleteUnusedImageLogin deletes the registry login saved for a service when neither its saved nor its deployed
+// version (app) uses it. Only a login that Geass made for this service is deleted.
+func (r *GeassAppReconciler) deleteUnusedImageLogin(ctx context.Context, app *geassv1alpha1.GeassApp, savedUsesIt bool) {
+	if savedUsesIt || usesOwnImageLogin(app) {
+		return
+	}
+	login := &corev1.Secret{}
+	if err := r.Get(ctx, client.ObjectKey{Name: platform.ImagePullSecretName(app.Name), Namespace: platform.SystemNamespace}, login); err != nil {
+		return
+	}
+	if login.Labels[platform.LabelManagedBy] != platform.ManagedByValue || !ownedByApp(login, app) {
+		return
+	}
+	if err := r.Delete(ctx, login); client.IgnoreNotFound(err) != nil {
+		logf.FromContext(ctx).Error(err, "Could not delete unused registry login", "app", app.Name)
+	}
+}
+
+func ownedByApp(obj metav1.Object, app *geassv1alpha1.GeassApp) bool {
+	for _, owner := range obj.GetOwnerReferences() {
+		if owner.UID == app.UID {
+			return true
+		}
+	}
+	return false
 }
 
 func gitBuildName(appName string, spec geassv1alpha1.GeassBuildSpec) string {
@@ -1187,7 +1240,7 @@ func (r *GeassAppReconciler) reconcileIngress(ctx context.Context, app *geassv1a
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, ing, func() error {
 		applyGeassLabels(ing, app, "GeassApp")
 		if app.Spec.Ingress.TLSEnabled {
-			ing.Annotations = map[string]string{"cert-manager.io/cluster-issuer": platform.ClusterIssuerName, "traefik.ingress.kubernetes.io/router.entrypoints": "websecure"}
+			ing.Annotations = map[string]string{certManagerIssuerAnnotation: platform.ClusterIssuerName, "traefik.ingress.kubernetes.io/router.entrypoints": "websecure"}
 		} else {
 			ing.Annotations = map[string]string{"traefik.ingress.kubernetes.io/router.entrypoints": "web"}
 		}
@@ -1396,7 +1449,8 @@ func (r *GeassAppReconciler) ensureCloudflarePublicHost(ctx context.Context, app
 		return nil
 	}
 	live.Spec.Ingress.Host = host
-	live.Spec.Ingress.TLSEnabled = false
+	// Cloudflare serves HTTPS for a tunnel. With DNS records, visitors reach the server, which needs its own certificate.
+	live.Spec.Ingress.TLSEnabled = r.DashboardElsewhere && !platform.CloudflareTunnelMode(*config)
 	return r.Update(ctx, live)
 }
 
@@ -1424,8 +1478,8 @@ func (r *GeassAppReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// How an organization's services run follows spec.tenancy.sandbox, and what they may build into and run follows
 		// spec.tenancy.registry: a change to either reaches every service (the sandbox rolls them). A RuntimeClass that
 		// appears starts those that waited for it, and a change to a node's reservations can move them in or out of the
-		// sandbox when reserved nodes may run without it.
-		Watches(&geassv1alpha1.GeassPlatformConfig{}, handler.EnqueueRequestsFromMapFunc(r.allApps), builder.WithPredicates(predicate.Or(tenancyChanged(), registryPolicyChanged()))).
+		// sandbox when reserved nodes may run without it. Connecting Cloudflare gives a service without a hostname one.
+		Watches(&geassv1alpha1.GeassPlatformConfig{}, handler.EnqueueRequestsFromMapFunc(r.allApps), builder.WithPredicates(predicate.Or(tenancyChanged(), registryPolicyChanged(), defaultHostsChanged()))).
 		Watches(&nodev1.RuntimeClass{}, handler.EnqueueRequestsFromMapFunc(r.appsForRuntimeClass), builder.WithPredicates(runtimeClassCreatedOrDeleted())).
 		Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.appsForReservation), builder.WithPredicates(nodeReservationChanged())).
 		// A service tolerates the taint of nodes that must not hold data only while such nodes exist, so that a cluster

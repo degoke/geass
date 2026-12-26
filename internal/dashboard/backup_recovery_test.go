@@ -104,7 +104,7 @@ func (b *fakeBucket) manifestFor(t *testing.T, project, serverName, database str
 func newRecoveryServer(bucket *fakeBucket, objects ...client.Object) (*Server, client.Client) {
 	cluster := &geassv1alpha1.GeassCluster{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: platform.SystemNamespace}}
 	c := newFakeClient(append([]client.Object{cluster}, objects...)...)
-	return &Server{Client: c, newRecoveryStorage: func(_, _, _ string) recoveryStorage { return bucket }}, c
+	return &Server{Client: c, newRecoveryStorage: func(storageKey) recoveryStorage { return bucket }}, c
 }
 
 func recover(srv *Server, form url.Values) *httptest.ResponseRecorder {
@@ -190,7 +190,6 @@ func TestTheProjectIsMadeAgainUnderTheNameItsBackupsAreFiledUnderWithAConnection
 	require.NoError(t, c.Get(context.Background(), client.ObjectKey{Name: "shop", Namespace: platform.SystemNamespace}, &project),
 		"the folder is named for the project, and a restore reads the backups from it")
 	require.Equal(t, "Shop", project.Spec.DisplayName)
-	require.Equal(t, "default", project.Spec.ClusterRef.Name)
 	require.Equal(t, []string{"production"}, project.Spec.Environments)
 	require.NotNil(t, project.Spec.BackupStorage, "so that the databases restored from them are protected where the old ones were")
 	require.Equal(t, "acme-backups", project.Spec.BackupStorage.Bucket)

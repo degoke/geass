@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -9,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/degoke/geass/pkg/sealed"
 )
 
 // Resource is the summary every kind of resource is listed as.
@@ -324,6 +327,11 @@ func (c *Client) SetVariable(ctx context.Context, app, key, value string, secret
 	action := "config/set"
 	if secret {
 		action = "secrets/set"
+		sealedValue, err := c.seal(ctx, value)
+		if err != nil {
+			return err
+		}
+		value = sealedValue
 	}
 	return c.Do(ctx, http.MethodPost, "/apps/"+url.PathEscape(app)+"/"+action, nil, map[string]any{"key": key, "value": value}, nil)
 }
@@ -494,6 +502,10 @@ type Node struct {
 	} `json:"tags,omitempty"`
 	CPU    string `json:"cpu,omitempty"`
 	Memory string `json:"memory,omitempty"`
+	// Cordoned says no new service starts on the node. CordonedBy is "upgrade" or "pool" when Geass did it, to upgrade
+	// the node or to empty it, and Geass then undoes it itself.
+	Cordoned   bool   `json:"cordoned,omitempty"`
+	CordonedBy string `json:"cordonedBy,omitempty"`
 	// Pool is the pool the node belongs to, empty for a node that was added on its own or came with the cluster.
 	Pool string `json:"pool,omitempty"`
 	// Ephemeral says the node must not hold data: databases and volumes stay off it, and it may be removed when the
@@ -508,6 +520,15 @@ func (c *Client) Nodes(ctx context.Context) ([]Node, error) {
 	}
 	err := c.Do(ctx, http.MethodGet, "/nodes", nil, nil, &out)
 	return out.Items, err
+}
+
+// CordonNode cordons a node, so that no new service starts on it, or uncordons it. What already runs on it stays.
+func (c *Client) CordonNode(ctx context.Context, node string, cordon bool) error {
+	verb := "uncordon"
+	if cordon {
+		verb = "cordon"
+	}
+	return c.Do(ctx, http.MethodPost, "/nodes/"+url.PathEscape(node)+"/"+verb, nil, nil, nil)
 }
 
 // SetNodePlacement sets a node's region, zone and tags. compliance names the tags that are compliance tags;
@@ -554,6 +575,17 @@ type DeviceLogin struct {
 	VerificationURIComplete string `json:"verificationUriComplete"`
 	ExpiresIn               int    `json:"expiresIn"`
 	Interval                int    `json:"interval"`
+	// Provider is set by a hosted cluster, whose command line signs in at geass-auth instead, and there is no code.
+	Provider *DeviceProvider `json:"provider,omitempty"`
+}
+
+// DeviceProvider is the OAuth device authorization (RFC 8628) a hosted cluster's command line signs in with.
+type DeviceProvider struct {
+	Issuer              string `json:"issuer"`
+	ClientID            string `json:"clientId"`
+	Resource            string `json:"resource"`
+	DeviceAuthorization string `json:"deviceAuthorizationEndpoint"`
+	Token               string `json:"tokenEndpoint"`
 }
 
 // StartDeviceLogin asks for a code for a person to approve in the dashboard.
@@ -684,4 +716,152 @@ func (c *Client) SetProjectQuota(ctx context.Context, project string, fields map
 		return ProjectQuota{}, err
 	}
 	return c.ProjectQuota(ctx, project)
+}
+
+// Addon is one of the cluster's add-ons that can be turned on and off, and how it is doing.
+type Addon struct {
+	// Name is serverless, longhorn, monitoring or logging.
+	Name  string `json:"name"`
+	Title string `json:"title"`
+	// Enabled says the cluster asks for it.
+	Enabled bool `json:"enabled"`
+	// State is Off, Installing, Ready or Failed. Reason and Message say why when it is not Ready.
+	State   string `json:"state"`
+	Reason  string `json:"reason,omitempty"`
+	Message string `json:"message,omitempty"`
+	// Installed says something of it is in the cluster, which can be so while it is Off.
+	Installed bool `json:"installed"`
+	// CanRetry says its install is stuck in a way that a retry puts right.
+	CanRetry bool `json:"canRetry"`
+	// CanDisable is false for an add-on that stays on once it is on.
+	CanDisable  bool `json:"canDisable"`
+	KeptWhenOff bool `json:"keptWhenOff"`
+
+	Profile       string   `json:"profile,omitempty"`
+	Profiles      []string `json:"profiles,omitempty"`
+	RetentionDays int32    `json:"retentionDays,omitempty"`
+}
+
+// Addons is the cluster's add-ons.
+type Addons struct {
+	Addons []Addon `json:"addons"`
+	// RetryPending names the add-on whose retry the operator has not carried out yet.
+	RetryPending string `json:"retryPending,omitempty"`
+}
+
+// Find is the add-on with this name.
+func (a Addons) Find(name string) (Addon, bool) {
+	for _, addon := range a.Addons {
+		if addon.Name == name {
+			return addon, true
+		}
+	}
+	return Addon{}, false
+}
+
+// AddonChange is what to change about an add-on. A field that is nil is left as it is.
+type AddonChange struct {
+	Enabled       *bool
+	Profile       *string
+	RetentionDays *int
+}
+
+// Addons reads the add-ons and how each is doing. It needs an admin's token.
+func (c *Client) Addons(ctx context.Context) (Addons, error) {
+	var out Addons
+	return out, c.Do(ctx, http.MethodGet, "/settings/addons", nil, nil, &out)
+}
+
+// SetAddon turns an add-on on or off, or changes its options, and returns the add-ons as they are now.
+func (c *Client) SetAddon(ctx context.Context, name string, change AddonChange) (Addons, error) {
+	body := map[string]any{}
+	if change.Enabled != nil {
+		body["enabled"] = *change.Enabled
+	}
+	if change.Profile != nil {
+		body["profile"] = *change.Profile
+	}
+	if change.RetentionDays != nil {
+		body["retentionDays"] = *change.RetentionDays
+	}
+	if err := c.Do(ctx, http.MethodPost, "/settings/addons/"+url.PathEscape(name)+"/save", nil, body, nil); err != nil {
+		return Addons{}, err
+	}
+	return c.Addons(ctx)
+}
+
+// RetryAddon asks the operator to start the install of an add-on over, which it can for an add-on that is Failed because its
+// install job failed or was suspended.
+func (c *Client) RetryAddon(ctx context.Context, name string) (Addons, error) {
+	if err := c.Do(ctx, http.MethodPost, "/settings/addons/"+url.PathEscape(name)+"/retry", nil, map[string]any{}, nil); err != nil {
+		return Addons{}, err
+	}
+	return c.Addons(ctx)
+}
+
+// seal encrypts a secret to the public key of a hosted customer's servers, which alone can open it. A cluster with no
+// such key takes the value as it is.
+func (c *Client) seal(ctx context.Context, value string) (string, error) {
+	var key struct {
+		PublicKey string `json:"publicKey"`
+	}
+	if err := c.Do(ctx, http.MethodGet, "/secrets/key", nil, nil, &key); err != nil {
+		var apiErr *Error
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+			return value, nil
+		}
+		return "", err
+	}
+	if key.PublicKey == "" {
+		return value, nil
+	}
+	to, err := sealed.ParsePublic(key.PublicKey)
+	if err != nil {
+		return "", fmt.Errorf("the servers' public key: %w", err)
+	}
+	return sealed.Seal(to, []byte(value))
+}
+
+// Event is one thing the cluster reported about a resource's objects.
+type Event struct {
+	Time    time.Time `json:"time"`
+	Type    string    `json:"type"`
+	Reason  string    `json:"reason"`
+	Message string    `json:"message"`
+	Object  string    `json:"object"`
+	Count   int32     `json:"count,omitempty"`
+}
+
+// Events lists what the cluster reported about a service, database, bucket or logical database, newest first.
+func (c *Client) Events(ctx context.Context, kind, name string) ([]Event, error) {
+	var out struct {
+		Items []Event `json:"items"`
+	}
+	return out.Items, c.Do(ctx, http.MethodGet, "/"+kind+"/"+url.PathEscape(name)+"/events", nil, nil, &out)
+}
+
+// Run is one run of a job a resource ran: a function's schedule, a backup, or the creation of a logical database.
+type Run struct {
+	Name       string     `json:"name"`
+	What       string     `json:"what"`
+	Status     string     `json:"status"`
+	Message    string     `json:"message,omitempty"`
+	StartedAt  *time.Time `json:"startedAt,omitempty"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+}
+
+// Runs lists a resource's runs, newest first.
+func (c *Client) Runs(ctx context.Context, kind, name string) ([]Run, error) {
+	var out struct {
+		Items []Run `json:"items"`
+	}
+	return out.Items, c.Do(ctx, http.MethodGet, "/"+kind+"/"+url.PathEscape(name)+"/runs", nil, nil, &out)
+}
+
+// RunLogs reads the output of one run.
+func (c *Client) RunLogs(ctx context.Context, kind, name, run string) ([]LogLine, error) {
+	var out struct {
+		Lines []LogLine `json:"lines"`
+	}
+	return out.Lines, c.Do(ctx, http.MethodGet, "/"+kind+"/"+url.PathEscape(name)+"/runs/"+url.PathEscape(run)+"/logs", nil, nil, &out)
 }

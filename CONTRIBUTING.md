@@ -35,7 +35,7 @@ make test          # unit tests against a real API server; downloads its binarie
 2. Make the change, with a test that fails without it. Behaviour that only a live cluster shows is tested in
    `test/k3sintegration` and described in [docs/development.md](docs/development.md#tests).
 3. Run what CI runs: `make lint-fix`, then `make test`. If you touched anything under `api/` or a `+kubebuilder` marker,
-   also `make manifests generate build-installer crd-compat`, and commit the files they change.
+   also `make manifests generate crd-compat`, and commit the files they change.
 4. Update the documentation the change makes wrong, in the same pull request. If it changes what a user sees, add a line
    under **Unreleased** in [CHANGELOG.md](CHANGELOG.md).
 5. Open a pull request against `main`. Say what changed and why, and how you tested it. Keep it to one change: a small
@@ -54,8 +54,7 @@ These come from how the project is built, and CI checks most of them.
   the last release and CI fails on a break. To reshape stored data, add the new field beside the old one and register a
   migration in `pkg/migrations` (idempotent, appended, never edited).
 - **Do not edit generated files**: `config/crd/bases/*`, `config/rbac/role.yaml`, `zz_generated.*.go`, `PROJECT`.
-  Change the types or the markers and run `make manifests generate`. Keep `dist/install.yaml` current with
-  `make build-installer`: CI fails when it is stale.
+  Change the types or the markers and run `make manifests generate`.
 - **Keep the `// +kubebuilder:scaffold:*` markers**, and scaffold new APIs and webhooks with `kubebuilder create`, not by
   hand. [AGENTS.md](AGENTS.md) has the details; it is written for AI coding agents and is a fair summary for people too.
 - **Reconciliation is idempotent**: safe to run twice, re-reading the object before an update, with owner references for
@@ -81,9 +80,8 @@ as `/docs/guides/functions/`; `pnpm links` fails on a broken link or heading anc
 
 ## Licensing of contributions
 
-Geass is licensed under the [Apache License 2.0](LICENSE). When you submit a contribution you confirm that you wrote it
-or have the right to submit it, and, as section 5 of the license says, you license it under the Apache License 2.0
-too. If your employer has rights to what you write, make sure they agree.
+Geass is proprietary software. See [LICENSE](LICENSE). Only people with a written agreement with the copyright holder
+contribute to Geass. That agreement sets who owns each contribution.
 
 ## Review
 

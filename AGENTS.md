@@ -45,6 +45,7 @@ Multi-group layout organizes APIs by group name (e.g., `batch`, `apps`). Check t
 - `config/crd/bases/*.yaml` - from `make manifests`
 - `config/rbac/role.yaml` - from `make manifests`
 - `config/webhook/manifests.yaml` - from `make manifests`
+- `api/openapi/v1.json`, `sdk/go/api.gen.go`, `sdk/typescript/src/api.gen.ts` - from `make api-docs`
 - `**/zz_generated.*.go` - from `make generate`
 - `PROJECT` - from `kubebuilder [OPTIONS]`
 
@@ -55,9 +56,13 @@ Do NOT delete `// +kubebuilder:scaffold:*` comments. CLI injects code at these m
 
 A cluster that is updated keeps its stored objects, and the API server prunes any field a CRD no longer has the next time an object is written. So `v1alpha1` only grows: no removed or renamed field, no changed type, no new `required` field (give it a `+kubebuilder:default` or make it `+optional`), no tighter bound, narrower enum or new validation rule on a field the released CRD already has (a rule on a field that is new since the release is fine). `make crd-compat` compares the generated CRDs with the release in `hack/crd-baseline-ref` and CI fails on a break; a deliberate one is listed with its reason in `hack/crd-compat-exceptions.yaml`. To reshape stored data, add the new field beside the old one and register a migration in `pkg/migrations` (idempotent, appended, never edited). Cutting a release moves the baseline: `make crd-baseline REF=<tag>`.
 
+### The REST API Must Not Break
+
+Programs outside this repository use `/api/v1` through the SDKs in `sdk/`. Do not remove, rename, or retype a field or an operation. An operation needs a contract (its scope and its answer's type) in `internal/dashboard/api_v1_contract.go` and a name in `hack/gensdk/calls.go`. After a change, run `make api-docs api-compat` and commit the files. See `docs/api-stability.md`.
+
 ### Releases Are One Version
 
-The installer, operator, command line and MCP server ship as one release, tagged `vX.Y.Z` on `main`. Do not create tags or
+The installer, operator, command line, MCP server and Go SDK ship as one release, tagged `vX.Y.Z` on `main`. Do not create tags or
 edit `CHANGELOG.md` section headings by hand: `hack/release.sh prepare|tag` does it (see `docs/releasing.md`). A published
 tag is never moved or deleted, and the installer refuses a downgrade, so a bad release is fixed by a newer one. Add
 user-visible changes under **Unreleased** in `CHANGELOG.md`. After changing `.github/workflows/release.yml`, `Dockerfile`
@@ -76,6 +81,12 @@ the ASD-STE100 Simplified Technical English writing rules. This includes `websit
 `CHANGELOG.md` entries, and dashboard text. The rules, with the word list and the checks, are in
 `docs/writing-style.md`. Where the two standards differ, use the stricter rule.
 
+### Keep Dashboard Text and Comments Short
+Dashboard text says what a thing is and what a control does, in one short line. Do not add explanatory paragraphs,
+descriptions under a title, or "what happens if" narrative. Warn only before an action that removes data or needs a
+prerequisite, and use one sentence. Do not add code comments that restate the code, and leave out section-header comments
+in JSX. Put longer explanations in `website/`.
+
 ### E2E Tests Require an Isolated Kind Cluster
 The e2e tests are designed to validate the solution in an isolated environment (similar to GitHub Actions CI).
 Ensure you run them against a dedicated [Kind](https://kind.sigs.k8s.io/) cluster (not your “real” dev/prod cluster).
@@ -86,7 +97,6 @@ Ensure you run them against a dedicated [Kind](https://kind.sigs.k8s.io/) cluste
 ```
 make manifests         # Regenerate CRDs/RBAC from markers
 make generate          # Regenerate DeepCopy methods
-make build-installer   # Regenerate dist/install.yaml (CI fails when it is stale)
 ```
 
 **After editing `*.go` files:**
@@ -275,51 +285,10 @@ kubebuilder create api --group example --version v1alpha1 --kind MyApp \
 
 Generated code includes: status conditions (`metav1.Condition`), finalizers, owner references, events, idempotent reconciliation.
 
-## Distribution Options
+## Distribution
 
-### Option 1: YAML Bundle (Kustomize)
-
-```bash
-# Generate dist/install.yaml from Kustomize manifests
-make build-installer IMG=<registry>/<project>:tag
-```
-
-**Key points:**
-- The `dist/install.yaml` is generated from Kustomize manifests (CRDs, RBAC, Deployment)
-- Commit this file to your repository for easy distribution
-- Users only need `kubectl` to install (no additional tools required)
-
-**Example:** Users install with a single command:
-```bash
-kubectl apply -f https://raw.githubusercontent.com/<org>/<repo>/<tag>/dist/install.yaml
-```
-
-### Option 2: Helm Chart
-
-```bash
-kubebuilder edit --plugins=helm/v2-alpha                      # Generates dist/chart/ (default)
-kubebuilder edit --plugins=helm/v2-alpha --output-dir=charts  # Generates charts/chart/
-```
-
-**For development:**
-```bash
-make helm-deploy IMG=<registry>/<project>:<tag>          # Deploy manager via Helm
-make helm-deploy IMG=$IMG HELM_EXTRA_ARGS="--set ..."    # Deploy with custom values
-make helm-status                                         # Show release status
-make helm-uninstall                                      # Remove release
-make helm-history                                        # View release history
-make helm-rollback                                       # Rollback to previous version
-```
-
-**For end users/production:**
-```bash
-helm install my-release ./<output-dir>/chart/ --namespace <ns> --create-namespace
-```
-
-**Important:** If you add webhooks or modify manifests after initial chart generation:
-1. Backup any customizations in `<output-dir>/chart/values.yaml` and `<output-dir>/chart/manager/manager.yaml`
-2. Re-run: `kubebuilder edit --plugins=helm/v2-alpha --force` (use same `--output-dir` if customized)
-3. Manually restore your custom values from the backup
+Geass ships only through its installer (`cmd/geass`), which embeds the operator image and the manifests from
+`config/default`. There is no `dist/install.yaml` and no Helm chart. See `docs/releasing.md`.
 
 ### Publish Container Image
 

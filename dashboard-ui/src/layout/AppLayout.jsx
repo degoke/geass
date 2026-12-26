@@ -17,14 +17,16 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  ShieldCheck,
   Sun,
+  Users,
 } from "lucide-react";
 import { action, list, resourceName } from "@/lib/api";
 import { alertError } from "@/lib/notify";
-import { useDashboardOptions, useHidden, visibleSettingsLinks } from "@/lib/options";
-import { canMutate, currentScope, dashboardSession, isPlatformSession, scopeLabel, sessionScopes, useBootstrap } from "@/lib/dashboard";
+import { canMutate, currentScope, dashboardSession, isPlatformSession, scopeLabel, sessionScopes, useBootstrap, isHosted } from "@/lib/dashboard";
 import { openResourceDialog } from "@/lib/services";
 import {
+  ACCOUNT_CUSTOMERS,
   ACCOUNT_POOLS,
   ACCOUNT_PRIMARY,
   ACCOUNT_USAGE,
@@ -35,13 +37,18 @@ import {
 import { ClusterHealth } from "@/components/ClusterHealth";
 import { GeassLogo } from "@/components/GeassLogo";
 import { DeployControls } from "@/components/DeployControls";
+import { ClusterStartingBanner } from "@/components/ClusterStartingBanner";
 import { DomainSetupBanner } from "@/components/DomainSetupBanner";
+import { OrganizationMenu } from "@/components/OrganizationMenu";
+import { signOutOfConsole, useConsole } from "@/lib/console";
+import { useDashboardOptions } from "@/lib/options";
 
 const NAV_ICONS = {
   projects: FolderKanban,
   templates: LayoutTemplate,
   cluster: BarChart3,
   pools: Layers,
+  customers: Users,
   general: Settings,
 };
 
@@ -141,6 +148,7 @@ function ScopeSwitcher({ data }) {
 
 export function AppLayout({ children }) {
   const { data, refetch } = useBootstrap();
+  const { data: consoleInfo } = useConsole(!useDashboardOptions().embedded);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const search = useRouterState({ select: (state) => state.location.search || {} });
   const navigate = useNavigate();
@@ -173,6 +181,10 @@ export function AppLayout({ children }) {
   };
 
   const signOut = () => {
+    if (consoleInfo) {
+      signOutOfConsole();
+      return;
+    }
     action("/logout")
       .then(() => window.location.reload())
       .catch((error) => alertError(error.message));
@@ -182,6 +194,7 @@ export function AppLayout({ children }) {
     <div className="rw-shell">
       <TopBar
         data={data}
+        consoleInfo={consoleInfo}
         project={project}
         projectSlug={projectSlug}
         projects={projects}
@@ -213,6 +226,7 @@ export function AppLayout({ children }) {
                 pathname={pathname}
                 canAdd={canMutate(data)}
               />
+              {isPlatformSession(data) ? <ClusterStartingBanner /> : null}
               <div className="rw-stage rw-stage-project">
                 <div className="rw-frame rw-frame-flush">
                   <div className="rw-frame-body">{children}</div>
@@ -222,6 +236,7 @@ export function AppLayout({ children }) {
           ) : (
             <div className="rw-account-pane">
               {/* Setting the dashboard's domain is the platform's to do; an organization is not told about it. */}
+              {isPlatformSession(data) ? <ClusterStartingBanner /> : null}
               {isPlatformSession(data) ? <DomainSetupBanner /> : null}
               <div className="rw-account-main">{children}</div>
             </div>
@@ -234,6 +249,7 @@ export function AppLayout({ children }) {
 
 function TopBar({
   data,
+  consoleInfo,
   project,
   projectSlug,
   projects,
@@ -248,21 +264,17 @@ function TopBar({
   onToggleNav,
 }) {
   const { colorScheme, setColorScheme } = useMantineColorScheme();
-  const hideBrand = useHidden("brand");
-  const hideAccount = useHidden("account");
   const inProject = Boolean(project && projectSlug);
   const environments = project?.spec?.environments || [];
   const pullRequests = project?.status?.pullRequests || [];
   return (
     <header className="rw-top">
       <Burger className="rw-top-burger" opened={navOpened} onClick={onToggleNav} hiddenFrom="sm" size="sm" aria-label="Open navigation" />
-      {hideBrand ? null : (
-        <Link to="/projects" className="rw-top-brand" aria-label="Geass home">
-          <GeassLogo height={24} width={91} />
-        </Link>
-      )}
+      <Link to="/projects" className="rw-top-brand" aria-label="Geass home">
+        <GeassLogo height={24} width={91} />
+      </Link>
 
-      {hideAccount ? null : <ScopeSwitcher data={data} />}
+      {consoleInfo ? <OrganizationMenu info={consoleInfo} /> : <ScopeSwitcher data={data} />}
 
       {inProject ? (
         <>
@@ -317,33 +329,34 @@ function TopBar({
 
       <div className="rw-top-end">
         {inProject ? <DeployControls projectName={projectSlug} environment={environment} data={data} reload={reload} /> : null}
-        {hideAccount ? null : (
-          <Menu position="bottom-end" width={200}>
-            <Menu.Target>
-              <button type="button" className="rw-top-avatar" aria-label="Account menu" title={username}>
-                {initial(username)}
-              </button>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Label>{username}</Menu.Label>
-              <Menu.Divider />
-              <Menu.Label>Theme</Menu.Label>
-              {THEME_CHOICES.map(({ value, label, Icon }) => (
-                <Menu.Item
-                  key={value}
-                  aria-current={colorScheme === value ? "true" : undefined}
-                  leftSection={<Icon size={14} />}
-                  rightSection={colorScheme === value ? <Check size={14} /> : null}
-                  onClick={() => setColorScheme(value)}
-                >
-                  {label}
-                </Menu.Item>
-              ))}
-              <Menu.Divider />
-              <Menu.Item leftSection={<LogOut size={14} />} color="red" onClick={onSignOut}>Sign out</Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
-        )}
+        <Menu position="bottom-end" width={200}>
+          <Menu.Target>
+            <button type="button" className="rw-top-avatar" aria-label="Account menu" title={username}>
+              {initial(username)}
+            </button>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Label>{username}</Menu.Label>
+            <Menu.Divider />
+            <Menu.Label>Theme</Menu.Label>
+            {THEME_CHOICES.map(({ value, label, Icon }) => (
+              <Menu.Item
+                key={value}
+                aria-current={colorScheme === value ? "true" : undefined}
+                leftSection={<Icon size={14} />}
+                rightSection={colorScheme === value ? <Check size={14} /> : null}
+                onClick={() => setColorScheme(value)}
+              >
+                {label}
+              </Menu.Item>
+            ))}
+            <Menu.Divider />
+            {consoleInfo ? (
+              <Menu.Item leftSection={<ShieldCheck size={14} />} component="a" href="/auth/security">Sign-in security</Menu.Item>
+            ) : null}
+            <Menu.Item leftSection={<LogOut size={14} />} color="red" onClick={onSignOut}>Sign out</Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
       </div>
     </header>
   );
@@ -387,12 +400,12 @@ function AccountNav({ pathname, collapsed, onToggleCollapsed, data }) {
   // The cluster's usage and the platform's settings are for the platform's administrators. An organization is offered its
   // own API tokens under Settings.
   const platformSession = isPlatformSession(data);
-  const { hidden } = useDashboardOptions();
-  const settingsLinks = visibleSettingsLinks(settingsLinksFor(platformSession), hidden);
+  const settingsLinks = settingsLinksFor(platformSession, isHosted(data));
   const usageActive = ACCOUNT_USAGE.active(pathname);
-  const settingsOn = settingsActive(pathname) && !usageActive;
+  const settingsOn = settingsActive(pathname);
   const UsageIcon = NAV_ICONS.cluster;
   const PoolsIcon = NAV_ICONS.pools;
+  const CustomersIcon = NAV_ICONS.customers;
   const sideLink = (to, active, icon, label) => (
     <Link
       key={label}
@@ -417,6 +430,7 @@ function AccountNav({ pathname, collapsed, onToggleCollapsed, data }) {
           })}
           {platformSession ? sideLink(ACCOUNT_USAGE.to, usageActive, <UsageIcon size={16} />, ACCOUNT_USAGE.label) : null}
           {platformSession ? sideLink(ACCOUNT_POOLS.to, ACCOUNT_POOLS.active(pathname), <PoolsIcon size={16} />, ACCOUNT_POOLS.label) : null}
+          {data?.platform?.management ? sideLink(ACCOUNT_CUSTOMERS.to, ACCOUNT_CUSTOMERS.active(pathname), <CustomersIcon size={16} />, ACCOUNT_CUSTOMERS.label) : null}
           {settingsLinks.length ? sideLink(platformSession ? "/settings" : settingsLinks[0].to, settingsOn, <Settings size={16} />, "Settings") : null}
         </nav>
 
@@ -430,7 +444,7 @@ function AccountNav({ pathname, collapsed, onToggleCollapsed, data }) {
                   key={item.id}
                   href={item.href}
                   className="rw-footer-link"
-                  target="_blank"
+                  target={item.href.startsWith("mailto:") ? undefined : "_blank"}
                   rel="noreferrer"
                   title={item.label}
                   aria-label={item.label}

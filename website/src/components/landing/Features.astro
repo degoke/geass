@@ -9,7 +9,7 @@ const doc = (slug: string) => withBase(`docs/${slug}/`);
       <div class="sec-head">
         <span class="eyebrow mono">WHAT YOU GET</span>
         <h2 id="features-title">A managed cloud, on servers you own</h2>
-        <p class="sub">Everything you would expect from a cloud platform, running on your own VPS and bare-metal machines.</p>
+        <p class="sub">Everything you expect from a managed cloud. Geass operates it, and it runs on your own VPS and bare-metal machines.</p>
       </div>
 
       <div class="bento">
@@ -50,20 +50,20 @@ const doc = (slug: string) => withBase(`docs/${slug}/`);
         <article class="tile">
           <span class="eyebrow mono">SCALE</span>
           <h3>From one server to a fleet</h3>
-          <p>Join another VPS or bare-metal machine and your work spreads across it. Or let Geass create machines at a cloud when pods cannot start, up to a cap you set.</p>
+          <p>Join another VPS or bare-metal machine and your work spreads across it. Or let Geass create servers at a cloud when you run out of room, up to a cap you set.</p>
           <div class="viz" aria-hidden="true">
             <div class="nodes">
-              <span class="node"><b><i class="dot"></i>node-1</b><small>eu</small></span>
-              <span class="node"><b><i class="dot"></i>node-2</b><small>eu</small></span>
-              <span class="node"><b><i class="dot"></i>node-3</b><small>us</small></span>
+              <span class="node"><b><i class="dot"></i>server-1</b><small>eu</small></span>
+              <span class="node"><b><i class="dot"></i>server-2</b><small>eu</small></span>
+              <span class="node"><b><i class="dot"></i>server-3</b><small>us</small></span>
               <span class="node ghost">+ join</span>
             </div>
           </div>
-          <ul class="chips"><li>Regions and tags</li><li>Node pools (experimental)</li><li>HA Postgres</li><li>Replicated volumes</li></ul>
+          <ul class="chips"><li>Regions and tags</li><li>Server pools (experimental)</li><li>HA Postgres</li><li>Replicated volumes</li></ul>
           <div class="tile-docs">
             <span>Docs</span>
             <a href={doc("getting-started/add-servers")}>Add servers</a>
-            <a href={doc("guides/node-pools")}>Node pools</a>
+            <a href={doc("guides/node-pools")}>Server pools</a>
             <a href={doc("guides/scaling-and-placement")}>Scaling and placement</a>
             <a href={doc("operations/high-availability")}>High availability</a>
           </div>
@@ -106,15 +106,15 @@ const doc = (slug: string) => withBase(`docs/${slug}/`);
 
         <article class="tile">
           <span class="eyebrow mono">OWN</span>
-          <h3>Yours to keep</h3>
-          <p>Self-hosted on your own hardware, with no telemetry and no lock-in.</p>
+          <h3>Your servers, your data</h3>
+          <p>Your apps and data run only on your servers. Visitors connect straight to them, not through Geass.</p>
           <div class="viz" aria-hidden="true">
             <div class="own"><span>servers</span><b>yours</b></div>
             <div class="own"><span>data</span><b>yours</b></div>
             <div class="own"><span>backups</span><b>your bucket</b></div>
-            <div class="own"><span>telemetry</span><b>none</b></div>
+            <div class="own"><span>platform</span><b>run by Geass</b></div>
           </div>
-          <ul class="chips"><li>Private by default</li><li>Admin and viewer roles</li><li>Open source</li><li>Standard Kubernetes</li></ul>
+          <ul class="chips"><li>Private by default</li><li>Admin and viewer roles</li><li>Your servers only</li><li>Direct traffic</li></ul>
           <div class="tile-docs">
             <span>Docs</span>
             <a href={doc("operations/security")}>Security</a>

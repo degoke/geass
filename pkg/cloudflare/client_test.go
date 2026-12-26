@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -150,5 +151,33 @@ func TestTheDashboardsARecordIsStillManagedWhateverWasThere(t *testing.T) {
 	}
 	if len(fake.writes) != 1 || fake.writes[0] != "PUT /client/v4/zones/zone1/dns_records/r1" {
 		t.Fatalf("the platform administrator chose this name, so it is updated: %v", fake.writes)
+	}
+}
+
+func TestAServicesRecordIsMadeOnceAndNeverTakenFromSomeoneElse(t *testing.T) {
+	const create, update, remove = "POST /client/v4/zones/zone1/dns_records", "PUT /client/v4/zones/zone1/dns_records/r1", "DELETE /client/v4/zones/zone1/dns_records/r1"
+	for name, tt := range map[string]struct {
+		records []map[string]string
+		writes  []string
+		taken   bool
+	}{
+		"nobody has the name":         {nil, []string{create}, false},
+		"ours and right":              {[]map[string]string{{"id": "r1", "type": "A", "content": "203.0.113.10", "comment": recordComment}}, nil, false},
+		"ours, at another address":    {[]map[string]string{{"id": "r1", "type": "A", "content": "203.0.113.9", "comment": recordComment}}, []string{update}, false},
+		"ours, from the tunnel":       {[]map[string]string{{"id": "r1", "type": "CNAME", "content": "t.cfargotunnel.com", "comment": recordComment}}, []string{remove, create}, false},
+		"someone else's, and right":   {[]map[string]string{{"id": "r1", "type": "A", "content": "203.0.113.10"}}, nil, false},
+		"someone else's A record":     {[]map[string]string{{"id": "r1", "type": "A", "content": "198.51.100.1"}}, nil, true},
+		"someone else's CNAME record": {[]map[string]string{{"id": "r1", "type": "CNAME", "content": "cname.vercel-dns.com"}}, nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &dnsFake{records: tt.records}
+			err := fake.client(t).EnsureServiceRecord(context.Background(), "zone1", "shop.example.com", "203.0.113.10")
+			if errors.Is(err, ErrRecordNotOurs) != tt.taken || (err != nil && !tt.taken) {
+				t.Fatalf("taken = %v, got %v", tt.taken, err)
+			}
+			if strings.Join(fake.writes, "\n") != strings.Join(tt.writes, "\n") {
+				t.Fatalf("expected %v, got %v", tt.writes, fake.writes)
+			}
+		})
 	}
 }

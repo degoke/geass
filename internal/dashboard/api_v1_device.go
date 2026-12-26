@@ -209,7 +209,7 @@ func (s *Server) handleDeviceToken(w http.ResponseWriter, r *http.Request) {
 	switch flow.status {
 	case "approved":
 		delete(s.devices.byDevice, deviceCode)
-		out := map[string]any{"token": flow.token, "tokenType": "Bearer", "role": flow.role, "approvedBy": flow.username}
+		out := map[string]any{"token": flow.token, "tokenType": "Bearer", formRole: flow.role, "approvedBy": flow.username}
 		if flow.expiry != nil {
 			out["expiresAt"] = flow.expiry
 		}
@@ -226,7 +226,7 @@ func (s *Server) handleDeviceToken(w http.ResponseWriter, r *http.Request) {
 // deviceError answers in the shape the device flow uses: the error is a code the program switches on, which
 // is how a poll that is not an answer yet differs from one that failed.
 func deviceError(w http.ResponseWriter, status int, code, message string) {
-	writeJSON(w, status, map[string]string{dashboardLiteralError: message, "code": code})
+	writeJSON(w, status, map[string]string{dashboardLiteralError: message, jsonKeyCode: code})
 }
 
 // handleDeviceLookup serves GET /api/v1/auth/device/{code}: what the approval page shows before the person
@@ -293,22 +293,11 @@ func (s *Server) handleDeviceApprove(w http.ResponseWriter, r *http.Request) {
 	clientName := flow.clientName
 	s.devices.mu.Unlock()
 
-	token, record, err := apitokens.New(apitokens.Request{
+	token, record, err := s.createAPIToken(r.Context(), apitokens.Request{
 		Name: "CLI: " + clientName, Scope: apitokens.ScopeWorkspace, Role: role, CreatedBy: session.Username, CreatedByID: session.Identity,
 		// The token acts for the organization and workspace of the person who approves it.
 		Org: session.Org, Workspace: session.Workspace, ExpiresInDays: days,
-	}, time.Now())
-	if err != nil {
-		writeV1Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	err = s.mutateAPITokens(r.Context(), func(records map[string]apitokens.Record) (bool, error) {
-		if tooManyTokens(records, record.Org) {
-			return false, errTooManyTokens
-		}
-		records[record.ID] = record
-		return true, nil
-	})
+	}, session.Username)
 	if err != nil {
 		writeV1Error(w, http.StatusBadRequest, err.Error())
 		return
@@ -323,3 +312,6 @@ func (s *Server) handleDeviceApprove(w http.ResponseWriter, r *http.Request) {
 	ctrllog.FromContext(r.Context()).Info("Approved a command-line sign-in", "id", record.ID, "role", record.Role, "client", clientName, "approvedBy", session.Username)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "item": viewOfToken(record, time.Now())})
 }
+
+// deviceProvider is where a hosted cluster's command line signs in: OAuth device authorization at geass-auth, for this
+// dashboard as the resource.

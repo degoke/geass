@@ -81,7 +81,7 @@ type InstanceSpec struct {
 	// UserData is the cloud-init document the machine starts with.
 	UserData string
 	// AuthorizedKeys are the public keys the machine's login accepts. They are already in UserData; a provider
-	// whose API insists on a key at create time (Azure) reads them here.
+	// whose API insists on a key at create time reads them here.
 	AuthorizedKeys []string
 	// Labels are written on the machine when it is created, and are what List finds it by.
 	Labels map[string]string

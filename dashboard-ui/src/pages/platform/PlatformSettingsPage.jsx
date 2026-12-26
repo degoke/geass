@@ -1,16 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, list } from "@/lib/api";
 import { ApiTokens } from "@/components/ApiTokens";
+import { AddonSettings } from "@/components/AddonSettings";
 import { AlertSettings } from "@/components/AlertSettings";
 import { AuthSettings } from "@/components/AuthSettings";
-import { OrgRegistrySettings } from "@/components/OrgRegistrySettings";
-import { AppLink } from "@/components/AppLink";
-import { Button, KeyValueTable } from "@/components/geass-ui";
-import { SETTINGS_LINKS } from "@/lib/platform-nav";
-import { canMutate, isPlatformSession } from "@/lib/dashboard";
-import { managedFor } from "@/lib/managed";
-import { useDashboardOptions, visibleSettingsLinks } from "@/lib/options";
-import { SettingsDivider, SettingsPanel, SettingsSection } from "@/layout/SettingsShell";
+import { UsersSettings } from "@/components/UsersSettings";
+import { AuditLog } from "@/components/AuditLog";
+import { SecretsKeySettings } from "@/components/SecretsKeySettings";
+import { RegistrySettings } from "@/components/RegistrySettings";
+import { KeyValueTable } from "@/components/geass-ui";
+import { canMutate, isHosted, isPlatformSession } from "@/lib/dashboard";
+import { SettingsPanel, SettingsSection } from "@/layout/SettingsShell";
 import { DomainSettingsPage } from "@/pages/platform/DomainSettingsPage";
 import { ClusterCapacityPage } from "@/pages/platform/ClusterCapacityPage";
 import { ObjectStorageSettingsPage } from "@/pages/platform/ObjectStorageSettingsPage";
@@ -53,7 +53,6 @@ function cloudflareInfoFromBootstrap(data, apiPayload) {
 }
 
 export function PlatformSettingsPage({ data, page, reload }) {
-  const { hidden } = useDashboardOptions();
   const config = data?.platformConfig?.items?.[0];
   const connectorsPage = page === "connectors";
   const github = useQuery({ queryKey: ["github-settings"], queryFn: () => api("/api/settings/github"), enabled: connectorsPage });
@@ -63,9 +62,10 @@ export function PlatformSettingsPage({ data, page, reload }) {
     enabled: connectorsPage || page === "domain",
     staleTime: 0,
     refetchOnMount: "always",
+    refetchInterval: (query) => (connectorsPage && query.state.data?.connected && !query.state.data.ready ? 5000 : false),
   });
   // Everything but the tokens is the platform's: an organization's administrators are not offered it, and would be refused.
-  if (page !== "tokens" && page !== "alerts" && page !== "registry" && !isPlatformSession(data)) {
+  if (page !== "tokens" && page !== "alerts" && page !== "registry" && page !== "secrets" && !isPlatformSession(data)) {
     return (
       <SettingsSection title="Settings" flat>
         <p className="rw-rail-body">Only the platform's administrators can change these.</p>
@@ -96,15 +96,34 @@ export function PlatformSettingsPage({ data, page, reload }) {
   }
   if (page === "tokens") {
     return (
-      <SettingsSection title="API tokens" flat>
-        <ApiTokens scope="workspace" projects={list(data, "projects")} mutable={canMutate(data)} data={data} />
+      <ApiTokens title="API tokens" scope="workspace" projects={list(data, "projects")} mutable={canMutate(data)} data={data} />
+    );
+  }
+  if ((page === "auth" || page === "users") && isHosted(data)) {
+    return (
+      <SettingsSection title="Settings" flat>
+        <p className="rw-rail-body">People sign in with their Geass account.</p>
       </SettingsSection>
     );
   }
   if (page === "auth") {
     return (
       <SettingsSection title="Sign-in" flat>
-        <AuthSettings mutable={canMutate(data)} managed={managedFor(data, "signIn")} />
+        <AuthSettings mutable={canMutate(data)} />
+      </SettingsSection>
+    );
+  }
+  if (page === "users") {
+    return (
+      <SettingsSection title="Users" flat>
+        <UsersSettings mutable={canMutate(data)} />
+      </SettingsSection>
+    );
+  }
+  if (page === "addons") {
+    return (
+      <SettingsSection title="Add-ons" flat>
+        <AddonSettings mutable={canMutate(data)} />
       </SettingsSection>
     );
   }
@@ -115,10 +134,18 @@ export function PlatformSettingsPage({ data, page, reload }) {
       </SettingsSection>
     );
   }
+  if (page === "secrets") {
+    return (
+      <SettingsSection title="Secrets key" flat>
+        <SecretsKeySettings mutable={canMutate(data)} />
+      </SettingsSection>
+    );
+  }
+  if (page === "audit") return <AuditLog mutable={canMutate(data)} projects={list(data, "projects")} />;
   if (page === "registry") {
     return (
       <SettingsSection title="Registry" flat>
-        <OrgRegistrySettings mutable={canMutate(data) && !isPlatformSession(data)} />
+        <RegistrySettings mutable={canMutate(data)} platform={isPlatformSession(data)} />
       </SettingsSection>
     );
   }
@@ -126,28 +153,16 @@ export function PlatformSettingsPage({ data, page, reload }) {
   if (page === "object") return <ObjectStorageSettingsPage data={data} reload={reload} embedded />;
   if (page === "databases") return <SharedDatabasesPage data={data} reload={reload} embedded />;
   return (
-    <>
-      <SettingsSection title="General settings" flat>
-        <SettingsPanel>
-          <KeyValueTable
-            items={[
-              { label: "Clusters", value: String(list(data, "clusters").length) },
-              { label: "Dashboard URL", value: config?.spec?.dashboardURL || "Not configured" },
-              { label: "HA nodes", value: String(data?.platform?.healthyNodes ?? 0) },
-            ]}
-          />
-        </SettingsPanel>
-      </SettingsSection>
-      <SettingsDivider />
-      <SettingsSection title="Platform" flat>
-        <SettingsPanel className="rw-settings-link-list">
-          {visibleSettingsLinks(SETTINGS_LINKS, hidden).filter((item) => item.id !== "general" && item.id !== "usage").map((item) => (
-            <AppLink key={item.id} href={item.to} className="rw-settings-platform-link">
-              {item.label}
-            </AppLink>
-          ))}
-        </SettingsPanel>
-      </SettingsSection>
-    </>
+    <SettingsSection title="General settings" flat>
+      <SettingsPanel>
+        <KeyValueTable
+          items={[
+            { label: "Clusters", value: String(list(data, "clusters").length) },
+            ...(isHosted(data) ? [] : [{ label: "Dashboard URL", value: config?.spec?.dashboardURL || "Not configured" }]),
+            { label: "Healthy servers", value: String(data?.platform?.healthyNodes ?? 0) },
+          ]}
+        />
+      </SettingsPanel>
+    </SettingsSection>
   );
 }

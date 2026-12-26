@@ -1,17 +1,5 @@
 /*
-Copyright 2026 Adegoke Adewoye.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Copyright 2026 Adegoke Adewoye. All rights reserved.
 */
 
 package main
@@ -21,7 +9,10 @@ import (
 	"crypto/tls"
 	"errors"
 	"flag"
+	"fmt"
+	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -30,31 +21,35 @@ import (
 	// to ensure that exec-entrypoint and run can make use of them.
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
-	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
 	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
+	"github.com/degoke/geass/internal/console"
 	"github.com/degoke/geass/internal/controller"
 	"github.com/degoke/geass/internal/dashboard"
-	"github.com/degoke/geass/internal/mailrelay"
 	"github.com/degoke/geass/internal/netcheck"
+	"github.com/degoke/geass/pkg/alerts"
+	"github.com/degoke/geass/pkg/clusterdial"
 	cnpgv1 "github.com/degoke/geass/pkg/cnpg/v1"
 	_ "github.com/degoke/geass/pkg/compute/all"
 	"github.com/degoke/geass/pkg/githubapp"
 	helmv1 "github.com/degoke/geass/pkg/helmchart/v1"
 	mariadbv1 "github.com/degoke/geass/pkg/mariadb/v1alpha1"
-	"github.com/degoke/geass/pkg/metering"
 	"github.com/degoke/geass/pkg/migrations"
 	mocov1 "github.com/degoke/geass/pkg/moco/v1beta2"
 	"github.com/degoke/geass/pkg/platform"
@@ -105,20 +100,24 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "netcheck" {
 		os.Exit(netcheck.Run(os.Args[2:], os.Stdout, os.Stderr))
 	}
-	// So is the mail relay the operator runs for organizations (spec.tenancy.mail.relay): a Deployment of this image.
-	if len(os.Args) > 1 && os.Args[1] == "mailrelay" {
-		os.Exit(mailrelay.Run(os.Args[2:], os.Stdout, os.Stderr))
+	if len(os.Args) > 1 && os.Args[1] == controller.CustomerDiskCommand {
+		ctrl.SetLogger(zap.New())
+		if err := controller.RunCustomerDiskReporter(ctrl.SetupSignalHandler(), os.Args[2:]); err != nil {
+			setupLog.Error(err, "Failed to run the customer disk reporter")
+			os.Exit(1)
+		}
+		return
 	}
 	var metricsAddr string
 	var metricsCertPath, metricsCertName, metricsCertKey string
-	var webhookCertPath, webhookCertName, webhookCertKey string
 	var enableLeaderElection bool
 	var probeAddr string
 	var secureMetrics bool
 	var enableHTTP2 bool
 	var dashboardAddr string
 	var lostNodeAfter time.Duration
-	var runControllers, runDashboard bool
+	var runControllers, runDashboard, runControlPlaneHost, outsideCluster bool
+	var operatorImage, secretsAgentImage, metricsStore, metricsTenant, consoleAddr, storageClass string
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -129,15 +128,12 @@ func main() {
 			"Ignored with --controllers=false: a dashboard-only process never takes the controllers' lease.")
 	flag.BoolVar(&secureMetrics, "metrics-secure", true,
 		"If set, the metrics endpoint is served securely via HTTPS. Use --metrics-secure=false to use HTTP instead.")
-	flag.StringVar(&webhookCertPath, "webhook-cert-path", "", "The directory that contains the webhook certificate.")
-	flag.StringVar(&webhookCertName, "webhook-cert-name", "tls.crt", "The name of the webhook certificate file.")
-	flag.StringVar(&webhookCertKey, "webhook-cert-key", "tls.key", "The name of the webhook key file.")
 	flag.StringVar(&metricsCertPath, "metrics-cert-path", "",
 		"The directory that contains the metrics server certificate.")
 	flag.StringVar(&metricsCertName, "metrics-cert-name", "tls.crt", "The name of the metrics server certificate file.")
 	flag.StringVar(&metricsCertKey, "metrics-cert-key", "tls.key", "The name of the metrics server key file.")
 	flag.BoolVar(&enableHTTP2, "enable-http2", false,
-		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
+		"If set, HTTP/2 will be enabled for the metrics server")
 	flag.StringVar(&dashboardAddr, "dashboard-bind-address", ":8085",
 		"The address the Geass HTMX dashboard binds to. Use 0 to disable.")
 	flag.BoolVar(&runControllers, "controllers", true,
@@ -145,6 +141,25 @@ func main() {
 			"Use --controllers=false to run only the dashboard, next to controllers of the same release that run elsewhere.")
 	flag.BoolVar(&runDashboard, "dashboard", true,
 		"Serve the dashboard and its API. Use --dashboard=false to run only the controllers.")
+	flag.BoolVar(&runControlPlaneHost, "control-planes", false,
+		"Run only the controller that hosts customers' K3s control planes, on a Geass management cluster.")
+	flag.BoolVar(&outsideCluster, "outside-cluster", false,
+		"The operator runs outside the cluster it manages, which it reaches with --kubeconfig. Needs --operator-image.")
+	flag.StringVar(&consoleAddr, "console-bind-address", "0",
+		"With --control-planes, where the hosted customers' console listens, such as :8087. \"0\" means no console.")
+	flag.StringVar(&secretsAgentImage, "secrets-agent-image", "",
+		"With --control-planes, the image of the secrets agent on customers' servers. With --outside-cluster, the image "+
+			"the network policy check runs. Default: the geass-secrets image of the operator's release.")
+	flag.StringVar(&operatorImage, "operator-image", "",
+		"The image of the Geass operator that the cluster's nodes can pull. "+
+			"With --control-planes, the image of each customer's operator.")
+	flag.StringVar(&storageClass, "control-plane-storage-class", "",
+		"The storage class of customers' datastores with --control-planes. Empty uses the cluster's default.")
+	flag.StringVar(&metricsStore, "metrics-store", "",
+		"The management server's VictoriaMetrics. With --control-planes, customers' operators send their metrics to it. "+
+			"With --outside-cluster, this operator sends its cluster's metrics to it and the dashboard reads them there.")
+	flag.StringVar(&metricsTenant, "metrics-tenant", "",
+		"The label value that keeps this cluster's metrics apart in --metrics-store.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -156,7 +171,24 @@ func main() {
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
-	m := mode{controllers: runControllers, dashboard: runDashboard, dashboardAddr: dashboardAddr}
+	if runControlPlaneHost {
+		err := runControlPlanes(ctrl.SetupSignalHandler(), ctrl.GetConfigOrDie(), controlPlaneHostOptions{
+			probeAddr: probeAddr, leaderElect: enableLeaderElection, operatorImage: operatorImage,
+			secretsAgentImage: secretsAgentImage,
+			metricsStore:      metricsStore,
+			storageClass:      storageClass,
+			consoleAddr:       consoleAddr,
+		})
+		if err != nil {
+			setupLog.Error(err, "Failed to run control plane host")
+			os.Exit(1)
+		}
+		return
+	}
+
+	m := mode{controllers: runControllers, dashboard: runDashboard, dashboardAddr: dashboardAddr,
+		outsideCluster: outsideCluster, operatorImage: operatorImage, secretsAgentImage: secretsAgentImage,
+		metricsStore: metricsStore, metricsTenant: metricsTenant}
 	if err := m.validate(); err != nil {
 		setupLog.Error(err, "Refusing to start")
 		os.Exit(1)
@@ -172,6 +204,12 @@ func main() {
 	// Time every request to the API server. The reconcile and queue metrics say how the controllers are
 	// doing; this says how the API server is doing for them.
 	restConfig.Wrap(platform.InstrumentTransport)
+	if m.outsideCluster {
+		if err := dialServicesThroughAPIServer(restConfig); err != nil {
+			setupLog.Error(err, "Could not set up connections to the cluster's Services")
+			os.Exit(1)
+		}
+	}
 
 	// The signal handler can be installed once. Migrations and the manager share it, so that a stop signal
 	// during a migration ends the process instead of leaving it half way.
@@ -208,23 +246,6 @@ func main() {
 		tlsOpts = append(tlsOpts, disableHTTP2)
 	}
 
-	// Initial webhook TLS options
-	webhookTLSOpts := tlsOpts
-	webhookServerOptions := webhook.Options{
-		TLSOpts: webhookTLSOpts,
-	}
-
-	if len(webhookCertPath) > 0 {
-		setupLog.Info("Initializing webhook certificate watcher using provided certificates",
-			"webhook-cert-path", webhookCertPath, "webhook-cert-name", webhookCertName, "webhook-cert-key", webhookCertKey)
-
-		webhookServerOptions.CertDir = webhookCertPath
-		webhookServerOptions.CertName = webhookCertName
-		webhookServerOptions.KeyName = webhookCertKey
-	}
-
-	webhookServer := webhook.NewServer(webhookServerOptions)
-
 	// Metrics endpoint is enabled in 'config/default/kustomization.yaml'. The Metrics options configure the server.
 	// More info:
 	// - https://pkg.go.dev/sigs.k8s.io/controller-runtime@v0.24.1/pkg/metrics/server
@@ -246,11 +267,6 @@ func main() {
 	// If the certificate is not specified, controller-runtime will automatically
 	// generate self-signed certificates for the metrics server. While convenient for development and testing,
 	// this setup is not recommended for production.
-	//
-	// TODO(user): If you enable certManager, uncomment the following lines:
-	// - [METRICS-WITH-CERTS] at config/default/kustomization.yaml to generate and use certificates
-	// managed by cert-manager for the metrics server.
-	// - [PROMETHEUS-WITH-CERTS] at config/prometheus/kustomization.yaml for TLS certification.
 	if len(metricsCertPath) > 0 {
 		setupLog.Info("Initializing metrics certificate watcher using provided certificates",
 			"metrics-cert-path", metricsCertPath, "metrics-cert-name", metricsCertName, "metrics-cert-key", metricsCertKey)
@@ -264,7 +280,6 @@ func main() {
 		Scheme:                 scheme,
 		Cache:                  controller.CacheOptions(),
 		Metrics:                metricsServerOptions,
-		WebhookServer:          webhookServer,
 		HealthProbeBindAddress: probeAddr,
 		LeaderElection:         enableLeaderElection,
 		LeaderElectionID:       leaderElectionID,
@@ -286,8 +301,17 @@ func main() {
 		shared = addControllers(mgr, restConfig, controllerOptions{
 			lostNodeAfter: lostNodeAfter,
 			// A cluster whose dashboard is served elsewhere has no dashboard Service to publish.
-			dashboardElsewhere: !m.dashboard,
+			dashboardElsewhere: !m.dashboard || m.outsideCluster,
+			operatorImage:      m.operatorImage,
+			outsideCluster:     m.outsideCluster,
+			secretsAgentImage:  m.secretsAgentImage,
 		})
+	}
+	if m.controllers && m.outsideCluster && m.metricsStore != "" {
+		if err := addMetricsShipper(mgr, restConfig, m); err != nil {
+			setupLog.Error(err, "Failed to add metrics shipper")
+			os.Exit(1)
+		}
 	}
 	if m.serveDashboard() {
 		if err := addDashboard(mgr, restConfig, dashboardAddr, shared, m); err != nil {
@@ -317,6 +341,11 @@ type controllerOptions struct {
 	lostNodeAfter time.Duration
 	// dashboardElsewhere says the dashboard does not run in this cluster.
 	dashboardElsewhere bool
+	// operatorImage, when set, is the image the network policy check runs instead of the operator Deployment's.
+	operatorImage string
+	// outsideCluster says the cluster's nodes have the secrets agent's image and not the operator's.
+	outsideCluster    bool
+	secretsAgentImage string
 }
 
 // sharedParts are what the controllers build that the dashboard of the same process uses too. A dashboard that runs
@@ -334,9 +363,12 @@ type sharedParts struct {
 // nolint:gocyclo
 func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptions) sharedParts {
 	if err := (&controller.GeassClusterReconciler{
-		Client:        mgr.GetClient(),
-		Scheme:        mgr.GetScheme(),
-		LostNodeAfter: o.lostNodeAfter,
+		Client:             mgr.GetClient(),
+		Scheme:             mgr.GetScheme(),
+		APIReader:          mgr.GetAPIReader(),
+		LostNodeAfter:      o.lostNodeAfter,
+		DashboardElsewhere: o.dashboardElsewhere,
+		OperatorElsewhere:  o.outsideCluster,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "geasscluster")
 		os.Exit(1)
@@ -360,6 +392,10 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		setupLog.Error(err, "Failed to create controller", "controller", "geassk3supgrade")
 		os.Exit(1)
 	}
+	if err := (&controller.GeassNodeReserveReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "geassnodereserve")
+		os.Exit(1)
+	}
 	if err := (&controller.GeassProjectReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
@@ -369,7 +405,9 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 	}
 	// Creates machines at the cloud providers that connections stand for. Every provider is registered by importing
 	// pkg/compute/all.
-	computeFactory := &controller.ConnectionComputeFactory{Reader: mgr.GetClient()}
+	computeFactory := &controller.ConnectionComputeFactory{
+		Reader: mgr.GetClient(), AssumeRole: controller.AssumeRoleFromEnv(),
+	}
 	if err := (&controller.GeassNodeReconciler{
 		Client:        mgr.GetClient(),
 		Scheme:        mgr.GetScheme(),
@@ -401,6 +439,8 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		// Reports to GitHub must not hold the controller's worker while GitHub is slow.
 		AsyncReports: true,
 		Recorder:     mgr.GetEventRecorder("geass-app"),
+		// Cloudflare publishes services only, when the dashboard is not in this cluster.
+		DashboardElsewhere: o.dashboardElsewhere,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "geassapp")
 		os.Exit(1)
@@ -428,13 +468,6 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "geassgithubconnection")
-		os.Exit(1)
-	}
-	if err := (&controller.GeassNetworkLogReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "geassnetworklog")
 		os.Exit(1)
 	}
 	if err := (&controller.GeassDatabaseReconciler{
@@ -498,7 +531,16 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		setupLog.Error(err, "Failed to create controller", "controller", "geassbackuparchive")
 		os.Exit(1)
 	}
-	if err := mgr.Add(&controller.NetworkPolicyChecker{Client: mgr.GetClient(), Reader: mgr.GetAPIReader()}); err != nil {
+	checker := &controller.NetworkPolicyChecker{
+		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Image: o.operatorImage,
+	}
+	if o.outsideCluster {
+		checker.Image, checker.Binary = o.secretsAgentImage, "/geass-secrets"
+		if checker.Image == "" {
+			checker.Image = controller.SecretsAgentImageFor(o.operatorImage)
+		}
+	}
+	if err := mgr.Add(checker); err != nil {
 		setupLog.Error(err, "Failed to add the network policy check")
 		os.Exit(1)
 	}
@@ -509,8 +551,23 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		setupLog.Error(err, "Failed to add the problem exporter")
 		os.Exit(1)
 	}
-	if err := (&controller.AlertRoutingReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+	routing := &controller.AlertRoutingReconciler{Client: mgr.GetClient(), Elsewhere: o.outsideCluster}
+	if err := routing.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "alertrouting")
+		os.Exit(1)
+	}
+	if o.outsideCluster {
+		// A customer's cluster has no Prometheus rules and no Alertmanager to depend on: its operator sends the alerts.
+		if err := mgr.Add(&controller.HostedAlerts{
+			Client: mgr.GetClient(), Problems: problemCollector, Sender: &alerts.Sender{},
+			Proxy: apiServerProxy(kubernetes.NewForConfigOrDie(restConfig)),
+		}); err != nil {
+			setupLog.Error(err, "Failed to add the alert sender")
+			os.Exit(1)
+		}
+	}
+	if err := (&controller.NodeRemovalReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "noderemoval")
 		os.Exit(1)
 	}
 	if err := (&controller.GeassNodePoolReconciler{
@@ -521,33 +578,6 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		Reader:   mgr.GetAPIReader(),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "geassnodepool")
-		os.Exit(1)
-	}
-	// What each organization reserves, hour by hour, for billing. It does nothing until spec.usage.enabled is set, and it
-	// is here, with the controllers, so that a dashboard-only process never meters.
-	if err := mgr.Add(&metering.Meter{Client: mgr.GetClient(), Reader: mgr.GetAPIReader()}); err != nil {
-		setupLog.Error(err, "Failed to add the usage meter")
-		os.Exit(1)
-	}
-	// Abuse detection for organizations' services (spec.tenancy.abuse): the sustained-CPU signal, and what follows from a
-	// suspicion. Both do nothing until it is set.
-	if err := mgr.Add(&controller.AbuseDetector{Client: mgr.GetClient(), Reader: mgr.GetAPIReader()}); err != nil {
-		setupLog.Error(err, "Failed to add the abuse detector")
-		os.Exit(1)
-	}
-	if err := (&controller.AbuseReconciler{
-		Client:   mgr.GetClient(),
-		Recorder: mgr.GetEventRecorder("geass-abuse"),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "abuse")
-		os.Exit(1)
-	}
-	// The platform's mail relay for organizations (spec.tenancy.mail.relay). It does nothing while that is unset.
-	if err := (&controller.MailRelayReconciler{
-		Client:   mgr.GetClient(),
-		Recorder: mgr.GetEventRecorder("geass-mail-relay"),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "mailrelay")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder
@@ -562,7 +592,9 @@ func addDashboard(mgr ctrl.Manager, restConfig *rest.Config, addr string, shared
 		shared.webhooks = webhooks.NewDispatcher(mgr.GetClient())
 	}
 	if shared.compute == nil {
-		shared.compute = &controller.ConnectionComputeFactory{Reader: mgr.GetClient()}
+		shared.compute = &controller.ConnectionComputeFactory{
+			Reader: mgr.GetClient(), AssumeRole: controller.AssumeRoleFromEnv(),
+		}
 	}
 	if !m.controllers {
 		// The dashboard must not be on data of another level than it writes. The check at the start covers a process that
@@ -572,10 +604,12 @@ func addDashboard(mgr ctrl.Manager, restConfig *rest.Config, addr string, shared
 		}
 	}
 	return mgr.Add(&dashboard.Server{
+		Hosted:        m.outsideCluster,
+		MetricsStore:  m.metricsStore,
+		MetricsTenant: m.metricsTenant,
+		MetricsHTTP:   controller.DirectHTTPClient(8 * time.Second),
 		// Everything the dashboard reads and writes goes through the client that limits it to the caller's tenant.
-		Client: dashboard.ScopeClient(mgr.GetClient()),
-		// What the cache does not keep: the usage meter's hours. Only the platform's own reads use it.
-		APIReader: mgr.GetAPIReader(),
+		Client:    dashboard.ScopeClient(mgr.GetClient()),
 		Cache:     mgr.GetCache(),
 		Addr:      addr,
 		Kube:      kubernetes.NewForConfigOrDie(restConfig),
@@ -632,6 +666,13 @@ type mode struct {
 	dashboard   bool
 	// dashboardAddr is --dashboard-bind-address, where "0" means no server.
 	dashboardAddr string
+	// outsideCluster is --outside-cluster: the operator runs on a Geass management cluster, not in the cluster it manages.
+	outsideCluster    bool
+	operatorImage     string
+	secretsAgentImage string
+	// metricsStore and metricsTenant are where a customer's operator sends its cluster's metrics.
+	metricsStore  string
+	metricsTenant string
 }
 
 // validate refuses a process that has nothing to do.
@@ -643,6 +684,9 @@ func (m mode) validate() error {
 		return errors.New("--controllers=false with --dashboard-bind-address=0 leaves nothing to run: " +
 			"give the dashboard an address")
 	}
+	if m.outsideCluster && m.operatorImage == "" {
+		return errors.New("--outside-cluster needs --operator-image: the cluster has no operator Deployment to take it from")
+	}
 	return nil
 }
 
@@ -653,15 +697,17 @@ func (m mode) serveDashboard() bool {
 }
 
 // adjustManager takes from the manager's options what only the controllers need. A dashboard-only process never
-// competes for the leader election lease, so a copy of it next to the controllers cannot make them lose it, and it
-// has no webhook server.
+// competes for the leader election lease, so a copy of it next to the controllers cannot make them lose it.
 func (m mode) adjustManager(o *ctrl.Options) {
+	if m.outsideCluster {
+		// Outside the cluster, controller-runtime would take the namespace of the process's own pod.
+		o.LeaderElectionNamespace = platform.SystemNamespace
+	}
 	if m.controllers {
 		return
 	}
 	o.LeaderElection = false
 	o.LeaderElectionReleaseOnCancel = false
-	o.WebhookServer = nil
 }
 
 // checkSchemaLevel refuses to start a process that does not migrate over data that is not at the level it reads. See
@@ -715,3 +761,168 @@ func (g *schemaGuard) Start(ctx context.Context) error {
 
 // NeedLeaderElection implements manager.LeaderElectionRunnable: the guard runs wherever the dashboard does.
 func (g *schemaGuard) NeedLeaderElection() bool { return false }
+
+// controlPlanesLeaderElectionID is the management cluster's lease. It differs from a customer cluster's.
+const controlPlanesLeaderElectionID = "control-planes.geass.dev"
+
+const serviceAccountNamespaceFile = "/var/run/secrets/kubernetes.io/serviceaccount/namespace"
+
+type controlPlaneHostOptions struct {
+	probeAddr   string
+	leaderElect bool
+	// operatorImage is the image of each customer's operator. Empty means this process's own image.
+	operatorImage     string
+	secretsAgentImage string
+	metricsStore      string
+	storageClass      string
+	// consoleAddr is where the customers' console listens. "0" means no console.
+	consoleAddr string
+}
+
+// runControlPlanes runs only the GeassControlPlane controller, on a management cluster. It runs no data migrations,
+// no dashboard, and none of the controllers of a customer cluster.
+func runControlPlanes(ctx context.Context, restConfig *rest.Config, o controlPlaneHostOptions) error {
+	image := o.operatorImage
+	if image == "" {
+		var err error
+		if image, err = ownImage(ctx, restConfig); err != nil {
+			return fmt.Errorf("find the image for customers' operators (set --operator-image): %w", err)
+		}
+	}
+	namespace, err := os.ReadFile(serviceAccountNamespaceFile)
+	if err != nil {
+		return fmt.Errorf("read this pod's namespace: %w", err)
+	}
+	mgr, err := ctrl.NewManager(restConfig, ctrl.Options{
+		Scheme:                        scheme,
+		Metrics:                       metricsserver.Options{BindAddress: "0"},
+		HealthProbeBindAddress:        o.probeAddr,
+		LeaderElection:                o.leaderElect,
+		LeaderElectionID:              controlPlanesLeaderElectionID,
+		LeaderElectionReleaseOnCancel: true,
+		Cache:                         controlPlaneHostCache(strings.TrimSpace(string(namespace))),
+	})
+	if err != nil {
+		return err
+	}
+	if err := (&controller.GeassControlPlaneReconciler{
+		Client:            mgr.GetClient(),
+		Scheme:            mgr.GetScheme(),
+		OperatorImage:     image,
+		SecretsAgentImage: o.secretsAgentImage,
+		MetricsStore:      o.metricsStore,
+		StorageClass:      o.storageClass,
+		HostNamespace:     strings.TrimSpace(string(namespace)),
+	}).SetupWithManager(mgr); err != nil {
+		return err
+	}
+	if o.consoleAddr != "" && o.consoleAddr != "0" {
+		if err := mgr.Add(&console.Server{
+			Client: mgr.GetClient(), Namespace: strings.TrimSpace(string(namespace)), Addr: o.consoleAddr,
+		}); err != nil {
+			return err
+		}
+	}
+	if o.metricsStore != "" {
+		if err := mgr.Add(&controller.FleetReporter{Client: mgr.GetClient(), Store: o.metricsStore}); err != nil {
+			return err
+		}
+	}
+	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
+		return err
+	}
+	if err := mgr.AddReadyzCheck("readyz", healthz.Ping); err != nil {
+		return err
+	}
+	setupLog.Info("Starting control plane host", "operatorImage", image)
+	return mgr.Start(ctx)
+}
+
+// ownImage is the image of the manager container of this process's own pod.
+func ownImage(ctx context.Context, restConfig *rest.Config) (string, error) {
+	namespace, err := os.ReadFile(serviceAccountNamespaceFile)
+	if err != nil {
+		return "", err
+	}
+	name, err := os.Hostname()
+	if err != nil {
+		return "", err
+	}
+	c, err := client.New(restConfig, client.Options{Scheme: scheme})
+	if err != nil {
+		return "", err
+	}
+	pod := &corev1.Pod{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: strings.TrimSpace(string(namespace)), Name: name}, pod); err != nil {
+		return "", err
+	}
+	for _, container := range pod.Spec.Containers {
+		if container.Name == "manager" {
+			return container.Image, nil
+		}
+	}
+	return "", errors.New("this pod has no manager container")
+}
+
+// dialServicesThroughAPIServer sends every HTTP connection to a Service name (name.namespace.svc) through the API
+// server. Outside the cluster, those names do not resolve and pod addresses are not reachable.
+func dialServicesThroughAPIServer(restConfig *rest.Config) error {
+	transport, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return errors.New("the default HTTP transport is not an *http.Transport")
+	}
+	reader, err := client.New(restConfig, client.Options{Scheme: scheme})
+	if err != nil {
+		return err
+	}
+	dialer := &clusterdial.Dialer{Config: restConfig, Reader: reader, Direct: transport.DialContext}
+	transport.DialContext = dialer.DialContext
+	return nil
+}
+
+// apiServerProxy GETs a path of the cluster's API server.
+func apiServerProxy(kube kubernetes.Interface) func(ctx context.Context, path string) ([]byte, error) {
+	return func(ctx context.Context, path string) ([]byte, error) {
+		return kube.CoreV1().RESTClient().Get().AbsPath(path).DoRaw(ctx)
+	}
+}
+
+func addMetricsShipper(mgr ctrl.Manager, restConfig *rest.Config, m mode) error {
+	kube, err := kubernetes.NewForConfig(restConfig)
+	if err != nil {
+		return err
+	}
+	return mgr.Add(&controller.MetricsShipper{
+		Client:   mgr.GetClient(),
+		Proxy:    apiServerProxy(kube),
+		Gatherer: ctrlmetrics.Registry,
+		Store:    m.metricsStore,
+		Tenant:   m.metricsTenant,
+	})
+}
+
+// controlPlaneHostCache watches each kind only where config/control-plane-host/rbac.yaml lets the host read it: its own
+// namespace, the customers', and geass-system. A watch anywhere else is refused, and its kind never syncs.
+func controlPlaneHostCache(own string) cache.Options {
+	in := func(namespaces ...string) cache.ByObject {
+		byNamespace := map[string]cache.Config{}
+		for _, ns := range namespaces {
+			byNamespace[ns] = cache.Config{}
+		}
+		return cache.ByObject{Namespaces: byNamespace}
+	}
+	customers := in(controller.CustomersNamespace)
+	return cache.Options{
+		DefaultNamespaces: map[string]cache.Config{controller.CustomersNamespace: {}},
+		ByObject: map[client.Object]cache.ByObject{
+			&corev1.Secret{}:                   in(own, controller.CustomersNamespace, platform.SystemNamespace),
+			&networkingv1.Ingress{}:            in(own, controller.CustomersNamespace),
+			&geassv1alpha1.GeassCluster{}:      in(platform.SystemNamespace),
+			&geassv1alpha1.GeassControlPlane{}: customers,
+			&appsv1.StatefulSet{}:              customers,
+			&appsv1.Deployment{}:               customers,
+			&corev1.Service{}:                  customers,
+			&networkingv1.NetworkPolicy{}:      customers,
+		},
+	}
+}

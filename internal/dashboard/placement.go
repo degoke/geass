@@ -227,12 +227,18 @@ func (s *Server) poolsCanMakeRoom(ctx context.Context, placement platform.Placem
 	return platform.PoolsCanMakeRoom(pools.Items, nodes.Items, platform.UsageOfPods(pods.Items), placement, est)
 }
 
-// handleNodeRoutes serves /nodes/{name}/placement.
+// handleNodeRoutes serves /nodes/{name}/{placement,cordon,uncordon}.
 func (s *Server) handleNodeRoutes(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/nodes/"), "/"), "/")
-	if len(parts) == 2 && parts[0] != "" && parts[1] == "placement" {
-		s.handleNodePlacementSave(w, r, parts[0])
-		return
+	if len(parts) == 2 && parts[0] != "" {
+		switch parts[1] {
+		case "placement":
+			s.handleNodePlacementSave(w, r, parts[0])
+			return
+		case "cordon", "uncordon":
+			s.setCordon(w, r, parts[0], parts[1] == "cordon")
+			return
+		}
 	}
 	http.NotFound(w, r)
 }
@@ -441,7 +447,7 @@ func (s *Server) tagWarnings(ctx context.Context, nodes []corev1.Node, nodeName 
 		for _, project := range projects {
 			region := s.projectOwnRegion(ctx, &project)
 			if region == "" {
-				region, _ = platform.DefaultRegion(ctx, s.Client, project.Spec.ClusterRef.Name)
+				region, _ = platform.DefaultRegion(ctx, s.Client)
 			}
 			if !otherNodeHasTag(nodes, nodeName, tag, region) {
 				warnings = append(warnings, fmt.Sprintf("%s requires %s, and no other node carries it, so its workloads cannot restart until one does", projectLabel(project), tag))
@@ -484,7 +490,7 @@ func (s *Server) regionWarnings(ctx context.Context, nodes []corev1.Node, nodeNa
 	if err := s.Client.List(ctx, &projects, client.InNamespace(systemNamespace)); err != nil {
 		return nil
 	}
-	defaultRegion, _ := platform.DefaultRegion(ctx, s.Client, "")
+	defaultRegion, _ := platform.DefaultRegion(ctx, s.Client)
 	var warnings []string
 	for _, project := range projects.Items {
 		region := s.projectOwnRegion(ctx, &project)

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Button, Center, Loader, Stack, Text, Title } from "@mantine/core";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { list, resourceName } from "@/lib/api";
@@ -6,8 +7,9 @@ import { useDashboardLiveSync } from "@/lib/dashboard-events";
 import { AppLayout } from "@/layout/AppLayout";
 import { Empty } from "@/components/geass-ui";
 import { GeassLogo } from "@/components/GeassLogo";
-import { useDashboardOptions, pageHidden } from "@/lib/options";
+import { useDashboardOptions } from "@/lib/options";
 import { LoginPage } from "@/pages/LoginPage";
+import { SetupPage } from "@/pages/SetupPage";
 import { DeviceApprovePage } from "@/pages/DeviceApprovePage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { TemplatesPage } from "@/pages/TemplatesPage";
@@ -16,13 +18,42 @@ import { ProjectSettingsPage } from "@/pages/ProjectSettingsPage";
 import { ProjectMonitorPage } from "@/pages/ProjectMonitorPage";
 import { ProjectLogsPage } from "@/pages/ProjectLogsPage";
 import { PlatformSettingsPage } from "@/pages/platform/PlatformSettingsPage";
+import { CustomersPage } from "@/pages/CustomersPage";
+import { UsagePage } from "@/pages/platform/UsagePage";
 import { PoolsPage } from "@/pages/platform/PoolsPage";
 import { PoolDetailPage } from "@/pages/platform/PoolDetailPage";
 import { PlatformSettingsLayout } from "@/layout/PlatformSettingsLayout";
+import { ConsoleScreen } from "@/pages/ConsoleScreen";
+import { OrganizationPage } from "@/pages/OrganizationPage";
+import { readPendingServer, useConsole } from "@/lib/console";
 
 export function DashboardScreen({ mode }) {
+  const { embedded } = useDashboardOptions();
+  const console = useConsole(!embedded);
+  const [pending, setPending] = useState(readPendingServer);
+  if (!embedded && console.isPending) return <Loading fill="100vh" />;
+  const info = console.data;
+  if (info && (!info.organization || info.cluster !== "ready" || pending)) {
+    return <ConsoleScreen info={info} mode={mode} pending={pending} setPending={setPending} />;
+  }
+  return <ClusterScreen mode={mode} info={info} />;
+}
+
+function Loading({ fill }) {
+  return (
+    <Center mih={fill}>
+      <Stack align="center" gap="sm">
+        <GeassLogo symbol alt="" width={36} height={36} />
+        <Loader color="signal" type="dots" />
+        <Text c="dimmed" size="sm">Loading Geass…</Text>
+      </Stack>
+    </Center>
+  );
+}
+
+function ClusterScreen({ mode, info }) {
   const { data, error, isPending, refetch } = useBootstrap();
-  const { embedded, hidden, onUnauthorized } = useDashboardOptions();
+  const { embedded, onUnauthorized } = useDashboardOptions();
   // A page of its own fills the window; one inside another app fills the room the host gave it.
   const fill = embedded ? "100%" : "100vh";
   useDashboardLiveSync(Boolean(data) && !error);
@@ -43,6 +74,7 @@ export function DashboardScreen({ mode }) {
       </Center>
     );
   }
+  if (mode === "setup" && !embedded) return <SetupPage onSuccess={() => { navigate({ to: "/projects" }); refetch(); }} />;
   if (error?.status === 401) return <LoginPage onSuccess={() => refetch()} />;
   if (error) {
     const devHint = error.status === 404 && !embedded
@@ -60,29 +92,20 @@ export function DashboardScreen({ mode }) {
       </Center>
     );
   }
-  if (isPending || !data) {
-    return (
-      <Center mih={fill}>
-        <Stack align="center" gap="sm">
-          <GeassLogo symbol alt="" width={36} height={36} />
-          <Loader color="signal" type="dots" />
-          <Text c="dimmed" size="sm">Loading Geass…</Text>
-        </Stack>
-      </Center>
-    );
-  }
+  if (isPending || !data) return <Loading fill={fill} />;
   const projects = list(data, "projects");
   const project = projects.find((item) => resourceName(item) === params.projectName);
   let content;
   let environment = search.environment || project?.spec?.environments?.[0] || "";
   const setEnvironment = (next) => navigate({ search: (previous) => ({ ...previous, environment: next || undefined }) });
-  if (pageHidden(mode, hidden)) {
-    content = <Empty title="Not available here" description="This page is managed for you, so it is not part of this dashboard." action={<Button onClick={() => navigate({ to: "/projects" })}>Open projects</Button>} />;
-  } else if (mode === "projects") { content = <ProjectsPage data={data} />; }
+  if (mode === "projects") { content = <ProjectsPage data={data} />; }
   else if (mode === "templates") { content = <TemplatesPage data={data} />; }
+  else if (mode === "usage") { content = <UsagePage data={data} />; }
+  else if (mode === "customers" && data.platform?.management) { content = <CustomersPage />; }
   else if (mode === "pools") { content = <PoolsPage data={data} />; }
   else if (mode === "pool") { content = <PoolDetailPage name={params.poolName} data={data} />; }
   else if (mode === "device") { content = <DeviceApprovePage data={data} code={search.code} />; }
+  else if (mode === "organization" && info) { content = <OrganizationPage info={info} />; }
   else if (mode === "workspace" && project) {
     content = (
       <ProjectWorkspaceShell

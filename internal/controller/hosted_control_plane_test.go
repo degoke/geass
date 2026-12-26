@@ -1,17 +1,5 @@
 /*
-Copyright 2026 Adegoke Adewoye.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Copyright 2026 Adegoke Adewoye. All rights reserved.
 */
 
 package controller
@@ -133,10 +121,17 @@ func TestWorkersFollowAHostedControlPlaneOnceItIsUpgraded(t *testing.T) {
 }
 
 func TestTheChecksPodsRunAnywhereWhenThereIsNoControlPlaneNode(t *testing.T) {
-	pod := netcheckPod("probe", "ghcr.io/degoke/geass:v1", "probe", false, "netcheck", "probe")
+	pod := netcheckPod("probe", "ghcr.io/degoke/geass:v1", "/manager", "probe", false, "netcheck", "probe")
 
 	require.Nil(t, pod.Spec.Affinity, "there is no control plane node to pin it to, and the image comes from a registry")
 	require.Empty(t, pod.Spec.Tolerations)
+}
+
+func TestAHostedClustersCheckRunsTheSecretsAgentBinary(t *testing.T) {
+	require.Equal(t, "/manager", (&NetworkPolicyChecker{}).binary())
+	c := &NetworkPolicyChecker{Image: "ghcr.io/degoke/geass-secrets:v1", Binary: "/geass-secrets"}
+	pod := netcheckPod("probe", c.Image, c.binary(), "probe", false, "netcheck", "probe")
+	require.Equal(t, []string{"/geass-secrets"}, pod.Spec.Containers[0].Command)
 }
 
 func TestTheOutboundAddressIsAskedOncePerTTLAndAFailureIsNotKept(t *testing.T) {

@@ -15,11 +15,12 @@ and connect an agent, read [MCP server for AI agents](/docs/guides/mcp-server/).
   command line, or `dev` when the build did not set one.
 - **Instructions.** When an agent connects, the server sends it a short briefing. See [Instructions](#instructions).
 - **Transports.** Standard input and output, or Streamable HTTP with `--listen`.
-- **40 tools in all**, or 38 without the two that delete (`delete_resource` and `delete_node_pool`). The tools that an
+- **44 tools in all**, or 42 without the two that delete (`delete_resource` and `delete_node_pool`). The tools that an
   agent sees depend on its token. See [Which tools an agent sees](#which-tools-an-agent-sees).
 
 Each tool takes a JSON object. The server rejects an argument that is not in the schema of the tool. The result of a
-tool is one block of text. The text is indented JSON for all tools except `get_logs`, which returns plain lines. If a
+tool is one block of text. The text is indented JSON for all tools except `get_logs` and `run_logs`, which return
+plain lines. If a
 result is longer than 60,000 characters, the server cuts it. The result then ends with
 `... (cut: the result was too long; narrow it with the tool's options)`.
 
@@ -61,18 +62,22 @@ A deploy that fails while the agent waits for it is not an error. It is a result
 | [`get_logs`](#get_logs) | Recent log lines of a service | Read only, with logs | read-only |
 | [`deployment_logs`](#deployment_logs) | Build and deploy logs of one deployment | Read only, with logs | read-only |
 | [`list_variables`](#list_variables) | Names of the variables of a service | Read only, with logs | read-only |
+| [`resource_events`](#resource_events) | What Geass reported about a service, database, bucket, or logical database | Read only, with logs | read-only |
+| [`list_runs`](#list_runs) | The runs of a function's schedules, a database's backups and restores, or a logical database | Read only, with logs | read-only |
+| [`run_logs`](#run_logs) | The output of one run | Read only, with logs | read-only |
 | [`list_databases`](#list_databases) | Lists databases | Any workspace token | read-only |
 | [`get_database`](#get_database) | The settings and status of one database | Any workspace token | read-only |
 | [`database_connection`](#database_connection) | Host, port, database, and user | Full access | read-only |
 | [`list_buckets`](#list_buckets) | Lists object storage buckets | Any workspace token | read-only |
-| [`list_nodes`](#list_nodes) | Lists the nodes of the cluster and their tags | Any workspace token | read-only |
-| [`project_compliance`](#project_compliance) | The required node tags of a project | Any workspace token | read-only |
+| [`list_nodes`](#list_nodes) | Lists your servers and their tags | Any workspace token | read-only |
+| [`project_compliance`](#project_compliance) | The required server tags of a project | Any workspace token | read-only |
 | [`project_network`](#project_network) | Who can reach the services of a project | Any workspace token | read-only |
 | [`project_quota`](#project_quota) | The limits of a project and how much of them it uses | Any workspace token | read-only |
 | [`set_project_quota`](#set_project_quota) | Changes the limits of a project | Full access | idempotent |
 | [`deploy_app`](#deploy_app) | Deploys the pending changes of a service | Full access or project token | |
 | [`rebuild_app`](#rebuild_app) | Runs the build of a repository service again, and rolls it out | Full access or project token | |
 | [`rollback_app`](#rollback_app) | Returns a service to an earlier deployment | Full access or project token | |
+| [`update_app`](#update_app) | Changes the host, routes, start command, or commit of a service | Full access or project token | idempotent |
 | [`scale_app`](#scale_app) | Sets the number of copies | Full access or project token | idempotent |
 | [`set_sleep_when_idle`](#set_sleep_when_idle) | Makes a service sleep when idle, or stay running | Full access or project token | idempotent |
 | [`set_variable`](#set_variable) | Sets a variable or secret | Full access or project token | idempotent |
@@ -83,14 +88,14 @@ A deploy that fails while the agent waits for it is not an error. It is a result
 | [`create_app`](#create_app) | Creates a service from an image or a repository | Full access | |
 | [`compute_providers`](#compute_providers) | The clouds Geass can create machines at, and what each takes | Any workspace token | read-only |
 | [`cloud_connections`](#cloud_connections) | The connections to clouds, and what depends on each | Any workspace token | read-only |
-| [`node_pools`](#node_pools) | Lists the pools of nodes | Any workspace token | read-only |
-| [`node_pool`](#node_pool) | One pool, with its nodes | Any workspace token | read-only |
+| [`node_pools`](#node_pools) | Lists the pools of servers | Any workspace token | read-only |
+| [`node_pool`](#node_pool) | One pool, with its servers | Any workspace token | read-only |
 | [`cloud_sizes`](#cloud_sizes) | The machine sizes a cloud offers in a region | Full access | read-only |
 | [`create_node_pool`](#create_node_pool) | Makes a pool, which creates machines that cost money | Full access | |
 | [`update_node_pool`](#update_node_pool) | Changes a pool | Full access | idempotent |
 | [`resume_node_pool`](#resume_node_pool) | Ends the pause of a pool that kept failing | Full access | idempotent |
 | [`delete_resource`](#delete_resource) | Permanently deletes a resource | Full access, and `--allow-delete` | destructive |
-| [`delete_node_pool`](#delete_node_pool) | Permanently deletes a pool, its nodes, and their machines | Full access, and `--allow-delete` | destructive |
+| [`delete_node_pool`](#delete_node_pool) | Permanently deletes a pool, its servers, and their machines | Full access, and `--allow-delete` | destructive |
 
 **Needs** uses the access names of the dashboard:
 
@@ -101,7 +106,8 @@ A deploy that fails while the agent waits for it is not an error. It is a result
 
 If a row says **Any token**, a project token can use the tool for services in its own environment.
 **Any workspace token** means that a project token cannot use the tool. **Read only, with logs** also covers
-**Full access** and a project token. See [Users and API tokens](/docs/guides/users-and-tokens/).
+**Full access** and a project token. A project token can read events and runs only for the services of its
+environment. See [People and API tokens](/docs/guides/users-and-tokens/).
 
 ## Which tools an agent sees
 
@@ -115,12 +121,12 @@ The server does not register a tool that a token cannot use. Thus, the agent nev
 | Token | Tools |
 | --- | --- |
 | **Read only** (`viewer`) | `whoami`, `list_projects`, `list_apps`, `get_app`, `app_status`, `app_deployments`, `app_metrics`, `list_databases`, `get_database`, `list_buckets`, `list_nodes`, `project_compliance`, `project_network`, `project_quota`, `compute_providers`, `cloud_connections`, `node_pools`, `node_pool` (18) |
-| **Read only, with logs** (`observer`) | The 18 above, plus `get_logs`, `deployment_logs`, and `list_variables` (21) |
-| **Full access** (`admin`) | All except the two that delete (38), and `delete_resource` and `delete_node_pool` with `--allow-delete` (40) |
-| **Full access** with `--read-only` | The 21 of an `observer`, plus `database_connection` and `cloud_sizes` (23). |
-| Project token | `whoami`, `list_apps`, `get_app`, `app_status`, `app_deployments`, `app_metrics`, `get_logs`, `deployment_logs`, `list_variables`, `deploy_app`, `rebuild_app`, `rollback_app`, `scale_app`, `set_sleep_when_idle`, `set_variable`, `unset_variable`, `set_function_trigger`, `remove_function_trigger`, `invoke_function` (19) |
+| **Read only, with logs** (`observer`) | The 18 above, plus `get_logs`, `deployment_logs`, `list_variables`, `resource_events`, `list_runs`, and `run_logs` (24) |
+| **Full access** (`admin`) | All except the two that delete (42), and `delete_resource` and `delete_node_pool` with `--allow-delete` (44) |
+| **Full access** with `--read-only` | The 24 of an `observer`, plus `database_connection` and `cloud_sizes` (26). |
+| Project token | `whoami`, `list_apps`, `get_app`, `app_status`, `app_deployments`, `app_metrics`, `get_logs`, `deployment_logs`, `list_variables`, `resource_events`, `list_runs`, `run_logs`, `deploy_app`, `rebuild_app`, `rollback_app`, `update_app`, `scale_app`, `set_sleep_when_idle`, `set_variable`, `unset_variable`, `set_function_trigger`, `remove_function_trigger`, `invoke_function` (23) |
 
-A project token with `--read-only` gets the first nine tools in its list. The server hides tools only for
+A project token with `--read-only` gets the first twelve tools in its list. The server hides tools only for
 convenience. The API checks the token on each call. Thus, a tool that the agent sees can still fail with a `403` for
 something that the token cannot reach. An example is `app_metrics` with `kind` set to `databases` for a project
 token.
@@ -222,7 +228,7 @@ Shows the settings and status of one service.
 
 - **Needs:** any token. **Calls:** `GET /apps/{app}`.
 - **Returns:** `{"resource": {...}, "spec": {...}, "status": {...}}`. `resource` is the same summary as in `list_apps`.
-  `spec` holds the settings of the service. `status` holds what the operator last reported.
+  `spec` holds the settings of the service. `status` holds the last state that Geass reported.
 
 The result never includes secret values. `spec.secretData` lists the secret names with empty values. Plain
 configuration is not secret. When the token is **Full access**, plain configuration appears in `spec.configData` and
@@ -248,9 +254,9 @@ Shows whether a service is up and what its last deploy did. To learn whether a d
 | `url` | Its public address, when it has one. |
 | `ready` | `true` when `state` is `ready`. |
 | `pendingChanges` | How many changes wait for a deploy. |
-| `replicas` | `desired`, `ready`, and `available` copies. Present after the service has a Deployment. |
+| `replicas` | `desired`, `ready`, and `available` copies. Present after the first deploy. |
 | `sleeping` | `true` for a service that sleeps when idle and has stopped. It is waiting for a request, not down. |
-| `scaleToZero` | For a service that asked to sleep when idle: `idleSeconds` and `maxReplicas`. Also `active` and `message`, after the operator has said whether the service sleeps, and why not. |
+| `scaleToZero` | For a service that asked to sleep when idle: `idleSeconds` and `maxReplicas`. Also `active` and `message`, after Geass has checked whether the service sleeps, and why not. |
 | `build` | The latest build: `name`, `phase` (`Pending`, `WaitingForCI`, `Running`, `Succeeded`, `Failed`, or `Cancelled`), `failureReason`, `sourceRevision`, `ciState`, `startedAt`, and `completedAt`. |
 | `lastAttempt` | The latest deploy attempt: `id`, `phase` (`Running`, `Succeeded`, or `Failed`), `startedAt`, `completedAt`, `summary`, and `errors`. Each error has `recordedAt` and `message`. |
 
@@ -300,16 +306,16 @@ Shows CPU, memory, network, and request use over time for a service, a database,
   - `requests`: requests per second, for services only.
   - `storage`: bytes, for databases only.
 
-  If Prometheus is not installed or not reachable, `available` is `false`, with a `message`. See
+  If the monitoring add-on is off or not reachable, `available` is `false`, with a `message`. See
   [Observability](/docs/guides/observability/).
 
 ```json title="Example call"
 { "name": "web", "window": "1h" }
 ```
 
-## Logs and variables
+## Logs, events, and variables
 
-These three tools need a token that can read more than a **Read only** token. That is **Read only, with logs**,
+These six tools need a token that can read more than a **Read only** token. That is **Read only, with logs**,
 **Full access**, or a project token.
 
 ### `get_logs`
@@ -326,7 +332,7 @@ Reads the recent log lines of a service. To get fewer lines, use `level` or `sea
 
 - **Needs:** Read only, with logs, Full access, or a project token (for its own services). **Calls:**
   `GET /apps/{app}/logs` with `tail`, `since`, `q`, and `level`.
-- **Returns:** plain text, one line for each log line, oldest first, as `<time in RFC 3339> <pod> <text>`. When
+- **Returns:** plain text, one line for each log line, oldest first, as `<time in RFC 3339> <replica> <text>`. When
   nothing matches: `No log lines matched.`
 - **Filters.** The dashboard reads `tail` lines from the end of the log of each copy. It applies `level` and `search`
   to those lines. Thus, `level` `error` finds the errors among the newest lines of each copy. `level` `warn` also
@@ -390,7 +396,75 @@ data as a secret.
 }
 ```
 
-## Databases, buckets and nodes
+### `resource_events`
+
+Returns what Geass reported about a service, database, bucket, or logical database, newest first. The events
+tell why a copy waits for a server, cannot pull its image, is over a limit, or crashed. Read them when something does
+not start.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `kind` | string | no | `apps` (the default), `databases`, `object-stores`, or `logical-databases`. |
+| `name` | string | yes | The name of the resource. |
+
+- **Needs:** Read only, with logs, Full access, or a project token (for its own services). **Calls:**
+  `GET /{kind}/{name}/events`.
+- **Returns:** a list of events, each with `time`, `type` (`Normal` or `Warning`), `reason`, `message`, `object`, and
+  `count`. Geass keeps events for about an hour, and the list has at most 100 events.
+
+```json title="Example call"
+{ "kind": "apps", "name": "web" }
+```
+
+### `list_runs`
+
+Lists the runs of a resource, newest first, with why a run failed. A run is one scheduled call of a function, one
+backup or restore of a database, or the creation or removal of a logical database.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `kind` | string | no | `apps` (the default), `databases`, `object-stores`, or `logical-databases`. |
+| `name` | string | yes | The name of the resource. |
+
+- **Needs:** Read only, with logs, Full access, or a project token (for its own services). **Calls:**
+  `GET /{kind}/{name}/runs`.
+- **Returns:** a list of at most 50 runs, each with `name`, `what`, `status`, `message`, `startedAt`, and
+  `finishedAt`. `status` is `Pending`, `Running`, `Succeeded`, or `Failed`. `what` says what the run did, for example
+  `Schedule nightly`, `Backup`, or `Restore`. The `name` is what `run_logs` takes.
+
+```json title="Example result"
+[
+  {
+    "name": "report-nightly-2941530",
+    "what": "Schedule nightly",
+    "status": "Succeeded",
+    "startedAt": "2026-10-12T03:00:04Z",
+    "finishedAt": "2026-10-12T03:00:09Z"
+  }
+]
+```
+
+### `run_logs`
+
+Returns the output of one run that `list_runs` names.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `kind` | string | no | `apps` (the default), `databases`, or `logical-databases`. |
+| `name` | string | yes | The name of the resource. |
+| `run` | string | yes | The run, as `list_runs` names it. |
+
+- **Needs:** Read only, with logs, Full access, or a project token (for its own services). **Calls:**
+  `GET /{kind}/{name}/runs/{run}/logs`.
+- **Returns:** plain text, one line for each output line, oldest first, as `<time in RFC 3339> <text>`. The tool keeps
+  only the last 500 lines. Geass keeps the output only until it removes the run. When nothing is left, the tool
+  returns `The run has no output left on the server.`
+
+```text title="Example result"
+2026-10-12T03:00:05Z Sent 42 reports
+```
+
+## Databases, buckets, and servers
 
 The server hides all of these tools from project tokens.
 
@@ -456,16 +530,16 @@ Lists object storage buckets.
 
 ### `list_nodes`
 
-Lists the nodes of the cluster with their region, zone, and tags, including compliance tags.
+Lists your servers with their region, zone, and tags, including compliance tags.
 
 - **Arguments:** none.
 - **Needs:** any workspace token. **Calls:** `GET /nodes`.
-- **Returns:** `{"items": [...]}`. Each node has `name`, `ready`, `schedulable`, `controlPlane`, `region`, `zone`,
+- **Returns:** `{"items": [...]}`. Each server has `name`, `ready`, `schedulable`, `controlPlane`, `region`, `zone`,
   `tags`, `cpu`, and `memory`. Each tag has `name`, and also `reserved` and `compliance` when they are true.
 
 ### `project_compliance`
 
-Shows the node tags that a project requires, for example `hipaa`, and where the project does not meet them.
+Shows the server tags that a project requires, for example `hipaa`, and where the project does not meet them.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -473,18 +547,18 @@ Shows the node tags that a project requires, for example `hipaa`, and where the 
 
 - **Needs:** any workspace token. **Calls:** `GET /projects/{project}/compliance`.
 - **Returns:** `requiredTags`, `region`, `databases`, and `openNodes`. Each database has `name`, `compliant`, and
-  `missing`. `openNodes` are the nodes that have a required tag but are not reserved for it. See
+  `missing`. `openNodes` are the servers that have a required tag but are not reserved for it. See
   [Compliance tags](/docs/guides/compliance-tags/).
 
 ### `project_network`
 
 Shows who can reach the services of a project:
 
-- Only the project itself (with the platform and public domains), or every service in the cluster.
+- Only the project itself (with Geass and public domains), or every service on your servers.
 - The other projects that are let in, if any.
-- Whether the services are kept away from the machines that the cluster runs on.
+- Whether the services are kept away from the addresses of your servers.
 
-This tool only reads. No tool changes this setting. To open a project, or to let it reach the machines, is a decision
+This tool only reads. No tool changes this setting. To open a project, or to let it reach the servers, is a decision
 for a person.
 
 | Argument | Type | Required | Meaning |
@@ -498,7 +572,7 @@ for a person.
 ### `project_quota`
 
 Shows the limits of a project, for each environment and for the whole project. It also shows what all its
-environments ask for together. A project with no limits can ask for all that the cluster has.
+environments ask for together. A project with no limits can ask for all that your servers have.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -631,9 +705,38 @@ Returns a service to an earlier deployment.
 - A rollback records its own deployment. Thus, a second call with no `deployment` goes to the entry before that one.
   To select the deployment, pass `deployment`.
 
+### `update_app`
+
+Changes the main host of a service, its routes beside the main host, its start command and arguments, or the commit
+that it builds. Name only what changes. The host and the routes take effect immediately. The other settings apply at
+the next deploy, or now with `deploy`.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `app` | string | yes | The service. |
+| `host` | string | no | The main public hostname. |
+| `routes` | list of strings | no | The routes beside the main host, each `host` or `host/path`. An empty list removes them. |
+| `command` | string | no | The start command, split as a shell splits words. |
+| `args` | string | no | The arguments of the start command, split the same way. Quote an argument that holds a space. |
+| `commit` | string | no | For a service built from a repository: build only this commit. An empty string follows the branch again. |
+| `deploy` | boolean | no | Deploy now, so that every setting applies. |
+
+- **Calls:** `PATCH /apps/{app}` with `host`, `routes` (one route on each line), `command`, `args`, `commit`, and
+  `deploy`, for the arguments that you give.
+- **Returns:** the pending state that `PATCH /apps/{app}` answers. See
+  [Service settings](/docs/reference/rest-api/#service-settings).
+- If you name nothing to change, the call fails with `name something to change: host, routes, command, args or
+  commit`.
+- The tool never takes a registry login. To give a service a login to its registry, use the dashboard or
+  [`geass apps update`](/docs/reference/cli/#geass-apps-update).
+
+```json title="Example call"
+{ "app": "web", "routes": ["www.example.com", "example.com/docs"] }
+```
+
 ### `set_project_quota`
 
-Changes the limits of a project on what its pods can ask for. Name the limits to change:
+Changes the limits of a project on what its services can ask for. Name the limits to change:
 
 - A limit that you do not name keeps its value.
 - A limit that you give as an empty string is removed.
@@ -644,7 +747,7 @@ A service that no longer fits stays unavailable until someone raises the limit. 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `project` | string | yes | The ID of the project. |
-| `cpu`, `memory`, `storage`, `pods` | string or number | no | The maximum that the pods of one environment can ask for, for example `4`, `8Gi`, `50Gi`, and `20`. A plain number works the same as a string. |
+| `cpu`, `memory`, `storage`, `pods` | string or number | no | The maximum that one environment can ask for, for example `4`, `8Gi`, `50Gi`, and `20`. `pods` counts replicas. A plain number works the same as a string. |
 | `project_cpu`, `project_memory`, `project_storage`, `project_pods` | string or number | no | The maximum that the whole project can ask for, as the total of its environments. |
 
 - **Needs:** **Full access** only. A project token cannot raise its own limit. **Calls:**
@@ -667,7 +770,7 @@ Sets how many copies of a service run. The change takes effect immediately.
 
 Makes a service stop when it has had no requests for some time, and start again on the next request. Or the tool
 keeps the service running. The feature needs the serverless add-on and a public host. The tool saves the setting
-immediately. The tool then waits up to 10 seconds for the cluster to say whether the service can sleep. See
+immediately. The tool then waits up to 10 seconds for Geass to say whether the service can sleep. See
 [Scale to zero](/docs/guides/scale-to-zero/).
 
 | Argument | Type | Required | Meaning |
@@ -682,7 +785,7 @@ immediately. The tool then waits up to 10 seconds for the cluster to say whether
 - **Returns:** `{"app": "web", "sleepWhenIdle": true, "active": true}` when the service sleeps when idle.
 - Sometimes the service cannot sleep: the add-on is missing, the service has no public host, or CPU autoscaling is
   on. Then the setting stays saved, and the service stays running. The result says so with `"active": false`, a
-  `reason`, and a `note`. The `reason` is the message of the cluster, or says that the cluster has not said yet.
+  `reason`, and a `note`. The `reason` is the message of Geass, or says that Geass has not answered yet.
 - With `enabled` false: `{"app": "web", "sleepWhenIdle": false}`.
 - If the tool saved the setting but could not read the state back, the result is not an error. It has
   `sleepWhenIdle` and a `note` that says that the check could not run, and why.
@@ -747,7 +850,7 @@ set.
   did not deploy the service. In that case, call `deploy_app`.
 - With neither `image` nor `repository`, the call fails with `give an image or a repository to run`. If you give both,
   `image` has priority. You cannot create a function with this tool.
-- With `deploy`, Geass checks the deploy before it saves anything. If the cluster has no room for the service, the
+- With `deploy`, Geass checks the deploy before it saves anything. If your servers have no room for the service, the
   call fails and leaves no draft. A repository also needs the project to be linked to GitHub first. See
   [GitHub and builds](/docs/guides/github-and-builds/).
 
@@ -805,10 +908,10 @@ things. If the function is asleep, the call wakes it.
 - For a function without a public address, the call fails with
   `the function has no public address to call: give it a domain first`.
 
-## Node pools and clouds
+## Server pools and clouds
 
 These tools show an agent the clouds that Geass uses. With these tools, an agent can also run
-[pools of nodes](/docs/guides/node-pools/). The nodes of a pool are machines that Geass creates at a cloud when the
+[pools of servers](/docs/guides/node-pools/). The servers of a pool are machines that Geass creates at a cloud when the
 load needs them. **A pool creates machines that cost money**. The cloud bills them to the account of the connection
 until they are removed. The server hides all of these tools from project tokens.
 
@@ -857,24 +960,24 @@ Lists the connections to clouds. For each connection, it shows these items:
 Lists the pools. For each pool, it shows these items:
 
 - Its connection and size.
-- The minimum and maximum number of nodes.
-- How many nodes it has, and how many are ready.
+- The minimum and maximum number of servers.
+- How many servers it has, and how many are ready.
 - Whether it autoscales.
 - Its state, and its cost for one hour.
 
 - **Arguments:** none. **Needs:** any workspace token. **Calls:** `GET /pools`.
-- **Returns:** `{"items": [...]}` of pools without their nodes.
+- **Returns:** `{"items": [...]}` of pools without their servers.
 
 ### `node_pool`
 
 Shows one pool, with these items:
 
 - Its settings, its phase, and its message.
-- The pods that wait for room.
+- The replicas that wait for room.
 - Its cost.
 - Whether it is paused, and why.
-- The machines at the cloud that no node owns.
-- Each of its nodes.
+- The machines at the cloud that belong to no server.
+- Each of its servers.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -903,7 +1006,7 @@ cloud with the credentials of a connection, and changes nothing.
 
 ### `create_node_pool`
 
-Makes a pool. When pods cannot start because there is no room, Geass creates machines at the cloud of a connection.
+Makes a pool. When replicas cannot start because there is no room, Geass creates machines at the cloud of a connection.
 Geass removes the machines when they are idle. **It creates machines that cost money.** Geass makes `min_nodes`
 machines immediately.
 
@@ -912,8 +1015,8 @@ machines immediately.
 | `name` | string | yes | Lowercase letters, numbers, and hyphens, maximum 48 characters. |
 | `connection` | string | yes | A connection for `Compute`, from `cloud_connections`. |
 | `size` | string | yes | The name of a size at the cloud, from `cloud_sizes`. |
-| `max_nodes` | integer | yes | The maximum number of nodes that the pool can have, 1 to 10. It limits the cost of the pool. Select it carefully, and ask the person if you are not sure. A person makes a larger pool, up to 200, in the dashboard or with `geass pools`. |
-| `min_nodes` | integer | no | The minimum number of nodes, 0 to 3, default 0. A pool that does not autoscale has exactly this number. |
+| `max_nodes` | integer | yes | The maximum number of servers that the pool can have, 1 to 10. It limits the cost of the pool. Select it carefully, and ask the person if you are not sure. A person makes a larger pool, up to 200, in the dashboard or with `geass pools`. |
+| `min_nodes` | integer | no | The minimum number of servers, 0 to 3, default 0. A pool that does not autoscale has exactly this number. |
 | `autoscaling` | boolean | when `max_nodes` is above `min_nodes` | `true` follows the load between the two values. `false` keeps exactly `min_nodes`. The tool never assumes a value. |
 | `region` | string | no | The region or location of the cloud. |
 | `fallback_sizes`, `fallback_regions` | list of strings | no | Geass tries these in sequence when the cloud has no room. A fallback might cost more. |
@@ -921,10 +1024,10 @@ machines immediately.
 | `spot` | boolean | no | Use spot machines, which the cloud can take back. |
 | `storage` | string | no | `none` (the default) or `allow`. |
 | `settings` | object | no | Settings of the cloud, for example `{"firewallId": "42"}`. `compute_providers` lists the keys. |
-| `scale_down_after_minutes` | integer | no | Minutes that a node must be a candidate for removal before Geass removes it. Default 10. |
-| `spare_nodes` | integer | no | Empty nodes that Geass keeps ready for a burst, 0 to 3. Each one costs money while it waits. |
-| `placement_region`, `placement_zone` | string | no | The region and site that the nodes have. |
-| `tags`, `reserved_tags` | list of strings | no | Node tags that the nodes have. |
+| `scale_down_after_minutes` | integer | no | Minutes that a server must be a candidate for removal before Geass removes it. Default 10. |
+| `spare_nodes` | integer | no | Empty servers that Geass keeps ready for a burst, 0 to 3. Each one costs money while it waits. |
+| `placement_region`, `placement_zone` | string | no | The region and site that the servers have. |
+| `tags`, `reserved_tags` | list of strings | no | Tags that the servers have. |
 
 - **Needs:** Full access (a workspace admin). **Calls:** `POST /pools`, then `GET /pools/{name}`.
 - **Returns:** `created`, `connection`, `minNodes`, `maxNodes`, `note`, `next` (`call node_pool to see how it is going`),
@@ -946,16 +1049,16 @@ Changes a pool. Name only what to change.
 
 - If you raise `max_nodes`, `min_nodes`, or `spare_nodes`, or select a larger size, the pool can cost more.
 - `min_nodes` and `spare_nodes` make machines immediately.
-- `size` applies only to nodes that Geass makes after the change.
+- `size` applies only to servers that Geass makes after the change.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `name` | string | yes | The pool to change. |
-| `min_nodes`, `max_nodes` | integer | no | The minimum and the maximum number of nodes (`min_nodes` 0 to 3, `max_nodes` 1 to 10). |
+| `min_nodes`, `max_nodes` | integer | no | The minimum and the maximum number of servers (`min_nodes` 0 to 3, `max_nodes` 1 to 10). |
 | `autoscaling` | boolean | no | `true` follows the load. `false` keeps exactly `min_nodes`. |
-| `suspend` | boolean | no | `true` stops the pool from adding and removing nodes. The nodes that it has stay. `false` lets the pool add and remove nodes again. |
-| `size` | string | no | The size of nodes that Geass makes from now on. |
-| `spare_nodes` | integer | no | Empty nodes that Geass keeps ready, 0 to 3. |
+| `suspend` | boolean | no | `true` stops the pool from adding and removing servers. The servers that it has stay. `false` lets the pool add and remove servers again. |
+| `size` | string | no | The size of servers that Geass makes from now on. |
+| `spare_nodes` | integer | no | Empty servers that Geass keeps ready, 0 to 3. |
 
 - **Needs:** Full access. **Calls:** `PATCH /pools/{name}`, then `GET /pools/{name}`. **Returns:** `updated` and the
   `pool` after the change.
@@ -963,7 +1066,7 @@ Changes a pool. Name only what to change.
 
 ### `resume_node_pool`
 
-Ends the pause of a pool. A pool pauses, and stops adding nodes, when three machines in a row fail to become nodes.
+Ends the pause of a pool. A pool pauses, and stops adding servers, when three machines in a row fail to become servers.
 After this tool, the pool forgets the failures and tries again. This makes machines and costs money. Thus, read
 `node_pool` first. Its last failure tells what went wrong. If you do not fix the cause, the pool fails again.
 
@@ -976,8 +1079,8 @@ After this tool, the pool forgets the failures and tries again. This makes machi
 
 ### `delete_node_pool`
 
-Permanently deletes a pool, its nodes, and their machines at the cloud. The workloads on those nodes move if other
-nodes have room. If not, they stop. To keep the machines but stop the pool from adding and removing them, use
+Permanently deletes a pool, its servers, and their machines at the cloud. The services on those servers move if other
+servers have room. If not, they stop. To keep the machines but stop the pool from adding and removing them, use
 `update_node_pool` with `suspend` set to `true`.
 
 | Argument | Type | Required | Meaning |
@@ -1021,5 +1124,5 @@ data.
 - [MCP server for AI agents](/docs/guides/mcp-server/)
 - [CLI commands](/docs/reference/cli/)
 - [Command line](/docs/guides/command-line/)
-- [Users and API tokens](/docs/guides/users-and-tokens/)
+- [People and API tokens](/docs/guides/users-and-tokens/)
 - [REST API](/docs/reference/rest-api/)

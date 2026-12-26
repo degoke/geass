@@ -5,6 +5,10 @@ import (
 	"net"
 	"strings"
 	"testing"
+
+	"sigs.k8s.io/yaml"
+
+	"github.com/degoke/geass/pkg/platform"
 )
 
 func TestGeassClusterManifestUsesSystemNamespace(t *testing.T) {
@@ -16,14 +20,29 @@ func TestGeassClusterManifestUsesSystemNamespace(t *testing.T) {
 	}
 }
 
-func TestGeassClusterManifestTurnsOnLonghorn(t *testing.T) {
+func TestANewClusterStartsWithoutMonitoringAndWithLonghornLeftForASecondNode(t *testing.T) {
 	t.Parallel()
 
-	// Longhorn is opt-in in the CRD (kind clusters cannot run it), so the
-	// installer, which only ever builds real clusters, has to ask for it.
 	manifest := geassClusterManifest("default", "v1", "https://example.test", Network{}, "")
-	if !strings.Contains(manifest, "addons:\n    longhorn:\n      enabled: true\n") {
-		t.Fatalf("manifest should enable the Longhorn add-on:\n%s", manifest)
+	var parsed struct {
+		Metadata struct {
+			Annotations map[string]string `json:"annotations"`
+		} `json:"metadata"`
+		Spec struct {
+			Addons map[string]map[string]any `json:"addons"`
+		} `json:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(manifest), &parsed); err != nil {
+		t.Fatalf("manifest is not YAML: %v\n%s", err, manifest)
+	}
+	if got := parsed.Spec.Addons["monitoring"]["enabled"]; got != false {
+		t.Fatalf("monitoring should be off on a new cluster, got %v:\n%s", got, manifest)
+	}
+	if _, set := parsed.Spec.Addons["longhorn"]; set {
+		t.Fatalf("longhorn should be left unset, so the operator turns it on at the second node:\n%s", manifest)
+	}
+	if parsed.Metadata.Annotations[platform.AnnotationLonghornOnSecondNode] != "true" {
+		t.Fatalf("the cluster should carry %s:\n%s", platform.AnnotationLonghornOnSecondNode, manifest)
 	}
 }
 

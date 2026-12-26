@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -40,7 +39,7 @@ func (p *PrometheusClient) QueryRange(ctx context.Context, query string, start, 
 	if base == "" {
 		base = defaultPrometheusURL()
 	}
-	u, err := url.Parse(base + "/api/v1/query_range")
+	u, err := p.endpoint(base, "/api/v1/query_range")
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +185,7 @@ func (s *Server) handleAPIMetrics(w http.ResponseWriter, r *http.Request, scope,
 		}
 		metrics = databaseMetricScope(&db, namespace)
 	case "cluster":
-		metrics = metricScope{all: true}
+		metrics = metricScope{all: true, kubeletOnly: s.MetricsStore != ""}
 	case "operator":
 		metrics = metricScope{operator: true}
 	default:

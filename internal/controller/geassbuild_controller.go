@@ -49,12 +49,13 @@ type GeassBuildReconciler struct {
 
 	retries reportRetries
 	reports reportDispatcher
+	started buildsStarted
 }
 
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geassbuilds,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geassbuilds/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=nodes;pods,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=pods/log,verbs=get
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geassobjectstores,verbs=get;list;watch
 // +kubebuilder:rbac:groups=geass.geass.dev,resources=geassplatformconfigs,verbs=get
@@ -122,7 +123,7 @@ func (r *GeassBuildReconciler) reconcileBuild(ctx context.Context, req ctrl.Requ
 	if build.Spec.Repository != "" && !build.Status.CancelRequested && !started {
 		ready, err := r.refreshGitHubState(ctx, build)
 		if err != nil {
-			return ctrl.Result{RequeueAfter: 30 * time.Second}, r.updateStatus(ctx, build, phaseForGitHubError(err), nil, err)
+			return ctrl.Result{RequeueAfter: 30 * time.Second}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildFailed, nil, err)
 		}
 		if !ready {
 			return ctrl.Result{RequeueAfter: 15 * time.Second}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildWaitingForCI, nil, nil)
@@ -130,7 +131,7 @@ func (r *GeassBuildReconciler) reconcileBuild(ctx context.Context, req ctrl.Requ
 	}
 	if build.Spec.GitCredentialRef != nil && !jobRan {
 		if err := r.refreshGitCredentialToken(ctx, build); err != nil {
-			return ctrl.Result{RequeueAfter: 30 * time.Second}, r.updateStatus(ctx, build, phaseForGitHubError(err), nil, err)
+			return ctrl.Result{RequeueAfter: 30 * time.Second}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildFailed, nil, err)
 		}
 	}
 	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: jobNameOf(build), Namespace: jobNamespaceOf(build)}}
@@ -179,6 +180,16 @@ func (r *GeassBuildReconciler) reconcileBuild(ctx context.Context, req ctrl.Requ
 			return ctrl.Result{}, err
 		}
 		sandbox.Apply(&job.Spec.Template.Spec)
+		wait, err := r.limitBuild(ctx, job, jobPlacement)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if err := r.recordBuildQueued(ctx, build, wait); err != nil {
+			return ctrl.Result{}, err
+		}
+		if wait {
+			return ctrl.Result{RequeueAfter: buildQueueRecheck}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildPending, nil, nil)
+		}
 		// A project of an organization builds in the organization's own namespace, with copies of what the build needs.
 		// Its Job is then in another namespace than the build, which cannot own it.
 		namespace, org, err := r.buildNamespaceFor(ctx, build)
@@ -200,6 +211,7 @@ func (r *GeassBuildReconciler) reconcileBuild(ctx context.Context, req ctrl.Requ
 		if err := r.Create(ctx, job); err != nil {
 			return ctrl.Result{}, err
 		}
+		r.started.add(job)
 		now := metav1.Now()
 		return ctrl.Result{}, r.updateStatus(ctx, build, geassv1alpha1.GeassBuildRunning, &now, nil)
 	} else if err != nil {
@@ -215,7 +227,7 @@ func (r *GeassBuildReconciler) reconcileBuild(ctx context.Context, req ctrl.Requ
 	} else if job.Status.Failed > 0 {
 		phase = geassv1alpha1.GeassBuildFailed
 		completed = ptr(metav1.Now())
-		failure = errors.New(kanikoJobFailedReason)
+		failure = r.buildFailure(ctx, build, job)
 	}
 	if completed != nil && build.Spec.LogStoreRef != nil {
 		if ref := r.archiveBuildLog(ctx, build); ref != "" {
@@ -328,7 +340,7 @@ const (
 	kanikoContainerName = "kaniko"
 	// noRegistryMessage is what a build says when there is nowhere to push its image. Geass has no registry
 	// of its own to fall back on, so a build that is not told where to push does not run.
-	noRegistryMessage = "no container registry is set for builds: set one under Settings > Registry, or set spec.build.registry.repository on the service"
+	noRegistryMessage = "no container registry is set for builds: set one under Settings > Registry"
 	// kanikoWorkspace is where the git container checks the repository out and Kaniko reads it from.
 	kanikoWorkspace = "/workspace"
 	// kanikoDigestFile is where Kaniko writes the digest of the image it pushed. It is the container's
@@ -606,16 +618,6 @@ func (r *GeassBuildReconciler) refreshGitHubState(ctx context.Context, build *ge
 	}
 	build.Status.CIState = "success"
 	return true, nil
-}
-
-// phaseForGitHubError is what a build that could not ask GitHub is left as. Waiting for the token of an external App's
-// installation passes once its provider gives one, so the build waits, with the reason in failureReason, and is not
-// failed for a renewal that is late; anything else fails it, as it always did. Both are tried again.
-func phaseForGitHubError(err error) geassv1alpha1.GeassBuildPhase {
-	if errors.Is(err, githubapp.ErrTokenUnavailable) {
-		return geassv1alpha1.GeassBuildPending
-	}
-	return geassv1alpha1.GeassBuildFailed
 }
 
 func (r *GeassBuildReconciler) githubTokenResolver() *githubapp.TokenResolver {

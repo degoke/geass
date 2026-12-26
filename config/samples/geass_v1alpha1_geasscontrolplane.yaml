@@ -1,0 +1,12 @@
+# A customer's K3s server on a Geass management cluster. Servers join it with the K3s agent:
+#   K3S_URL from Secret cp-token key "url", K3S_TOKEN from key "token".
+apiVersion: geass.geass.dev/v1alpha1
+kind: GeassControlPlane
+metadata:
+  name: cp
+  namespace: customer-1
+spec:
+  version: v1.36.5+k3s1
+  # The management server's public IP. Customer servers reach the K3s server here.
+  address: 203.0.113.7
+  port: 30101

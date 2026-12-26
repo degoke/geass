@@ -3,7 +3,6 @@ package controller
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -12,7 +11,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -160,17 +158,15 @@ func TestDatabaseStorageClassKeepsTheClassOfAnExistingVolume(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "db1-sqlite", Namespace: storageTestNS},
 		Spec:       corev1.PersistentVolumeClaimSpec{StorageClassName: &custom},
 	}
-	existingChart := &helmv1.HelmChart{ObjectMeta: metav1.ObjectMeta{Name: mysqlChartName("db1"), Namespace: platform.HelmChartNamespace}}
 
 	for name, tc := range map[string]struct {
 		engine geassv1alpha1.GeassDatabaseEngine
 		volume client.Object
 		want   string
 	}{
-		"cnpg on the default class":   {geassv1alpha1.DatabaseEnginePostgres, existingCluster(nil), ""},
-		"cnpg on an explicit class":   {geassv1alpha1.DatabaseEnginePostgres, existingCluster(&custom), "custom"},
-		"sqlite pvc":                  {geassv1alpha1.DatabaseEngineSQLite, existingPVC, "custom"},
-		"mysql chart (class unknown)": {geassv1alpha1.DatabaseEngineMySQL, existingChart, ""},
+		"cnpg on the default class": {geassv1alpha1.DatabaseEnginePostgres, existingCluster(nil), ""},
+		"cnpg on an explicit class": {geassv1alpha1.DatabaseEnginePostgres, existingCluster(&custom), "custom"},
+		"sqlite pvc":                {geassv1alpha1.DatabaseEngineSQLite, existingPVC, "custom"},
 	} {
 		db := storageTestDB(tc.engine, false)
 		// Longhorn is available, which is exactly the temptation to move the volume.
@@ -241,12 +237,6 @@ func TestEnsureSQLitePVCSetsTheClassOnlyWhenCreating(t *testing.T) {
 	var stored corev1.PersistentVolumeClaim
 	require.NoError(t, c.Get(context.Background(), client.ObjectKey{Name: "db1-sqlite", Namespace: storageTestNS}, &stored))
 	require.Equal(t, platform.StorageClassReplicated, *stored.Spec.StorageClassName)
-}
-
-func TestMySQLValuesCarryTheStorageClass(t *testing.T) {
-	db := storageTestDB(geassv1alpha1.DatabaseEngineMySQL, false)
-	require.Contains(t, mysqlValues(db, platform.StorageClassReplicated, platform.Placement{}), "storageClass: \"geass-replicated\"")
-	require.NotContains(t, mysqlValues(db, "", platform.Placement{}), "storageClass")
 }
 
 // The CNPG CRD arrives with the CNPG Helm chart, which reconcilePostgres installs
@@ -331,19 +321,4 @@ func TestDatabaseStorageClassTreatsAnHAShapedPostgresAsHA(t *testing.T) {
 	class, _, err := r.databaseStorageClass(context.Background(), db, storageTestNS)
 	require.NoError(t, err)
 	require.Equal(t, platform.StorageClassSingle, class)
-}
-
-func TestMySQLValuesGiveHASecondariesTheSameVolumeSettings(t *testing.T) {
-	db := storageTestDB(geassv1alpha1.DatabaseEngineMySQL, true)
-	size := resource.MustParse("20Gi")
-	db.Spec.StorageSize = &size
-
-	values := mysqlValues(db, platform.StorageClassReplicated, platform.Placement{})
-	require.Contains(t, values, "secondary:")
-	require.Equal(t, 2, strings.Count(values, `storageClass: "geass-replicated"`), "primary and secondary")
-	require.Equal(t, 2, strings.Count(values, "size: 20Gi"), "primary and secondary")
-
-	standalone := mysqlValues(storageTestDB(geassv1alpha1.DatabaseEngineMySQL, false), platform.StorageClassReplicated, platform.Placement{})
-	require.NotContains(t, standalone, "secondary:")
-	require.Equal(t, 1, strings.Count(standalone, `storageClass: "geass-replicated"`))
 }

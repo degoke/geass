@@ -1,0 +1,143 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: geass-control-planes
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: control-plane-host
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: geass-control-planes-own-namespace
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: control-plane-host
+rules:
+- apiGroups: [cert-manager.io]
+  resources: [issuers, certificates]
+  verbs: [get, list, watch, create, update, patch]
+- apiGroups: [traefik.io]
+  resources: [ingressroutes]
+  verbs: [get, list, watch, create, update, patch]
+- apiGroups: [coordination.k8s.io]
+  resources: [leases]
+  verbs: [get, list, watch, create, update, patch, delete]
+# The console settings, which the installer writes. Delete is for the certificates of deleted organizations.
+- apiGroups: [""]
+  resources: [secrets]
+  verbs: [get, list, watch, delete]
+# The console's Ingress, and each organization's webhook Ingress.
+- apiGroups: [networking.k8s.io]
+  resources: [ingresses]
+  verbs: [get, list, watch, create, update, patch, delete]
+- apiGroups: [""]
+  resources: [events]
+  verbs: [create, patch]
+# The operator reads its own pod's image, which customers' operators run.
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: geass-control-planes-own-namespace
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: control-plane-host
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: geass-control-planes-own-namespace
+subjects:
+- kind: ServiceAccount
+  name: geass-control-planes
+---
+# The host works only in three namespaces, and its cache watches only them: its own, the customers' (their K3s servers,
+# operators, and Secrets), and geass-system, where it reads the etcd snapshot settings its datastore copies use.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: geass-control-planes-customers
+  namespace: geass-customers
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: control-plane-host
+rules:
+# The console makes an organization's control plane when its first server joins, and deletes it with the organization.
+- apiGroups: [geass.geass.dev]
+  resources: [geasscontrolplanes]
+  verbs: [get, list, watch, create, update, patch, delete]
+- apiGroups: [geass.geass.dev]
+  resources: [geasscontrolplanes/status]
+  verbs: [get, update, patch]
+- apiGroups: [geass.geass.dev]
+  resources: [geasscontrolplanes/finalizers]
+  verbs: [update]
+- apiGroups: [""]
+  resources: [secrets, services]
+  verbs: [get, list, watch, create, update, patch, delete]
+# A server pod that is stuck on an old template is deleted so that its StatefulSet replaces it.
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [delete]
+- apiGroups: [apps]
+  resources: [statefulsets, deployments]
+  verbs: [get, list, watch, create, update, patch, delete]
+- apiGroups: [networking.k8s.io]
+  resources: [ingresses, networkpolicies]
+  verbs: [get, list, watch, create, update, patch, delete]
+- apiGroups: [traefik.io]
+  resources: [ingressroutetcps]
+  verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: geass-control-planes-customers
+  namespace: geass-customers
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: control-plane-host
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: geass-control-planes-customers
+subjects:
+- kind: ServiceAccount
+  name: geass-control-planes
+  namespace: geass-control-planes
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: geass-control-planes-system
+  namespace: geass-system
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: control-plane-host
+rules:
+- apiGroups: [geass.geass.dev]
+  resources: [geassclusters]
+  verbs: [get, list, watch]
+- apiGroups: [""]
+  resources: [secrets]
+  verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: geass-control-planes-system
+  namespace: geass-system
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: control-plane-host
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: geass-control-planes-system
+subjects:
+- kind: ServiceAccount
+  name: geass-control-planes
+  namespace: geass-control-planes

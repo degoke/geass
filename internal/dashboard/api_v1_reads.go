@@ -41,7 +41,7 @@ type v1Resource struct {
 	URL            string         `json:"url,omitempty"`
 	PendingChanges int            `json:"pendingChanges,omitempty"`
 	CreatedAt      time.Time      `json:"createdAt"`
-	Details        map[string]any `json:"details,omitempty"`
+	Details        map[string]any `json:"details"`
 }
 
 // v1Caller is who is asking: a signed-in browser session, or an API token and the limits it carries.
@@ -69,15 +69,25 @@ func (c v1Caller) canReadSensitive() bool {
 	return c.session != nil && (c.session.CanMutate || c.session.CanReadSensitive)
 }
 
+// canReadVariables is whether the caller may see the values of plain variables. Data for a viewer has none in it already,
+// so only a scoped token is asked.
+func (c v1Caller) canReadVariables() bool {
+	return c.token == nil || !c.token.Scoped() || c.token.Has(apitokens.VariablesRead)
+}
+
 func (c v1Caller) workspaceAdmin() bool {
 	if _, _, scoped := c.scope(); scoped {
 		return false
+	}
+	if c.token != nil && c.token.Scoped() {
+		// What it may do was decided by its scopes, before the request got here.
+		return true
 	}
 	return c.canMutate()
 }
 
 func writeV1Error(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]string{dashboardLiteralError: message, "code": v1ErrorCode(status)})
+	writeJSON(w, status, map[string]string{dashboardLiteralError: message, jsonKeyCode: v1ErrorCode(status)})
 }
 
 // v1Router serves the endpoints that exist only in v1. A GET it does not know is passed on to the dashboard's
@@ -87,9 +97,6 @@ func (s *Server) v1Router() *http.ServeMux {
 		mux := http.NewServeMux()
 		mux.HandleFunc("GET /api/v1/version", s.v1Version)
 		mux.HandleFunc("GET /api/v1/me", s.v1Me)
-		mux.HandleFunc("GET /api/v1/usage/hours", s.v1UsageHours)
-		mux.HandleFunc("GET /api/v1/abuse/suspects", s.v1AbuseSuspects)
-		mux.HandleFunc("GET /api/v1/mail/usage", s.v1MailUsage)
 		mux.HandleFunc("GET /api/v1/nodes", s.v1Nodes)
 		mux.HandleFunc("GET /api/v1/compute/providers", s.v1ComputeProviders)
 		mux.HandleFunc("GET /api/v1/compute/sizes", s.v1ComputeSizes)
@@ -97,9 +104,6 @@ func (s *Server) v1Router() *http.ServeMux {
 		mux.HandleFunc("GET /api/v1/connections/{name}", s.v1ConnectionGet)
 		mux.HandleFunc("GET /api/v1/pools", s.v1Pools)
 		mux.HandleFunc("GET /api/v1/pools/{name}", s.v1PoolGet)
-		mux.HandleFunc("GET /api/v1/github/connections", s.v1GitHubConnections)
-		mux.HandleFunc("GET /api/v1/github/connections/{name}", s.v1GitHubConnection)
-		mux.HandleFunc("GET /api/v1/github/connections/{name}/installations", s.v1GitHubInstallations)
 		mux.HandleFunc("GET /api/v1/openapi.json", s.v1OpenAPIHandler)
 		mux.HandleFunc("GET /api/v1/auth/device/{code}", s.handleDeviceLookup)
 		for _, kind := range []string{kindProjects, kindApps, kindDatabases, kindObjectStores, kindLogicalDatabases} {
@@ -112,6 +116,8 @@ func (s *Server) v1Router() *http.ServeMux {
 		mux.HandleFunc("GET /api/v1/apps/{name}/logs/stream", s.v1AppLogStream)
 		mux.HandleFunc("GET /api/v1/databases/{name}/connection", s.v1Connection(kindDatabases))
 		mux.HandleFunc("GET /api/v1/logical-databases/{name}/connection", s.v1Connection(kindLogicalDatabases))
+		mux.HandleFunc("GET /api/v1/audit-records", s.v1AuditRecords)
+		mux.HandleFunc("GET /api/v1/audit-records/export", s.v1AuditExport)
 		s.v1Mux = mux
 	})
 	return s.v1Mux
@@ -134,7 +140,7 @@ func (s *Server) v1Me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	me := map[string]any{
-		"username": caller.session.Username, "role": caller.session.Role,
+		formUsername: caller.session.Username, formRole: caller.session.Role,
 		"canMutate": caller.canMutate(), "canReadSensitive": caller.canReadSensitive(),
 		"authentication": "session",
 	}
@@ -163,6 +169,9 @@ func (s *Server) v1Me(w http.ResponseWriter, r *http.Request) {
 		if project, environment, ok := caller.scope(); ok {
 			me["project"], me["environment"] = project, environment
 		}
+		if caller.token.Scoped() {
+			me["scopes"], me["projects"], me["onlyCreated"] = caller.token.Scopes, caller.token.Projects, caller.token.OnlyCreated
+		}
 		if caller.token.ExpiresAt != nil {
 			me["expiresAt"] = caller.token.ExpiresAt
 		}
@@ -176,7 +185,8 @@ func (s *Server) v1Me(w http.ResponseWriter, r *http.Request) {
 // v1Data loads what the caller may see, redacted the way the dashboard redacts it for them.
 func (s *Server) v1Data(r *http.Request) (dashboardBootstrap, error) {
 	caller := s.v1Caller(r)
-	viewer := !caller.canMutate()
+	// A scoped token that only reads is not a viewer: its scopes say what it sees.
+	viewer := !caller.canMutate() && (caller.token == nil || !caller.token.Scoped())
 	data, err := s.loadDashboardBootstrap(r.Context(), viewer)
 	if err != nil {
 		return data, err
@@ -240,7 +250,10 @@ func (s *Server) v1Get(kind string) http.HandlerFunc {
 			writeV1Error(w, http.StatusNotFound, strings.TrimSuffix(strings.ReplaceAll(kind, "-", " "), "s")+" not found")
 			return
 		}
-		spec, status := v1SpecAndStatus(kind, name, &data)
+		if kind == kindProjects {
+			hideOtherEnvironments(r.Context(), data.Projects.Items)
+		}
+		spec, status := v1SpecAndStatus(kind, name, &data, caller.canReadVariables())
 		writeJSON(w, http.StatusOK, map[string]any{"resource": views[index], "spec": spec, "status": status})
 	}
 }
@@ -273,36 +286,48 @@ func v1Views(kind string, data *dashboardBootstrap) []v1Resource {
 	return views
 }
 
-func v1SpecAndStatus(kind, name string, data *dashboardBootstrap) (spec, status any) {
+// hideOtherEnvironments takes the shared variables out of the environments that a scoped token does not reach.
+func hideOtherEnvironments(ctx context.Context, projects []geassv1alpha1.GeassProject) {
+	tenant, _ := tenantOf(ctx)
+	for i := range projects {
+		project := &projects[i]
+		project.Spec.SharedVariables = slices.DeleteFunc(slices.Clone(project.Spec.SharedVariables), func(v geassv1alpha1.GeassSharedVariable) bool {
+			return !tenant.seesEnvironment(project.Name, v.Environment)
+		})
+	}
+}
+
+// v1SpecAndStatus is the settings and the status of a resource that has been found, as the API shows them.
+func v1SpecAndStatus(kind, name string, data *dashboardBootstrap, readVariables bool) (spec, status any) {
 	switch kind {
 	case kindProjects:
-		for _, item := range data.Projects.Items {
-			if item.Name == name {
-				return item.Spec, item.Status
+		for i := range data.Projects.Items {
+			if item := &data.Projects.Items[i]; item.Name == name {
+				return projectSpecView(item, readVariables)
 			}
 		}
 	case kindApps:
-		for _, item := range data.Apps.Items {
-			if item.Name == name {
-				return item.Spec, item.Status
+		for i := range data.Apps.Items {
+			if item := &data.Apps.Items[i]; item.Name == name {
+				return appSpecView(item, readVariables)
 			}
 		}
 	case kindDatabases:
-		for _, item := range data.Databases.Items {
-			if item.Name == name {
-				return item.Spec, item.Status
+		for i := range data.Databases.Items {
+			if item := &data.Databases.Items[i]; item.Name == name {
+				return databaseSpecView(item)
 			}
 		}
 	case kindObjectStores:
-		for _, item := range data.ObjectStores.Items {
-			if item.Name == name {
-				return item.Spec, item.Status
+		for i := range data.ObjectStores.Items {
+			if item := &data.ObjectStores.Items[i]; item.Name == name {
+				return bucketSpecView(item)
 			}
 		}
 	case kindLogicalDatabases:
-		for _, item := range data.LogicalDatabases.Items {
-			if item.Name == name {
-				return item.Spec, item.Status
+		for i := range data.LogicalDatabases.Items {
+			if item := &data.LogicalDatabases.Items[i]; item.Name == name {
+				return logicalDatabaseSpecView(item)
 			}
 		}
 	}
@@ -663,6 +688,10 @@ type v1Node struct {
 	// it, and it may be removed when the load goes).
 	Pool      string `json:"pool,omitempty"`
 	Ephemeral bool   `json:"ephemeral,omitempty"`
+	// Cordoned says no new service starts on the node. CordonedBy is "upgrade" or "pool" when Geass did it, and Geass
+	// then undoes it itself.
+	Cordoned   bool   `json:"cordoned,omitempty"`
+	CordonedBy string `json:"cordonedBy,omitempty"`
 }
 
 type v1NodeTag struct {
@@ -691,6 +720,7 @@ func (s *Server) v1Nodes(w http.ResponseWriter, r *http.Request) {
 			CPU: node.Status.Allocatable.Cpu().String(), Memory: node.Status.Allocatable.Memory().String(),
 		}
 		view.Pool, view.Ephemeral = node.Labels[platform.LabelPool], platform.IsEphemeralNode(node)
+		view.Cordoned, view.CordonedBy = node.Spec.Unschedulable, cordonedBy(node)
 		_, view.ControlPlane = node.Labels["node-role.kubernetes.io/control-plane"]
 		for _, tag := range placement.Tags {
 			view.Tags = append(view.Tags, v1NodeTag{Name: tag.Name, Reserved: tag.Reserved, Compliance: tag.Compliance})

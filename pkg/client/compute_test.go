@@ -314,7 +314,10 @@ func TestAddingAServerAtACloudAndAServerYouHave(t *testing.T) {
 func TestRemovingAServerConfirmsItByName(t *testing.T) {
 	c, got := record(t, map[string]any{"ok": true})
 
-	require.NoError(t, c.RemoveServer(context.Background(), "edge-1"))
+	uninstall, err := c.RemoveServer(context.Background(), "edge-1")
+
+	require.NoError(t, err)
+	require.Empty(t, uninstall)
 
 	require.Equal(t, http.MethodDelete, got.method)
 	require.Equal(t, "/api/v1/servers/edge-1", got.path)

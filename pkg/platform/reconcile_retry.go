@@ -15,6 +15,9 @@ const (
 	ReconcileFailureThreshold = 5
 	// ReconcileFailureMaxDuration stops retries after this long in a counted failure streak.
 	ReconcileFailureMaxDuration = 3 * time.Minute
+	// ReconcileFailureMinDuration is how long a streak lasts before its count can stop retries, so that a burst of
+	// reconciles in one second does not.
+	ReconcileFailureMinDuration = 30 * time.Second
 
 	ProvisionFailedUserMessage = "Provisioning failed after repeated errors. Update settings or platform configuration, then save or redeploy to try again."
 	RetryingProvisionMessage   = "Retrying provisioning"
@@ -119,8 +122,9 @@ func ReconcileFailureShouldCount(message string) bool {
 	if strings.Contains(msg, strings.ToLower(MessageQuotaUsedUp)) || strings.Contains(msg, "exceeded quota") {
 		return false
 	}
-	// Nor is a pod the organization's limits refuse: a change to the limits lets it in, and that is not the service's either.
-	if strings.Contains(msg, strings.ToLower(MessageLimitsRefused)) || strings.Contains(msg, strings.ToLower(MessagePodsInvalid)) {
+	// Servers with no room, or no server at all, get room when a server is added or something else stops. Counting it gave a
+	// database up 30 seconds after it was restored on a new server, while the lost databases were still asking for room.
+	if isCapacityShortage(msg) {
 		return false
 	}
 	// A copy that is stopped for memory and started again is a crash loop, and a service in one waits to be fixed
@@ -267,19 +271,19 @@ func ApplyNotReady(conditions []metav1.Condition, retry ReconcileRetryState, gen
 		}
 	}
 
-	retry.Failures++
+	maxFailures, maxDuration := reconcileFailureLimits(message)
+	// The count stops at the limit: a status that does not change starts no new pass, so a failure that repeats at
+	// once does not loop until the streak is old enough.
+	if retry.Failures < maxFailures {
+		retry.Failures++
+	}
 	if retry.FailureStarted == nil {
 		now := metav1.Now()
 		retry.FailureStarted = &now
 	}
-
-	maxFailures, maxDuration := reconcileFailureLimits(message)
-	terminal := ReconcileFailureIsPermanent(message) || retry.Failures >= maxFailures
-	if !terminal && retry.FailureStarted != nil {
-		if time.Since(retry.FailureStarted.Time) >= maxDuration {
-			terminal = true
-		}
-	}
+	lasted := time.Since(retry.FailureStarted.Time)
+	terminal := ReconcileFailureIsPermanent(message) ||
+		(retry.Failures >= maxFailures && lasted >= ReconcileFailureMinDuration) || lasted >= maxDuration
 
 	if terminal {
 		retry.FailureGeneration = generation
@@ -290,10 +294,14 @@ func ApplyNotReady(conditions []metav1.Condition, retry ReconcileRetryState, gen
 		}
 	}
 
+	requeue := RequeueAfterDefault
+	if retry.Failures >= maxFailures && ReconcileFailureMinDuration-lasted < requeue {
+		requeue = ReconcileFailureMinDuration - lasted + time.Second
+	}
 	return NotReadyOutcome{
 		Conditions:   SetCondition(conditions, ConditionReady, metav1.ConditionFalse, ConditionReasonReconcileError, message),
 		Retry:        retry,
-		RequeueAfter: RequeueAfterDefault,
+		RequeueAfter: requeue,
 	}
 }
 

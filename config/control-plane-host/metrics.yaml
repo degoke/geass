@@ -1,0 +1,80 @@
+# One VictoriaMetrics for every customer. Each customer's operator sends its cluster's metrics here with its tenant
+# label, and the customer's dashboard reads them back with that label.
+apiVersion: v1
+kind: Service
+metadata:
+  name: geass-metrics
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: metrics
+spec:
+  selector:
+    app.kubernetes.io/component: metrics
+  ports:
+  - name: http
+    port: 8428
+    targetPort: http
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: geass-metrics
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: metrics
+spec:
+  serviceName: geass-metrics
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: metrics
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: geass
+        app.kubernetes.io/component: metrics
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: victoria-metrics
+        image: victoriametrics/victoria-metrics:v1.158.0
+        args:
+        - -storageDataPath=/storage
+        - -retentionPeriod=30d
+        - -httpListenAddr=:8428
+        - -memory.allowedPercent=60
+        ports:
+        - name: http
+          containerPort: 8428
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            memory: 1Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        volumeMounts:
+        - name: storage
+          mountPath: /storage
+  volumeClaimTemplates:
+  - metadata:
+      name: storage
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 20Gi

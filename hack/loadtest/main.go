@@ -412,8 +412,8 @@ func populateApps(ctx context.Context, c client.Client, apps int) error {
 			return c.Create(ctx, &geassv1alpha1.GeassProject{
 				ObjectMeta: metav1.ObjectMeta{Name: projectName(p), Namespace: platform.SystemNamespace},
 				Spec: geassv1alpha1.GeassProjectSpec{
-					ClusterRef: corev1.LocalObjectReference{Name: "default"}, Environments: []string{"production"},
-					Network: geassv1alpha1.NewProjectNetwork(),
+					Environments: []string{"production"},
+					Network:      geassv1alpha1.NewProjectNetwork(),
 				},
 			})
 		}

@@ -398,13 +398,6 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
-              lastHeartbeatTime:
-                description: |-
-                  LastHeartbeatTime is no longer updated. Kubelet keeps a heartbeat on the Kubernetes node (its Ready
-                  condition and node lease), and rewriting one here once a minute for every node cost a write and an
-                  event for nothing that read it.
-                format: date-time
-                type: string
               message:
                 description: Message is a human-readable status message.
                 type: string

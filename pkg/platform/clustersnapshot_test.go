@@ -150,6 +150,23 @@ func TestPendingPodsAreChargedToTheNodesTheyCouldUse(t *testing.T) {
 	require.Equal(t, int64(1250), usSnap.CPURequestedMillis, "the us-pinned pod and the unpinned one could land in us; the eu-pinned one could not")
 }
 
+func TestAPodWhoseVolumeWasOnALostServerTakesNoRoomOnTheOthers(t *testing.T) {
+	refused := func(message string) corev1.Pod {
+		pod := podOn("db", "", "1", nil)
+		pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: corev1.PodReasonUnschedulable, Message: message}}
+		return pod
+	}
+	nodes := []corev1.Node{sizedNode("new", "2", "4Gi", nil)}
+	for message, want := range map[string]int64{
+		"0/1 nodes are available: 1 node(s) didn't match PersistentVolume's node affinity. no new claims to deallocate, preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling.": 0,
+		"0/1 nodes are available: 1 node(s) had volume node affinity conflict.":                                 0,
+		"0/2 nodes are available: 1 Insufficient cpu, 1 node(s) didn't match PersistentVolume's node affinity.": 1000,
+		"0/1 nodes are available: 1 Insufficient cpu.":                                                          1000,
+	} {
+		require.Equal(t, want, ComputeClusterSnapshot(nodes, []corev1.Pod{refused(message)}).CPURequestedMillis, message)
+	}
+}
+
 func TestOnlyAPendingPodThatToleratesAReservationChargesTheReservedNode(t *testing.T) {
 	reserved := sizedNode("store", "4", "8Gi", map[string]string{TagKey("storage"): "true"}, reservedTaint("storage"))
 	tolerant := podOn("db", "", "2", map[string]string{TagKey("storage"): "true"},

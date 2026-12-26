@@ -72,3 +72,17 @@ func serveFrontendAsset(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	}
 }
+
+// ServeUI serves the dashboard's pages and their files, for the hosted console.
+func ServeUI(w http.ResponseWriter, r *http.Request) {
+	securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveFrontendFile(w, r) {
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			http.NotFound(w, r)
+			return
+		}
+		serveFrontend(w)
+	})).ServeHTTP(w, r)
+}

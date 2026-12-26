@@ -1,0 +1,248 @@
+# Volumes of customers' datastores. Each is a folder on the disk that the installer mounts at /var/lib/geass/customers,
+# with an XFS project quota of the volume's size. K3s's own local-path storage does not enforce a size.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: geass-customer-storage
+  labels:
+    app.kubernetes.io/name: geass
+    # The pods that make and delete a folder set its quota on the host.
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: geass-customer-storage
+  namespace: geass-customer-storage
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: geass-customer-storage
+rules:
+- apiGroups: [""]
+  resources: [nodes, persistentvolumeclaims]
+  verbs: [get, list, watch]
+- apiGroups: [""]
+  resources: [persistentvolumes]
+  verbs: [get, list, watch, create, patch, update, delete]
+- apiGroups: [""]
+  resources: [events]
+  verbs: [create, patch]
+- apiGroups: [storage.k8s.io]
+  resources: [storageclasses]
+  verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: geass-customer-storage
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: geass-customer-storage
+subjects:
+- kind: ServiceAccount
+  name: geass-customer-storage
+  namespace: geass-customer-storage
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: geass-customer-storage
+  namespace: geass-customer-storage
+rules:
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [get, list, watch, create, patch, update, delete]
+- apiGroups: [""]
+  resources: [pods/log, configmaps]
+  verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: geass-customer-storage
+  namespace: geass-customer-storage
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: geass-customer-storage
+subjects:
+- kind: ServiceAccount
+  name: geass-customer-storage
+  namespace: geass-customer-storage
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: geass-customer-storage
+  namespace: geass-customer-storage
+data:
+  config.json: |
+    {"nodePathMap": [{"node": "DEFAULT_PATH_FOR_NON_LISTED_NODES", "paths": ["/var/lib/geass/customers"]}]}
+  # The host's xfs_quota runs, because the image has none. The project ID is the folder's inode number, which no other
+  # folder on the disk has.
+  setup: |
+    #!/bin/sh
+    set -eu
+    exec chroot /host /bin/sh -eu -c '
+      export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      disk=/var/lib/geass/customers
+      mountpoint -q "$disk" || { echo "$disk is not mounted" >&2; exit 1; }
+      mkdir -m 0700 -p "$1"
+      id=$(stat -c %i "$1")
+      xfs_quota -x -c "project -s -p $1 $id" -c "limit -p bhard=$2 $id" "$disk" >/dev/null
+      xfs_quota -x -c "report -p -N -b" "$disk" | grep -Eq "^#$id +[0-9]+ +0 +[1-9]" ||
+        { echo "The quota of $1 was not set" >&2; rmdir "$1"; exit 1; }
+    ' sh "$VOL_DIR" "$VOL_SIZE_BYTES"
+  teardown: |
+    #!/bin/sh
+    set -eu
+    exec chroot /host /bin/sh -eu -c '
+      export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      case "$1" in /var/lib/geass/customers/?*) ;; *) echo "$1 is not on the disk of customers" >&2; exit 1 ;; esac
+      [ -d "$1" ] || exit 0
+      id=$(stat -c %i "$1")
+      rm -rf -- "$1"
+      xfs_quota -x -c "limit -p bhard=0 $id" /var/lib/geass/customers
+    ' sh "$VOL_DIR"
+  helperPod.yaml: |
+    apiVersion: v1
+    kind: Pod
+    metadata:
+      name: helper-pod
+    spec:
+      priorityClassName: system-node-critical
+      automountServiceAccountToken: false
+      tolerations:
+      - key: node.kubernetes.io/disk-pressure
+        operator: Exists
+        effect: NoSchedule
+      containers:
+      - name: helper-pod
+        image: rancher/mirrored-library-busybox:1.37.0
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          privileged: true
+        volumeMounts:
+        - name: host
+          mountPath: /host
+          mountPropagation: HostToContainer
+      volumes:
+      - name: host
+        hostPath:
+          path: /
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: geass-customer-storage
+  namespace: geass-customer-storage
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: customer-storage
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: customer-storage
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: geass
+        app.kubernetes.io/component: customer-storage
+    spec:
+      serviceAccountName: geass-customer-storage
+      containers:
+      - name: provisioner
+        image: rancher/local-path-provisioner:v0.0.36
+        command: [local-path-provisioner, start, --config, /etc/config/config.json,
+          --configmap-name, geass-customer-storage,
+          --service-account-name, geass-customer-storage, --provisioner-name, geass.dev/customer-disk,
+          # The helper pod mounts the host, to run its xfs_quota.
+          --allow-unsafe-helper-pod-template]
+        env:
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 128Mi}
+        volumeMounts:
+        - name: config
+          mountPath: /etc/config
+      volumes:
+      - name: config
+        configMap:
+          name: geass-customer-storage
+---
+# Sends how full each volume is to the metrics store, for the fleet alerts.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: geass-customer-disk
+  namespace: geass-customer-storage
+  labels:
+    app.kubernetes.io/name: geass
+    app.kubernetes.io/component: customer-disk
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: customer-disk
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: geass
+        app.kubernetes.io/component: customer-disk
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: reporter
+        image: controller
+        command: [/manager, customer-disk]
+        args:
+        - --dir=/customers
+        - --metrics-store=http://geass-metrics.geass-control-planes.svc:8428
+        env:
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 128Mi}
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+        volumeMounts:
+        - name: customers
+          mountPath: /customers
+          readOnly: true
+          mountPropagation: HostToContainer
+      volumes:
+      - name: customers
+        hostPath:
+          path: /var/lib/geass/customers
+          type: Directory
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: geass-customers
+  annotations:
+    # A local volume needs its folder: when the disk is not mounted, the pod waits and does not start empty.
+    defaultVolumeType: local
+provisioner: geass.dev/customer-disk
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Delete

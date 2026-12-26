@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"time"
@@ -212,7 +211,7 @@ func (p *PrometheusClient) QueryVector(ctx context.Context, query string) ([]vec
 	if base == "" {
 		base = defaultPrometheusURL()
 	}
-	u, err := url.Parse(base + "/api/v1/query")
+	u, err := p.endpoint(base, "/api/v1/query")
 	if err != nil {
 		return nil, err
 	}
@@ -383,7 +382,7 @@ func (s *Server) handleAPIUsage(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{dashboardLiteralError: "could not read volumes"})
 		return
 	}
-	defaultRegion, _ := platform.DefaultRegion(ctx, s.system(), "")
+	defaultRegion, _ := platform.DefaultRegion(ctx, s.system())
 	report := buildUsage(s.withOrganizationRegions(ctx, projects.Items), nodes, pods.Items, claims.Items, defaultRegion)
 	if vector, ok := s.metricsClient(ctx, true).(vectorMetricsClient); ok {
 		report.ActualAvailable = addActualUsage(ctx, vector, projects.Items, &report)

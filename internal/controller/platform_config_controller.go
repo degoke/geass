@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,7 +40,7 @@ type GeassPlatformConfigReconciler struct {
 	// now overrides the wall clock in tests; nil means time.Now.
 	now func() time.Time
 
-	// tunnel remembers what was last sent to Cloudflare, so a pass that would send the same thing is skipped.
+	// tunnel remembers what was last sent to Cloudflare, routes or records, so a pass that would send the same thing is skipped.
 	tunnel tunnelSync
 }
 
@@ -169,7 +170,12 @@ func domainConditionUnchanged(before, after *metav1.Condition) bool {
 }
 
 func (r *GeassPlatformConfigReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
+	controllerBuilder := ctrl.NewControllerManagedBy(mgr)
+	if r.DashboardElsewhere {
+		// The records of services point at a server, so they follow it when it comes, goes or changes its address.
+		controllerBuilder = controllerBuilder.Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.configsForApp), builder.WithPredicates(servingAddressChanged()))
+	}
+	return controllerBuilder.
 		For(&geassv1alpha1.GeassPlatformConfig{}).
 		// The tunnel's routes are built from the apps' hosts, so a service getting, changing or losing a host
 		// has to reach it. Only spec changes matter, and they are what advances an app's generation.
@@ -255,7 +261,16 @@ func (r *GeassCloudConnectionReconciler) Reconcile(ctx context.Context, req ctrl
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	now := metav1.NewTime(r.now())
-	_, err := platform.PatchStatus(ctx, r.Client, latest, func() {
+	// A merge patch leaves out an unchanged false, and a status that was never written must still carry available.
+	write := func(mutate func()) error {
+		if len(latest.Status.Conditions) == 0 {
+			mutate()
+			return r.Status().Update(ctx, latest)
+		}
+		_, err := platform.PatchStatus(ctx, r.Client, latest, mutate)
+		return err
+	}
+	err := write(func() {
 		latest.Status.Available = ready
 		latest.Status.Conditions = platform.SetCondition(latest.Status.Conditions, platform.ConditionReady, status, reason, message)
 		latest.Status.Message = message
@@ -343,8 +358,20 @@ func (r *GeassCloudConnectionReconciler) cloudConnectionState(ctx context.Contex
 	switch connection.Spec.Provider {
 	case geassv1alpha1.CloudProviderAWS:
 		ready = secretValue(secret, platform.SecretKeyAccessKeyID) != "" && secretValue(secret, platform.SecretKeySecretAccessKey) != ""
-		if !ready {
+		role := secretValue(secret, platform.SecretKeyRoleARN) != ""
+		switch {
+		case ready:
+		case role && slices.Equal(connection.Spec.Purposes, []geassv1alpha1.GeassCloudPurpose{geassv1alpha1.CloudPurposeCompute}):
+			ready = true
+		case role:
+			reason, message = "CredentialsMissing", "A connection with a role only creates servers: set its purposes to Compute"
+		default:
 			reason, message = "CredentialsMissing", "AWS access key and secret key are required"
+		}
+	case geassv1alpha1.CloudProviderS3:
+		ready = connection.Spec.Endpoint != "" && secretValue(secret, platform.SecretKeyAccessKeyID) != "" && secretValue(secret, platform.SecretKeySecretAccessKey) != ""
+		if !ready {
+			reason, message = "CredentialsMissing", "The address, access key, and secret key of the storage are required"
 		}
 	case geassv1alpha1.CloudProviderPlanetScale:
 		token, org := platform.PlanetScaleAccess(*connection, secret)

@@ -78,6 +78,15 @@ func (s *Server) handlePlatformCloudflareSettingsSave(w http.ResponseWriter, r *
 		redirectProbe(w, r, "/settings/connectors", dashboardLiteralError, "DNS zone name is required — pick a zone from the list")
 		return
 	}
+	publish, message, err := s.servicePublishingFromForm(r, zoneName)
+	if err != nil {
+		redirectProbe(w, r, "/settings/connectors", dashboardLiteralError, "could not read the current settings")
+		return
+	}
+	if message != "" {
+		redirectProbe(w, r, "/settings/connectors", dashboardLiteralError, message)
+		return
+	}
 	zoneRecords := parseCloudflareZonesForm(r.FormValue("zonesJson"))
 	if len(zoneRecords) == 0 {
 		zoneRecords = platform.CloudflareZonesFromSecret(secret)
@@ -110,7 +119,7 @@ func (s *Server) handlePlatformCloudflareSettingsSave(w http.ResponseWriter, r *
 		return
 	}
 
-	if err := s.attachCloudflareToPlatformConfig(r.Context(), zoneID); err != nil {
+	if err := s.attachCloudflareToPlatformConfig(r.Context(), zoneID, publish); err != nil {
 		redirectProbe(w, r, "/settings/connectors", dashboardLiteralError, "could not update platform config")
 		return
 	}
@@ -183,6 +192,9 @@ func (s *Server) handlePlatformCloudflareClear(w http.ResponseWriter, r *http.Re
 	if err == nil && config.Name != "" {
 		config.Spec.CloudflareConnectionRef = nil
 		config.Spec.CloudflareZoneID = ""
+		if s.Hosted {
+			(&servicePublishing{}).applyTo(&config.Spec)
+		}
 		_ = s.Client.Update(r.Context(), &config)
 	}
 	redirect(w, r, "/settings/connectors")
@@ -201,7 +213,7 @@ func (s *Server) persistSecret(ctx context.Context, secret *corev1.Secret) error
 	return s.Client.Update(ctx, existing)
 }
 
-func (s *Server) attachCloudflareToPlatformConfig(ctx context.Context, zoneID string) error {
+func (s *Server) attachCloudflareToPlatformConfig(ctx context.Context, zoneID string, publish *servicePublishing) error {
 	config, err := s.platformConfig(ctx)
 	if err != nil {
 		return err
@@ -214,6 +226,9 @@ func (s *Server) attachCloudflareToPlatformConfig(ctx context.Context, zoneID st
 	}
 	config.Spec.CloudflareConnectionRef = &corev1.LocalObjectReference{Name: platform.PlatformCloudflareSecretName}
 	config.Spec.CloudflareZoneID = zoneID
+	if publish != nil {
+		publish.applyTo(&config.Spec)
+	}
 	if creating {
 		return s.Client.Create(ctx, &config)
 	}
@@ -268,7 +283,14 @@ func (s *Server) cloudflareSettingsInfo(ctx context.Context) (map[string]any, er
 	}
 	if rootDomain != "" {
 		info["suggestedRootDomain"] = rootDomain
-		info["dashboardHost"] = platform.DashboardHostFromParts(platform.DashboardSubdomainFromConfig(config), rootDomain)
+		if !s.Hosted {
+			info["dashboardHost"] = platform.DashboardHostFromParts(platform.DashboardSubdomainFromConfig(config), rootDomain)
+		}
+	}
+	if s.Hosted {
+		if err := s.addServicePublishing(ctx, info, config); err != nil {
+			return nil, err
+		}
 	}
 	return info, nil
 }

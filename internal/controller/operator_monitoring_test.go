@@ -7,6 +7,7 @@ import (
 
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -58,6 +59,25 @@ func TestOperatorAlertsAreCreatedAndSayWhatIsWrong(t *testing.T) {
 	require.Contains(t, alerts["GeassAPIServerSlow"].Expr.StrVal, "geass_apiserver_client_request_duration_seconds_bucket", "the alert reads the metric this operator exports")
 	require.Contains(t, alerts["GeassAPIServerSlow"].Expr.StrVal, `verb!="WATCH"`, "a watch stays open for minutes, which is not slowness")
 	require.True(t, strings.HasPrefix(alerts["GeassOperatorDown"].Expr.StrVal, "absent("))
+}
+
+func TestAnOperatorOutsideTheClusterIsNotReportedAsDown(t *testing.T) {
+	c := ingressMetricsClient(t, true)
+	r := &GeassClusterReconciler{Client: c, OperatorElsewhere: true}
+
+	require.Zero(t, r.reconcileOperatorMonitoring(context.Background(), telemetryCluster(true, false)))
+
+	key := client.ObjectKey{Name: operatorRulesName, Namespace: platform.MonitoringTargetNS}
+	require.True(t, apierrors.IsNotFound(c.Get(context.Background(), key, &monitoringv1.PrometheusRule{})))
+	key.Name = operatorMonitorName
+	require.True(t, apierrors.IsNotFound(c.Get(context.Background(), key, &monitoringv1.ServiceMonitor{})))
+	key.Name = alertRules().Name
+	require.True(t, apierrors.IsNotFound(c.Get(context.Background(), key, &monitoringv1.PrometheusRule{})), "the operator sends these alerts itself")
+
+	// A cluster from before the operator did has the rules, and a second sender with them.
+	require.NoError(t, c.Create(context.Background(), alertRules()))
+	require.Zero(t, r.reconcileOperatorMonitoring(context.Background(), telemetryCluster(true, false)))
+	require.True(t, apierrors.IsNotFound(c.Get(context.Background(), key, &monitoringv1.PrometheusRule{})))
 }
 
 func TestOperatorMonitoringWaitsForThePrometheusOperatorAndStopsWhenMonitoringIsOff(t *testing.T) {

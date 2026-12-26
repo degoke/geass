@@ -26,6 +26,8 @@ type Client struct {
 	HTTP *http.Client
 	// UserAgent is sent with every request.
 	UserAgent string
+	// Organization is the organization a hosted Geass sends requests to. Empty means the person's first one.
+	Organization string
 }
 
 // New returns a client for the dashboard at baseURL.
@@ -103,6 +105,9 @@ func (c *Client) newRequest(ctx context.Context, method, path string, query url.
 	}
 	if c.UserAgent != "" {
 		req.Header.Set("User-Agent", c.UserAgent)
+	}
+	if c.Organization != "" {
+		req.Header.Set("X-Geass-Organization", c.Organization)
 	}
 	return req, nil
 }

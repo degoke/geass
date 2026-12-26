@@ -74,7 +74,7 @@ func TestEveryProblemTheOperatorCanReportHasARuleThatAlertsOnIt(t *testing.T) {
 	// The kinds the problem rules in the operator emit, which the alert rules have to match one for one.
 	emitted := []string{
 		geassv1alpha1.AlertBuildFailed, geassv1alpha1.AlertDeployFailed, geassv1alpha1.AlertServiceDown,
-		geassv1alpha1.AlertBackupFailed, geassv1alpha1.AlertNodeUnhealthy, geassv1alpha1.AlertClusterIssue,
+		geassv1alpha1.AlertBackupFailed, geassv1alpha1.AlertBackupMissing, geassv1alpha1.AlertNodeUnhealthy, geassv1alpha1.AlertClusterIssue,
 	}
 	var all strings.Builder
 	for _, rule := range allAlertRules() {
@@ -99,7 +99,9 @@ func TestTheWaitsAreTheOnesTheDocumentationPromises(t *testing.T) {
 	require.Equal(t, "15m", waits["GeassPodCrashLooping"])
 	require.NotContains(t, waits, "GeassBuildFailed", "a failed build is news at once")
 	require.NotContains(t, waits, "GeassDeployFailed", "Geass has already waited out its retries")
-	require.NotContains(t, waits, "GeassBackupsFailing", "the operator has already judged them at risk")
+	require.Equal(t, "5m", waits["GeassBackupsFailing"], "new storage can refuse its key for a moment")
+	require.Equal(t, "1h", waits["GeassBackupStorageMissing"], "time to choose storage after making a database")
+	require.Equal(t, "10m", waits["GeassNodeMemoryLow"])
 }
 
 func TestTheClusterProblemsAreNamedInWords(t *testing.T) {

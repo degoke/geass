@@ -1,17 +1,5 @@
 /*
-Copyright 2026 Adegoke Adewoye.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Copyright 2026 Adegoke Adewoye. All rights reserved.
 */
 
 package controller
@@ -122,9 +110,13 @@ var _ = Describe("GeassCluster Controller", func() {
 	ctx := context.Background()
 	typeNamespacedName := types.NamespacedName{Name: resourceName, Namespace: resourceNamespace}
 
+	// The cluster has its own control plane, so its add-ons install at once, not on first use.
+	server := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "addons-server", Labels: map[string]string{controlPlaneLabel: "true"}}}
+
 	BeforeEach(func() {
 		_ = k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: resourceNamespace}})
 		_ = k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testHelmChartNS}})
+		Expect(client.IgnoreAlreadyExists(k8sClient.Create(ctx, server.DeepCopy()))).To(Succeed())
 	})
 
 	AfterEach(func() {
@@ -132,6 +124,7 @@ var _ = Describe("GeassCluster Controller", func() {
 		if err := k8sClient.Get(ctx, typeNamespacedName, cluster); err == nil {
 			Expect(k8sClient.Delete(ctx, cluster)).To(Succeed())
 		}
+		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, server.DeepCopy()))).To(Succeed())
 	})
 
 	It("creates addon HelmCharts with defaults without creating project namespaces", func() {

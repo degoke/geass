@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { action } from "@/lib/api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { action, api } from "@/lib/api";
 import { canMutate, useBootstrap } from "@/lib/dashboard";
 import { alertUser, alertError } from "@/lib/notify";
 import { AppLink } from "@/components/AppLink";
-import { ManagedArea } from "@/components/ManagedNotice";
-import { managedFor } from "@/lib/managed";
-import { Button, Field, FormStack, Input, Select } from "@/components/geass-ui";
+import { Badge, Button, Field, FormStack, Input, Muted, Select } from "@/components/geass-ui";
 import { SettingsFormActions, SettingsPanel, SettingsSection } from "@/layout/SettingsShell";
 
 const DEFAULT_SUBDOMAIN = "geass";
@@ -57,6 +55,73 @@ function normalizeSubdomainInput(value) {
   return label;
 }
 
+/** What the Let's Encrypt issuer is doing, in the words and tones the page uses. */
+export const CERTIFICATE_STATES = {
+  waiting: { label: "Waiting", tone: "warning" },
+  ready: { label: "Ready", tone: "success" },
+  failing: { label: "Not working", tone: "danger" },
+};
+
+/** The optional contact address of the cluster's Let's Encrypt account. The installer sets it from GEASS_ACME_EMAIL. */
+export function CertificateEmailPanel({ mutable }) {
+  const queryClient = useQueryClient();
+  const settings = useQuery({
+    queryKey: ["certificate-settings"],
+    queryFn: () => api("/api/settings/certificates"),
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchInterval: (query) => (query.state.data?.state === "waiting" ? 5_000 : 60_000),
+  });
+  const [email, setEmail] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  if (settings.isLoading || settings.isError) return null;
+  const saved = settings.data || {};
+  const state = CERTIFICATE_STATES[saved.state] || CERTIFICATE_STATES.waiting;
+  const value = email ?? saved.email ?? "";
+
+  const save = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      await action("/settings/domain/acme-email", { email: value.trim() });
+      await queryClient.invalidateQueries({ queryKey: ["certificate-settings"] });
+      setEmail(null);
+      alertUser("Email saved");
+    } catch (error) {
+      alertError(error.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <SettingsPanel>
+      <div className="rw-domain-quick-head">
+        <p className="rw-settings-subtitle">Certificate email</p>
+        <Badge tone={state.tone}>{state.label}</Badge>
+      </div>
+      {saved.message ? <Muted size="sm">{saved.message}</Muted> : null}
+      <FormStack className="rw-rail-form" onSubmit={save}>
+        <Field label="Email (optional)">
+          <Input
+            type="email"
+            value={value}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="you@yourdomain.com"
+            disabled={!mutable}
+          />
+        </Field>
+        <SettingsFormActions>
+          <Button type="submit" disabled={!mutable || saving || !value.trim() || value.trim() === saved.email}>
+            Save email
+          </Button>
+        </SettingsFormActions>
+      </FormStack>
+    </SettingsPanel>
+  );
+}
+
 export function DomainSettingsPage({
   config,
   reload,
@@ -65,8 +130,6 @@ export function DomainSettingsPage({
   cloudflareLoading = false,
 }) {
   const { data } = useBootstrap();
-  // The platform that runs this Geass keeps the dashboard's domain: it is shown as it is, and cannot be changed.
-  const managed = managedFor(data, "dashboardDomain");
   const queryClient = useQueryClient();
   const cloudflareConnected = Boolean(cloudflareInfo?.connected ?? data?.platform?.hasCloudflare);
 
@@ -232,7 +295,7 @@ export function DomainSettingsPage({
 
   return (
     <SettingsSection title="Domain" flat>
-      <ManagedArea managed={managed}>
+      <CertificateEmailPanel mutable={canMutate(data)} />
       {cloudflareConnected && !useManual ? (
         <>
           <SettingsPanel className="rw-domain-quick">
@@ -378,7 +441,6 @@ export function DomainSettingsPage({
           </SettingsPanel>
         </>
       )}
-      </ManagedArea>
     </SettingsSection>
   );
 }

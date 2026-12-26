@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Group, Modal, Text } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -21,6 +21,7 @@ import {
   Variable,
   Webhook,
 } from "lucide-react";
+import { copyToClipboard } from "@/lib/clipboard";
 import { action, resourceDisplayName, resourceName } from "@/lib/api";
 import { canMutate, sessionScopes } from "@/lib/dashboard";
 import { ProjectOrganization } from "@/components/ProjectOrganization";
@@ -30,7 +31,6 @@ import { projectResources } from "@/lib/project-resources";
 import { defaultRegion, platformRegions } from "@/lib/placement";
 import { RailCopyField } from "@/components/rail-controls";
 import { ApiTokens } from "@/components/ApiTokens";
-import { useHidden } from "@/lib/options";
 import { PREnvironments } from "@/components/PREnvironments";
 import { ProjectBackups } from "@/components/ProjectBackups";
 import { ProjectCompliance } from "@/components/ProjectCompliance";
@@ -68,8 +68,8 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
   const name = resourceName(project);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [section, setSection] = useState("general");
-  const hideTokens = useHidden("tokens");
+  const opened = useSearch({ strict: false }).view;
+  const [section, setSection] = useState(opened === "backups" ? opened : "general");
   const [displayName, setDisplayName] = useState(project.spec?.displayName || name);
   const [region, setRegion] = useState(project.spec?.region || "");
   const [newEnvironment, setNewEnvironment] = useState("");
@@ -188,7 +188,7 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
       .then((ok) => { if (ok) setRemoveTarget(null); });
   };
 
-  const nav = SECTIONS.filter((item) => !(hideTokens && item.id === "tokens")).map((item) => ({
+  const nav = SECTIONS.map((item) => ({
     ...item,
     active: section === item.id,
     onClick: () => setSection(item.id),
@@ -201,7 +201,7 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
     + resources.stores.length;
 
   const copyProjectId = () => {
-    navigator.clipboard?.writeText(name).then(
+    copyToClipboard(name).then(
       () => alertUser("Copied to clipboard"),
       () => alertUser("Could not copy"),
     );
@@ -473,10 +473,8 @@ export function ProjectSettingsPage({ project, data, reload, environment: worksp
         </SettingsSection>
       )}
 
-      {section === "tokens" && !hideTokens && (
-        <SettingsSection title="Tokens" flat>
-          <ApiTokens scope="project" project={project} projects={[project]} mutable={mutable} />
-        </SettingsSection>
+      {section === "tokens" && (
+        <ApiTokens title="Tokens" scope="project" project={project} projects={[project]} mutable={mutable} />
       )}
 
       {section === "integrations" && (

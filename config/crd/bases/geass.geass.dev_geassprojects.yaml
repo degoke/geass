@@ -47,15 +47,16 @@ spec:
                   that have backups turned on report that they need storage.
                 properties:
                   bucket:
-                    description: Bucket is the S3 bucket that holds backups. Geass
-                      creates it when it does not exist.
+                    description: |-
+                      Bucket is the bucket that holds backups. Geass creates it on AWS when it does not exist. On another storage it
+                      has to exist.
                     maxLength: 63
                     minLength: 3
                     pattern: ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$
                     type: string
                   connectionRef:
-                    description: ConnectionRef is the AWS GeassCloudConnection that
-                      owns the bucket.
+                    description: 'ConnectionRef is the GeassCloudConnection that reaches
+                      the bucket: one of provider AWS or S3.'
                     properties:
                       name:
                         default: ""
@@ -68,29 +69,21 @@ spec:
                         type: string
                     type: object
                     x-kubernetes-map-type: atomic
+                  endpoint:
+                    description: |-
+                      Endpoint is the https address of an S3-compatible storage. It is empty for AWS, and defaults to the
+                      connection's endpoint.
+                    maxLength: 300
+                    pattern: ^https://[A-Za-z0-9.:\[\]-]+$
+                    type: string
                   region:
-                    description: Region is the bucket's AWS region. It defaults to
-                      the connection's region.
+                    description: Region is the bucket's region. It defaults to the
+                      connection's region.
                     type: string
                 required:
                 - bucket
                 - connectionRef
                 type: object
-              clusterRef:
-                description: ClusterRef identifies the GeassCluster that owns this
-                  project.
-                properties:
-                  name:
-                    default: ""
-                    description: |-
-                      Name of the referent.
-                      This field is effectively required, but due to backwards compatibility is
-                      allowed to be empty. Instances of this type with an empty value here are
-                      almost certainly wrong.
-                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
-                    type: string
-                type: object
-                x-kubernetes-map-type: atomic
               displayName:
                 description: DisplayName is the user-facing project name shown by
                   the dashboard (lowercase slug, e.g. morning-beach).
@@ -381,15 +374,10 @@ spec:
                 pattern: ^ws-[a-f0-9]{6}$
                 type: string
             required:
-            - clusterRef
             - environments
             type: object
           status:
             properties:
-              clusterRef:
-                description: ClusterRef is the cluster observed by the controller.
-                  It prevents silent project migration.
-                type: string
               conditions:
                 items:
                   description: Condition contains details for one aspect of the current

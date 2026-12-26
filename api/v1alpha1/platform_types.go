@@ -48,9 +48,6 @@ type GeassSharedVariable struct {
 type GeassProjectSpec struct {
 	// DisplayName is the user-facing project name shown by the dashboard (lowercase slug, e.g. morning-beach).
 	DisplayName string `json:"displayName,omitempty"`
-	// ClusterRef identifies the GeassCluster that owns this project.
-	// +kubebuilder:validation:Required
-	ClusterRef corev1.LocalObjectReference `json:"clusterRef"`
 	// Org is the organization that owns this project: the name of a GeassOrganization. Empty means the project is
 	// not assigned to one, which only the platform's administrators can see once organizations are turned on.
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
@@ -186,8 +183,6 @@ type GeassProjectEnvironmentStatus struct {
 }
 
 type GeassProjectStatus struct {
-	// ClusterRef is the cluster observed by the controller. It prevents silent project migration.
-	ClusterRef string `json:"clusterRef,omitempty"`
 	// +kubebuilder:validation:MaxItems=100
 	Environments []GeassProjectEnvironmentStatus `json:"environments,omitempty"`
 	// ReconcileRetry tracks provision retries before reconciliation gives up.
@@ -232,81 +227,11 @@ type GeassProjectList struct {
 type GeassGitHubConnectionSpec struct {
 	SecretRef        corev1.LocalObjectReference  `json:"secretRef"`
 	WebhookSecretRef *corev1.LocalObjectReference `json:"webhookSecretRef,omitempty"`
-	// External makes this the connection of a GitHub App that is not the cluster's own: a provider outside the
-	// cluster (such as rungeass) owns the App and its private key, sends GitHub's events on to Geass signed with the
-	// secret in webhookSecretRef, and gives Geass an installation token for each installation listed here. Geass never
-	// mints a token for these installations and never holds the App's private key. Set through the API, not by hand.
-	// +optional
-	External *GeassGitHubExternalApp `json:"external,omitempty"`
-}
-
-// GeassGitHubExternalApp is a GitHub App run by a provider outside the cluster, and the installations of it whose
-// repositories this cluster builds.
-type GeassGitHubExternalApp struct {
-	// Provider names who runs the App. The dashboard shows it ("GitHub is provided by rungeass").
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=63
-	Provider string `json:"provider"`
-	// AppSlug is the App's name in its address on GitHub (github.com/apps/<appSlug>). Geass uses it to find the comments
-	// it wrote as the App and to link to the App's settings.
-	// +kubebuilder:validation:MaxLength=100
-	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`
-	// +optional
-	AppSlug string `json:"appSlug,omitempty"`
-	// InstallURL is where a person installs the App on a GitHub account. Connecting a project that has no installation
-	// to use sends the person there.
-	// +kubebuilder:validation:MaxLength=2048
-	// +kubebuilder:validation:Pattern=`^https://`
-	// +optional
-	InstallURL string `json:"installURL,omitempty"`
-	// Installations are the installations of the App that belong to this cluster.
-	// +kubebuilder:validation:MaxItems=1000
-	// +listType=map
-	// +listMapKey=id
-	// +optional
-	Installations []GeassGitHubInstallation `json:"installations,omitempty"`
-}
-
-// GeassGitHubInstallation is one installation of an external GitHub App: the GitHub account it is on, and the
-// organization whose projects may build from it.
-type GeassGitHubInstallation struct {
-	// ID is GitHub's id of the installation.
-	// +kubebuilder:validation:Minimum=1
-	ID int64 `json:"id"`
-	// Account is the login of the GitHub user or organization the App is installed on.
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=100
-	Account string `json:"account"`
-	// AccountType is User or Organization, as GitHub says.
-	// +kubebuilder:validation:MaxLength=32
-	// +optional
-	AccountType string `json:"accountType,omitempty"`
-	// Org is the GeassOrganization whose projects may connect to this installation. Empty is the platform's own: only
-	// projects that belong to no organization may.
-	// +kubebuilder:validation:MaxLength=63
-	// +optional
-	Org string `json:"org,omitempty"`
 }
 
 type GeassGitHubConnectionStatus struct {
 	Ready      bool               `json:"ready"`
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
-	// Installations is, for an external App, what Geass holds for each of its installations: whether it has a token
-	// for it and when that token stops working. The token itself is only ever in a Secret. One entry per installation of
-	// spec.external, so it has the same bound.
-	// +kubebuilder:validation:MaxItems=1000
-	// +optional
-	Installations []GeassGitHubInstallationStatus `json:"installations,omitempty"`
-}
-
-// GeassGitHubInstallationStatus is the state of the token Geass holds for one installation of an external App.
-type GeassGitHubInstallationStatus struct {
-	ID int64 `json:"id"`
-	// TokenState is Valid, ExpiringSoon (valid, and due to be renewed), Expired or Missing.
-	TokenState string `json:"tokenState"`
-	// TokenExpiresAt is when the token the provider gave last stops working. Unset while there is none.
-	// +optional
-	TokenExpiresAt *metav1.Time `json:"tokenExpiresAt,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -352,8 +277,6 @@ type GeassDeploymentSpec struct {
 	BuildRef    string `json:"buildRef,omitempty"`
 	ImageDigest string `json:"imageDigest,omitempty"`
 	Trigger     string `json:"trigger,omitempty"`
-	EventLogRef string `json:"eventLogRef,omitempty"`
-	RollbackRef string `json:"rollbackRef,omitempty"`
 }
 
 type GeassDeploymentStatus struct {
@@ -490,35 +413,6 @@ type GeassConsoleSessionList struct {
 	Items           []GeassConsoleSession `json:"items"`
 }
 
-// GeassNetworkLog is a structured Traefik HTTP access-log record. It contains
-// request metadata only; request and response bodies are never stored.
-type GeassNetworkLogSpec struct {
-	Project         string           `json:"project"`
-	Environment     GeassEnvironment `json:"environment"`
-	App             string           `json:"app"`
-	Timestamp       metav1.Time      `json:"timestamp"`
-	Host            string           `json:"host,omitempty"`
-	Method          string           `json:"method,omitempty"`
-	Path            string           `json:"path,omitempty"`
-	Status          int32            `json:"status,omitempty"`
-	LatencyMillis   int64            `json:"latencyMillis,omitempty"`
-	UpstreamOutcome string           `json:"upstreamOutcome,omitempty"`
-}
-
-// +kubebuilder:object:root=true
-type GeassNetworkLog struct {
-	metav1.TypeMeta   `json:",inline"`
-	metav1.ObjectMeta `json:"metadata,omitzero"`
-	Spec              GeassNetworkLogSpec `json:"spec"`
-}
-
-// +kubebuilder:object:root=true
-type GeassNetworkLogList struct {
-	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitzero"`
-	Items           []GeassNetworkLog `json:"items"`
-}
-
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 type GeassDeployment struct {
@@ -595,9 +489,7 @@ type GeassLogicalDatabaseList struct {
 	Items           []GeassLogicalDatabase `json:"items"`
 }
 
-type GeassHAReadinessSpec struct {
-	ClusterRef string `json:"clusterRef,omitempty"`
-}
+type GeassHAReadinessSpec struct{}
 type GeassHAReadinessStatus struct {
 	HealthyNodes      int32              `json:"healthyNodes,omitempty"`
 	StorageClassReady bool               `json:"storageClassReady"`
@@ -635,6 +527,8 @@ type GeassPlatformConfigSpec struct {
 	// +optional
 	RootDomain string `json:"rootDomain,omitempty"`
 	// DashboardExposure selects how the dashboard is published (ingress on a server or Cloudflare Tunnel for local dev).
+	// When the dashboard does not run in this cluster, as on hosted Geass, it selects how services are published
+	// through Cloudflare: DNS records that point at a server (ingress), or a tunnel.
 	// +kubebuilder:validation:Enum=ingress;cloudflare-tunnel
 	// +kubebuilder:default=ingress
 	// +optional
@@ -643,11 +537,13 @@ type GeassPlatformConfigSpec struct {
 	// +kubebuilder:validation:Pattern=`^[a-z0-9-]+(\.[a-z0-9-]+)+$`
 	// +optional
 	TunnelCNAMETarget string `json:"tunnelCNAMETarget,omitempty"`
-	DefaultDomain     string `json:"defaultDomain,omitempty"`
-	PrometheusURL     string `json:"prometheusURL,omitempty"`
-	// DefaultClusterRef identifies the cluster new projects should use.
+	// ServiceAddress is the public IPv4 address that the DNS records of services point at, when Cloudflare is connected,
+	// the dashboard does not run in this cluster, and there is no tunnel. Empty means the public address of a server
+	// that is ready.
+	// +kubebuilder:validation:Pattern=`^([0-9]{1,3}\.){3}[0-9]{1,3}$`
 	// +optional
-	DefaultClusterRef corev1.LocalObjectReference `json:"defaultClusterRef,omitempty"`
+	ServiceAddress string `json:"serviceAddress,omitempty"`
+	PrometheusURL  string `json:"prometheusURL,omitempty"`
 	// GitHubAppRef references a Secret containing the platform GitHub App credentials.
 	// +optional
 	GitHubAppRef *corev1.LocalObjectReference `json:"githubAppRef,omitempty"`
@@ -656,9 +552,8 @@ type GeassPlatformConfigSpec struct {
 	CloudflareConnectionRef *corev1.LocalObjectReference `json:"cloudflareConnectionRef,omitempty"`
 	// CloudflareZoneID is the DNS zone used for automatic records when Cloudflare is connected.
 	// +optional
-	CloudflareZoneID  string                     `json:"cloudflareZoneID,omitempty"`
-	Registry          GeassPlatformRegistrySpec  `json:"registry,omitempty"`
-	TraefikAccessLogs GeassTraefikAccessLogsSpec `json:"traefikAccessLogs,omitempty"`
+	CloudflareZoneID string                    `json:"cloudflareZoneID,omitempty"`
+	Registry         GeassPlatformRegistrySpec `json:"registry,omitempty"`
 	// Auth says how people sign in to the dashboard: with the users in the Secret geass-dashboard-auth (the
 	// default), or through an identity provider.
 	// +optional
@@ -667,39 +562,14 @@ type GeassPlatformConfigSpec struct {
 	// that is down, backups that are failing, a node that is not ready.
 	// +optional
 	Alerting *GeassAlertingSpec `json:"alerting,omitempty"`
-	// Usage keeps, hour by hour, what each organization's projects reserve, for billing on a cluster that organizations
-	// share. Unset means off.
-	// +optional
-	Usage *GeassPlatformUsageSpec `json:"usage,omitempty"`
 	// Observability says where the cluster's metrics and logs go besides the stores in the cluster, and where the
 	// dashboard reads them from. Unset, both stay in the cluster.
 	// +optional
 	Observability *GeassObservabilitySpec `json:"observability,omitempty"`
 	// Tenancy hardens a cluster that organizations who do not trust each other share: how their code runs on the nodes (a
-	// sandboxed runtime), what their pods may reach outside the cluster, and keeping the platform's registry login from
-	// their builds. Unset means nothing changes.
+	// sandboxed runtime), and keeping the platform's registry login from their builds. Unset means nothing changes.
 	// +optional
 	Tenancy *GeassPlatformTenantIsolationSpec `json:"tenancy,omitempty"`
-	// TenantLimits keeps one organization's workloads from crowding out another's on a cluster they share: the pods and
-	// local disk of each of its namespaces, what a container is given when it asks for nothing and the most it may ask for,
-	// and each pod's network bandwidth. Unset means none of it, as before.
-	// +optional
-	TenantLimits *GeassPlatformTenantLimitsSpec `json:"tenantLimits,omitempty"`
-	// Managed says a platform runs this Geass and keeps the installer, updates, the K3s release, sign-in and the
-	// dashboard's domain for itself: the dashboard's API refuses writes to them and the dashboard shows them read-only.
-	// Unset means off, and everything can be changed as before.
-	// +optional
-	Managed *GeassPlatformManagedSpec `json:"managed,omitempty"`
-}
-
-// GeassPlatformUsageSpec says whether the operator meters what each organization reserves.
-type GeassPlatformUsageSpec struct {
-	// Enabled turns the meter on. Every minute the operator adds what the pods of each organization's projects ask for
-	// (CPU and memory requests) and the size of their bound volumes to the hour it is in, and keeps 62 days of hours in
-	// ConfigMaps named geass-usage-<hour> in the system namespace. GET /api/v1/usage/hours serves them to the platform's
-	// administrators. Turning it off stops the meter and keeps what it stored.
-	// +optional
-	Enabled bool `json:"enabled,omitempty"`
 }
 
 // GeassPlatformAuthSpec says whose word Geass takes for who a person is.
@@ -870,12 +740,6 @@ type GeassPlatformOIDCAccessTokensSpec struct {
 	Audience string `json:"audience,omitempty"`
 }
 
-type GeassTraefikAccessLogsSpec struct {
-	Enabled            bool   `json:"enabled,omitempty"`
-	Format             string `json:"format,omitempty"`
-	NetworkLogEndpoint string `json:"networkLogEndpoint,omitempty"`
-}
-
 type GeassPlatformRegistrySpec struct {
 	Repository    string                       `json:"repository,omitempty"`
 	CredentialRef *corev1.LocalObjectReference `json:"credentialRef,omitempty"`
@@ -911,19 +775,14 @@ const (
 	CloudProviderAWS         GeassCloudProvider = "AWS"
 	CloudProviderPlanetScale GeassCloudProvider = "PlanetScale"
 	// The providers below create machines. They are the compute providers of pkg/compute.
-	CloudProviderGCP          GeassCloudProvider = "GCP"
 	CloudProviderDigitalOcean GeassCloudProvider = "DigitalOcean"
 	CloudProviderHetzner      GeassCloudProvider = "Hetzner"
-	CloudProviderOVHcloud     GeassCloudProvider = "OVHcloud"
-	CloudProviderVultr        GeassCloudProvider = "Vultr"
-	CloudProviderLinode       GeassCloudProvider = "Linode"
-	CloudProviderScaleway     GeassCloudProvider = "Scaleway"
-	CloudProviderAzure        GeassCloudProvider = "Azure"
-	CloudProviderOCI          GeassCloudProvider = "OCI"
-	CloudProviderUpCloud      GeassCloudProvider = "UpCloud"
 	// CloudProviderWebhook creates machines through HTTP endpoints the user runs, for a provider Geass has no
 	// driver for.
 	CloudProviderWebhook GeassCloudProvider = "Webhook"
+	// CloudProviderS3 is any storage that speaks the S3 protocol, such as Cloudflare R2 or Backblaze B2. It is for
+	// backups.
+	CloudProviderS3 GeassCloudProvider = "S3"
 )
 
 // GeassCloudPurpose is what a connection is used for.
@@ -940,7 +799,7 @@ const (
 
 type GeassCloudConnectionSpec struct {
 	// Provider is the external cloud or database vendor.
-	// +kubebuilder:validation:Enum=AWS;PlanetScale;GCP;DigitalOcean;Hetzner;OVHcloud;Vultr;Linode;Scaleway;Azure;OCI;UpCloud;Webhook
+	// +kubebuilder:validation:Enum=AWS;PlanetScale;DigitalOcean;Hetzner;Webhook;S3
 	Provider GeassCloudProvider `json:"provider"`
 	// SecretRef stores provider credentials. Secret values are never copied into status.
 	SecretRef corev1.LocalObjectReference `json:"secretRef"`
@@ -954,9 +813,14 @@ type GeassCloudConnectionSpec struct {
 	// +kubebuilder:validation:MaxLength=63
 	// +optional
 	Org string `json:"org,omitempty"`
-	// Region is the default AWS region for this connection.
+	// Region is the default region for this connection.
 	// +optional
 	Region string `json:"region,omitempty"`
+	// Endpoint is the https address of an S3-compatible storage. Only a connection of provider S3 has one.
+	// +kubebuilder:validation:MaxLength=300
+	// +kubebuilder:validation:Pattern=`^https://[A-Za-z0-9.:\[\]-]+$`
+	// +optional
+	Endpoint string `json:"endpoint,omitempty"`
 	// Organization is the PlanetScale organization slug.
 	// +optional
 	Organization string `json:"organization,omitempty"`
@@ -996,6 +860,8 @@ func (c *GeassCloudConnection) HasPurpose(purpose GeassCloudPurpose) bool {
 		switch c.Spec.Provider {
 		case CloudProviderAWS:
 			return purpose == CloudPurposeStorage || purpose == CloudPurposeDatabase
+		case CloudProviderS3:
+			return purpose == CloudPurposeStorage
 		case CloudProviderPlanetScale:
 			return purpose == CloudPurposeDatabase
 		default:
@@ -1024,7 +890,7 @@ type GeassCloudConnectionList struct {
 
 func init() {
 	SchemeBuilder.Register(func(s *runtime.Scheme) error {
-		s.AddKnownTypes(SchemeGroupVersion, &GeassProject{}, &GeassProjectList{}, &GeassGitHubConnection{}, &GeassGitHubConnectionList{}, &GeassDeployment{}, &GeassDeploymentList{}, &GeassBuild{}, &GeassBuildList{}, &GeassConsoleSession{}, &GeassConsoleSessionList{}, &GeassNetworkLog{}, &GeassNetworkLogList{}, &GeassLogicalDatabase{}, &GeassLogicalDatabaseList{}, &GeassHAReadiness{}, &GeassHAReadinessList{}, &GeassPlatformConfig{}, &GeassPlatformConfigList{}, &GeassCloudConnection{}, &GeassCloudConnectionList{})
+		s.AddKnownTypes(SchemeGroupVersion, &GeassProject{}, &GeassProjectList{}, &GeassGitHubConnection{}, &GeassGitHubConnectionList{}, &GeassDeployment{}, &GeassDeploymentList{}, &GeassBuild{}, &GeassBuildList{}, &GeassConsoleSession{}, &GeassConsoleSessionList{}, &GeassLogicalDatabase{}, &GeassLogicalDatabaseList{}, &GeassHAReadiness{}, &GeassHAReadinessList{}, &GeassPlatformConfig{}, &GeassPlatformConfigList{}, &GeassCloudConnection{}, &GeassCloudConnectionList{})
 		return nil
 	})
 }

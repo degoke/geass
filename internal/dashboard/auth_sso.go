@@ -593,6 +593,11 @@ func (s *Server) revokeAllSSOSessions(ctx context.Context) error {
 // revokeAPITokensCreatedByID revokes the tokens and deploy hooks a person from the provider made, which is what a
 // person who is gone must not keep.
 func (s *Server) revokeAPITokensCreatedByID(ctx context.Context, identity string) (int, error) {
+	// A hosted cluster's keys go when their maker leaves or is removed from the organization, which geass-auth does. A
+	// sign-out does not take them.
+	if s.remote() != nil {
+		return 0, nil
+	}
 	count := 0
 	err := s.mutateAPITokens(ctx, func(records map[string]apitokens.Record) (bool, error) {
 		count = 0
@@ -930,6 +935,7 @@ func (s *Server) finishSSO(w http.ResponseWriter, r *http.Request, attempt ssoAt
 		ssoFailure(w, r, purposeLogin, ssoUnavailable)
 		return
 	}
+	auditSignIn(r.Context(), identity.Email)
 	http.SetCookie(w, dashboardSessionCookie(r, token, int(ttl.Seconds())))
 	s.rememberRefresh(r.Context(), attempt.settings, attempt.auth.sessionKey, identity, now.Add(ttl), identity.Key, "")
 	logger.Info("Signed a person in through the identity provider", "user", identity.Email, "access", identity.Role)

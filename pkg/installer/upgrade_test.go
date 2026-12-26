@@ -98,6 +98,11 @@ func useHost(t *testing.T, f *fakeHost) {
 	oldHost, oldPoll := sh, pollInterval
 	sh, pollInterval = f, time.Millisecond
 	t.Cleanup(func() { sh, pollInterval = oldHost, oldPoll })
+	if k3sEtcdDataDirPath == k3sEtcdDataDir {
+		// A server on etcd, unless the test chose otherwise.
+		k3sEtcdDataDirPath = t.TempDir()
+		t.Cleanup(func() { k3sEtcdDataDirPath = k3sEtcdDataDir })
+	}
 }
 
 // useManifests makes the installer carry these manifests and this image.

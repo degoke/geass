@@ -30,6 +30,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -62,20 +63,26 @@ const (
 	keyRegion          = "region"
 	keySessionToken    = "sessionToken"
 	keyExpiresAt       = "expiresAt"
+	keyRoleARN         = "roleArn"
 
 	SettingSubnetID        = "subnetId"
 	SettingSecurityGroupID = "securityGroupId"
 	SettingDiskGB          = "diskGb"
+	SettingZone            = "zone"
 )
+
+// valueTrue is "true" in an EC2 parameter, filter, or tag.
+const valueTrue = "true"
 
 func init() {
 	compute.Register(compute.Descriptor{
 		ID:      ID,
 		Label:   "Amazon EC2",
-		Summary: "An IAM user's access key that may launch only instances tagged geass-managed=true and terminate only the instances that carry the tag (the policy is in the AWS connector documentation). Temporary credentials from sts:AssumeRole work too, with their session token.",
+		Summary: "A role that Geass assumes, or an IAM user's access key. Either may launch only instances tagged geass-managed=true and terminate only the instances that carry the tag (the policy is in the AWS connector documentation).",
 		Fields: []compute.Field{
-			{Key: keyAccessKeyID, Label: "Access key ID"},
-			{Key: keySecretAccessKey, Label: "Secret access key", Secret: true},
+			{Key: keyRoleARN, Label: "Role ARN", Optional: true, Help: "The role that the Geass CloudFormation stack made, such as arn:aws:iam::123456789012:role/geass-GeassRole-ABC. Leave the key fields empty."},
+			{Key: keyAccessKeyID, Label: "Access key ID", Optional: true},
+			{Key: keySecretAccessKey, Label: "Secret access key", Secret: true, Optional: true},
 			{Key: keyRegion, Label: "Default region", Optional: true, Help: "Used when a pool names no region, for example eu-north-1."},
 			{Key: keySessionToken, Label: "Session token", Secret: true, Optional: true, Help: "For temporary credentials, such as the ones sts:AssumeRole returns: the token that comes with the key pair. Leave it out for an IAM user's key. When temporary credentials are renewed, replace the key, the secret and the token together."},
 			{Key: keyExpiresAt, Label: "Expires at", Optional: true, Help: "When the credentials stop working, as an RFC 3339 time such as 2026-10-22T14:30:00Z. AWS does not say, so the connection shows an expiry only if you give one."},
@@ -84,12 +91,30 @@ func init() {
 			{Key: SettingSubnetID, Label: "Subnet ID", Help: "Launch into this subnet (it must give instances a public address, or the pool's address type must be Private). Default: a default-VPC subnet."},
 			{Key: SettingSecurityGroupID, Label: "Security group ID", Help: "Use this existing group instead of the one Geass makes."},
 			{Key: SettingDiskGB, Label: "Root disk (GB)", Help: "Default 30."},
+			{Key: SettingZone, Label: "Zone", Help: "An Availability Zone or Local Zone of the region, such as af-south-1-los-1a for Lagos. Geass turns the zone on and makes a subnet there unless you give a subnet ID."},
 		},
 		RegionHelp: "An AWS region such as eu-north-1 or us-east-1.",
+		Missing: func(creds compute.Credentials) []string {
+			if creds.Get(keyRoleARN) != "" || creds.Get(keyAccessKeyID) != "" && creds.Get(keySecretAccessKey) != "" {
+				return nil
+			}
+			return []string{"a Role ARN, or an Access key ID and a Secret access key"}
+		},
 		New: func(creds compute.Credentials, options compute.Options) (compute.Provider, error) {
 			region := creds.Get(keyRegion)
 			if region == "" {
 				region = options.Region
+			}
+			if role := creds.Get(keyRoleARN); role != "" {
+				if !roleARN.MatchString(role) {
+					return nil, fmt.Errorf("%q is not a role ARN, such as arn:aws:iam::123456789012:role/geass-GeassRole-ABC", role)
+				}
+				if options.AssumeRole == nil {
+					return nil, errors.New("a connection with a role works on hosted Geass only: give an access key instead")
+				}
+				p := New("", "", region, options)
+				p.role, p.assume = role, options.AssumeRole
+				return p, nil
 			}
 			p := New(creds.Get(keyAccessKeyID), creds.Get(keySecretAccessKey), region, options)
 			p.sessionToken = creds.Get(keySessionToken)
@@ -106,8 +131,19 @@ func init() {
 	})
 }
 
+var roleARN = regexp.MustCompile(`^arn:aws:iam::\d{12}:role/[\w+=,.@/-]{1,512}$`)
+
+// roleRenewBefore is how long before temporary credentials end that the provider asks for new ones.
+const roleRenewBefore = 10 * time.Minute
+
 // Provider is a compute.Provider for EC2.
 type Provider struct {
+	// role is the role the provider assumes through assume, instead of acting with a key. roleMu guards the
+	// credentials it holds.
+	role   string
+	assume compute.AssumeRoleFunc
+	roleMu sync.Mutex
+
 	accessKey, secretKey string
 	// sessionToken is the third part of temporary credentials, and empty for an IAM user's key.
 	sessionToken string
@@ -132,6 +168,23 @@ func New(accessKey, secretKey, region string, options compute.Options) *Provider
 	return &Provider{accessKey: accessKey, secretKey: secretKey, region: region, options: options, clients: map[string]*compute.Client{}}
 }
 
+// signingKey is the key the provider signs with: its own, or the role's, renewed before it ends.
+func (p *Provider) signingKey(ctx context.Context) (accessKey, secretKey, sessionToken string, err error) {
+	if p.role == "" {
+		return p.accessKey, p.secretKey, p.sessionToken, nil
+	}
+	p.roleMu.Lock()
+	defer p.roleMu.Unlock()
+	if p.accessKey == "" || time.Until(p.expiresAt) < roleRenewBefore {
+		creds, err := p.assume(ctx, p.role)
+		if err != nil {
+			return "", "", "", fmt.Errorf("could not assume the role %s: %w", p.role, err)
+		}
+		p.accessKey, p.secretKey, p.sessionToken, p.expiresAt = creds.AccessKeyID, creds.SecretAccessKey, creds.SessionToken, creds.Expires
+	}
+	return p.accessKey, p.secretKey, p.sessionToken, nil
+}
+
 // api returns the client for a service in a region.
 func (p *Provider) api(service, region string) *compute.Client {
 	key := service + "/" + region
@@ -150,7 +203,11 @@ func (p *Provider) api(service, region string) *compute.Client {
 		// driver reads XML from both.
 		Header: http.Header{"User-Agent": []string{"geass"}, "Accept": []string{"text/xml"}},
 		Authorize: func(req *http.Request, body []byte) error {
-			return cloud.SignAWSRequest(req, body, p.accessKey, p.secretKey, p.sessionToken, service, region)
+			accessKey, secretKey, sessionToken, err := p.signingKey(req.Context())
+			if err != nil {
+				return err
+			}
+			return cloud.SignAWSRequest(req, body, accessKey, secretKey, sessionToken, service, region)
 		},
 		ClassifyError: classify,
 	}
@@ -343,8 +400,10 @@ func (p *Provider) Verify(ctx context.Context) (compute.Account, error) {
 	// GetCallerIdentity does not say when credentials end, so the expiry is the one the connection was given, if any.
 	// Temporary credentials are marked as such, so that the connection does not count them down: whatever issues them
 	// renews them long before the countdown for an ordinary key would start.
-	account.ExpiresAt = p.expiresAt
-	account.Temporary = p.sessionToken != ""
+	account.Temporary = p.sessionToken != "" || p.role != ""
+	if p.role == "" {
+		account.ExpiresAt = p.expiresAt
+	}
 	if p.badExpiry != "" {
 		account.Warnings = append(account.Warnings, fmt.Sprintf("%s is %q, which is not an RFC 3339 time such as 2026-10-22T14:30:00Z, so the connection cannot say when the credentials expire", keyExpiresAt, p.badExpiry))
 	}
@@ -352,10 +411,10 @@ func (p *Provider) Verify(ctx context.Context) (compute.Account, error) {
 		return account, err
 	}
 	probe := url.Values{
-		paramAction: {"RunInstances"}, "DryRun": {"true"}, "ImageId": {"ami-00000000000000000"}, "InstanceType": {"t3.micro"},
+		paramAction: {"RunInstances"}, "DryRun": {valueTrue}, "ImageId": {"ami-00000000000000000"}, "InstanceType": {"t3.micro"},
 		"MinCount": {"1"}, "MaxCount": {"1"},
 	}
-	tagParams(probe, "TagSpecification.1", map[string]string{compute.LabelManaged: "true"})
+	tagParams(probe, "TagSpecification.1", map[string]string{compute.LabelManaged: valueTrue})
 	probe.Set("TagSpecification.1.ResourceType", "instance")
 	_, err = p.ec2(ctx, p.region, probe)
 	var ec2Err *ec2Error
@@ -385,7 +444,7 @@ func (p *Provider) Sizes(ctx context.Context, region string) ([]compute.Size, er
 	token := ""
 	for range 20 {
 		values := url.Values{paramAction: {"DescribeInstanceTypes"}, "MaxResults": {"100"},
-			"Filter.1.Name": {"current-generation"}, "Filter.1.Value.1": {"true"},
+			"Filter.1.Name": {"current-generation"}, "Filter.1.Value.1": {valueTrue},
 			"Filter.2.Name": {"bare-metal"}, "Filter.2.Value.1": {"false"}}
 		if token != "" {
 			values.Set("NextToken", token)
@@ -482,7 +541,10 @@ func clientToken(spec compute.InstanceSpec) string {
 // Create implements compute.Provider.
 func (p *Provider) Create(ctx context.Context, spec compute.InstanceSpec) (compute.Instance, error) {
 	region := p.regionOf(spec.Region)
-	subnet := strings.TrimSpace(spec.Settings[SettingSubnetID])
+	subnet, volume, err := p.placement(ctx, region, spec)
+	if err != nil {
+		return compute.Instance{}, err
+	}
 	group, err := p.ensureSecurityGroup(ctx, region, subnet, spec)
 	if err != nil {
 		return compute.Instance{}, fmt.Errorf("security group: %w", err)
@@ -504,7 +566,7 @@ func (p *Provider) Create(ctx context.Context, spec compute.InstanceSpec) (compu
 		paramAction: {"RunInstances"}, "ImageId": {image}, "InstanceType": {spec.Size}, "MinCount": {"1"}, "MaxCount": {"1"},
 		"ClientToken": {clientToken(spec)}, "UserData": {base64.StdEncoding.EncodeToString([]byte(spec.UserData))},
 		"BlockDeviceMapping.1.DeviceName": {"/dev/sda1"}, "BlockDeviceMapping.1.Ebs.VolumeSize": {strconv.Itoa(disk)},
-		"BlockDeviceMapping.1.Ebs.VolumeType": {"gp3"}, "BlockDeviceMapping.1.Ebs.DeleteOnTermination": {"true"},
+		"BlockDeviceMapping.1.Ebs.VolumeType": {volume}, "BlockDeviceMapping.1.Ebs.DeleteOnTermination": {valueTrue},
 		// Pods must not reach the instance's credentials: IMDSv2 only, and one network hop.
 		"MetadataOptions.HttpTokens": {"required"}, "MetadataOptions.HttpPutResponseHopLimit": {"1"},
 	}
@@ -625,7 +687,7 @@ func (p *Provider) list(ctx context.Context, region string, owner compute.Owner)
 	token := ""
 	for range 100 {
 		values := url.Values{paramAction: {"DescribeInstances"}, "MaxResults": {"500"},
-			"Filter.1.Name": {"tag:" + compute.LabelManaged}, "Filter.1.Value.1": {"true"},
+			"Filter.1.Name": {"tag:" + compute.LabelManaged}, "Filter.1.Value.1": {valueTrue},
 			"Filter.2.Name": {"tag:" + compute.LabelCluster}, "Filter.2.Value.1": {owner.Cluster},
 			"Filter.3.Name": {"instance-state-name"},
 		}
@@ -739,7 +801,7 @@ func (p *Provider) ensureSecurityGroup(ctx context.Context, region, subnet strin
 	}
 	describe := url.Values{paramAction: {"DescribeSecurityGroups"},
 		"Filter.1.Name": {"group-name"}, "Filter.1.Value.1": {name},
-		"Filter.2.Name": {"tag:" + compute.LabelManaged}, "Filter.2.Value.1": {"true"}}
+		"Filter.2.Name": {"tag:" + compute.LabelManaged}, "Filter.2.Value.1": {valueTrue}}
 	if vpc != "" {
 		describe.Set("Filter.3.Name", "vpc-id")
 		describe.Set("Filter.3.Value.1", vpc)
@@ -772,7 +834,7 @@ func (p *Provider) ensureSecurityGroup(ctx context.Context, region, subnet strin
 			create.Set("VpcId", vpc)
 		}
 		create.Set("TagSpecification.1.ResourceType", "security-group")
-		tagParams(create, "TagSpecification.1", map[string]string{compute.LabelManaged: "true", compute.LabelCluster: cluster, tagName: name})
+		tagParams(create, "TagSpecification.1", map[string]string{compute.LabelManaged: valueTrue, compute.LabelCluster: cluster, tagName: name})
 		out, err := p.ec2(ctx, region, create)
 		if err != nil {
 			return "", err

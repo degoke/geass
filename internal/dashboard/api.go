@@ -31,10 +31,7 @@ type dashboardBootstrap struct {
 type dashboardPlatform struct {
 	HasDashboardURL bool `json:"hasDashboardURL"`
 	HasGitHubApp    bool `json:"hasGitHubApp"`
-	// GitHubProvider names who runs the cluster's GitHub App when it is not the cluster's own (rungeass). Projects
-	// then connect to the installations it gave the cluster, and there is nothing to set up.
-	GitHubProvider string `json:"githubProvider,omitempty"`
-	HasCloudflare  bool   `json:"hasCloudflare"`
+	HasCloudflare   bool `json:"hasCloudflare"`
 	// RegistryRepository is where repository builds push their images when a service names no registry.
 	// Empty means builds wait for one to be set.
 	RegistryRepository   string `json:"registryRepository,omitempty"`
@@ -71,11 +68,10 @@ type dashboardPlatform struct {
 	// version field every database carries.
 	EngineVersions map[string]string    `json:"engineVersions"`
 	Session        dashboardSessionInfo `json:"session"`
-	// Managed says that a platform runs this Geass and keeps the installer, updates, the K3s release, sign-in and the
-	// dashboard's domain for itself (spec.managed), so the dashboard shows them read-only. Absent unless managed mode is on,
-	// and only the platform's administrators are told: a read-only session's bootstrap never reads the platform's
-	// configuration, and an organization's has no pages it would be about.
-	Managed *dashboardManaged `json:"managed,omitempty"`
+	// Hosted is a customer's dashboard on hosted Geass.
+	Hosted bool `json:"hosted,omitempty"`
+	// Management is the dashboard of a management server, which runs the control planes of hosted customers.
+	Management bool `json:"management,omitempty"`
 }
 
 // dashboardRelease is what the cluster runs. Geass is the release of the operator that serves this dashboard, which is
@@ -116,6 +112,30 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
+// fixedSettingsMutations are the writes whose path is fixed, mostly settings. They are a map, as fixedReadRoutes is, so that
+// handleAPIMutation's switch stays under the linter's cyclomatic-complexity limit as settings are added.
+var fixedSettingsMutations = map[string]func(s *Server, w http.ResponseWriter, r *http.Request){
+	"/setup":                         (*Server).handleDashboardSetup,
+	"/settings/domain/save":          (*Server).handlePlatformDomainSave,
+	"/settings/domain/verify":        (*Server).handlePlatformDomainVerify,
+	acmeEmailSavePath:                (*Server).handleACMEEmailSave,
+	"/settings/cloudflare/save":      (*Server).handlePlatformCloudflareSettingsSave,
+	"/settings/cloudflare/clear":     (*Server).handlePlatformCloudflareClear,
+	"/settings/cloudflare/discover":  (*Server).handleAPICloudflareDiscover,
+	"/settings/cloudflare/refresh":   (*Server).handlePlatformCloudflareRefresh,
+	"/settings/registry/save":        (*Server).handlePlatformRegistrySave,
+	"/settings/registry/clear":       (*Server).handlePlatformRegistryClear,
+	"/settings/etcd-snapshots/save":  (*Server).handleEtcdSnapshotsSave,
+	"/settings/etcd-snapshots/clear": (*Server).handleEtcdSnapshotsClear,
+	"/settings/auth/save":            (*Server).handlePlatformAuthSave,
+	"/settings/auth/mode":            (*Server).handlePlatformAuthMode,
+	"/settings/auth/clear":           (*Server).handlePlatformAuthClear,
+	"/settings/auth/logout-policy":   (*Server).handlePlatformAuthLogoutPolicy,
+	"/settings/auth/tenancy":         (*Server).handlePlatformAuthTenancy,
+	recoveryPath:                     (*Server).handleSecretsRecoveryStart,
+	sealedRequestPath:                (*Server).handleSecretsKeyRequestAnswer,
+}
+
 func (s *Server) handleAPIMutation(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{dashboardLiteralError: "method not allowed"})
@@ -127,9 +147,6 @@ func (s *Server) handleAPIMutation(w http.ResponseWriter, r *http.Request) {
 	mutation.URL = &mutationURL
 	mutation.URL.Path = apiMutationPath(r.URL.Path)
 	mutation.URL.RawPath = ""
-	if s.refuseWhenManaged(w, mutation) {
-		return
-	}
 
 	switch {
 	case mutation.URL.Path == "/login":
@@ -144,12 +161,16 @@ func (s *Server) handleAPIMutation(w http.ResponseWriter, r *http.Request) {
 		s.handleDeviceApprove(w, mutation)
 	case mutation.URL.Path == "/session/scope":
 		s.handleSessionScope(w, mutation)
+	case strings.HasPrefix(mutation.URL.Path, "/customers/"):
+		s.handleCustomerRoutes(w, mutation)
 	case strings.HasPrefix(mutation.URL.Path, "/orgs/"):
 		s.handleOrgRoutes(w, mutation)
 	case mutation.URL.Path == "/tokens/create":
 		s.handleAPITokenCreate(w, mutation)
 	case mutation.URL.Path == "/tokens/revoke":
 		s.handleAPITokenRevoke(w, mutation)
+	case strings.HasPrefix(mutation.URL.Path, "/users/"):
+		s.handleUserRoutes(w, mutation)
 	case mutation.URL.Path == "/token/deploy":
 		s.handleAPITokenDeploy(w, mutation)
 	case mutation.URL.Path == "/projects/create":
@@ -184,50 +205,20 @@ func (s *Server) handleAPIMutation(w http.ResponseWriter, r *http.Request) {
 		s.handleNodeRoutes(w, mutation)
 	case mutation.URL.Path == "/platform/default-region":
 		s.handlePlatformDefaultRegionSave(w, mutation)
-	case mutation.URL.Path == "/settings/domain/save":
-		s.handlePlatformDomainSave(w, mutation)
-	case mutation.URL.Path == "/settings/domain/verify":
-		s.handlePlatformDomainVerify(w, mutation)
+	case fixedSettingsMutations[mutation.URL.Path] != nil:
+		fixedSettingsMutations[mutation.URL.Path](s, w, mutation)
 	case strings.HasPrefix(mutation.URL.Path, "/settings/github/"):
 		s.handlePlatformGitHubRoutes(w, mutation)
-	case strings.HasPrefix(mutation.URL.Path, "/github/connections/"):
-		s.handleGitHubConnectionRoutes(w, mutation)
-	case strings.HasPrefix(mutation.URL.Path, "/abuse/"):
-		s.handleAbuseRoutes(w, mutation)
-	case mutation.URL.Path == "/settings/cloudflare/save":
-		s.handlePlatformCloudflareSettingsSave(w, mutation)
-	case mutation.URL.Path == "/settings/cloudflare/clear":
-		s.handlePlatformCloudflareClear(w, mutation)
-	case mutation.URL.Path == "/settings/cloudflare/discover":
-		s.handleAPICloudflareDiscover(w, mutation)
-	case mutation.URL.Path == "/settings/cloudflare/refresh":
-		s.handlePlatformCloudflareRefresh(w, mutation)
-	case mutation.URL.Path == "/settings/registry/save":
-		s.handlePlatformRegistrySave(w, mutation)
-	case mutation.URL.Path == "/settings/registry/clear":
-		s.handlePlatformRegistryClear(w, mutation)
 	case mutation.URL.Path == "/backups/recover":
 		s.handleBackupsRecover(w, mutation)
-	case mutation.URL.Path == "/settings/etcd-snapshots/save":
-		s.handleEtcdSnapshotsSave(w, mutation)
-	case mutation.URL.Path == "/settings/etcd-snapshots/clear":
-		s.handleEtcdSnapshotsClear(w, mutation)
+	case strings.HasPrefix(mutation.URL.Path, addonsSettingsPath+"/"):
+		s.handleAddonRoutes(w, mutation)
 	case strings.HasPrefix(mutation.URL.Path, "/settings/alerts/"):
 		s.handleAlertSettings(w, mutation)
 	case strings.HasPrefix(mutation.URL.Path, "/alerts/channels/"):
 		s.handleOrgAlertChannels(w, mutation)
 	case strings.HasPrefix(mutation.URL.Path, "/registry/"):
 		s.handleOrgRegistry(w, mutation)
-	case mutation.URL.Path == "/settings/auth/save":
-		s.handlePlatformAuthSave(w, mutation)
-	case mutation.URL.Path == "/settings/auth/mode":
-		s.handlePlatformAuthMode(w, mutation)
-	case mutation.URL.Path == "/settings/auth/clear":
-		s.handlePlatformAuthClear(w, mutation)
-	case mutation.URL.Path == "/settings/auth/logout-policy":
-		s.handlePlatformAuthLogoutPolicy(w, mutation)
-	case mutation.URL.Path == "/settings/auth/tenancy":
-		s.handlePlatformAuthTenancy(w, mutation)
 	case mutation.URL.Path == "/ha-readiness/check":
 		s.handleHAReadinessCheck(w, mutation)
 	case mutation.URL.Path == "/cloud-connections/create" || mutation.URL.Path == "/connections/create":
@@ -282,8 +273,14 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		data.Platform = s.dashboardPlatform(ctx, data)
 	}
 	data.Platform.Session = s.dashboardSession(r)
+	data.Platform.Hosted = s.Hosted
+	if platformView && !viewer {
+		// The page is only left out when this cannot be read: the rest of the dashboard does not need it.
+		management, err := s.consoleSecret(ctx)
+		data.Platform.Management = err == nil && management != nil
+	}
 	// The overview numbers are the whole cluster's, so they are the platform's alone.
-	for _, metric := range overviewMetrics {
+	for _, metric := range s.overviewMetrics() {
 		if !platformView {
 			break
 		}

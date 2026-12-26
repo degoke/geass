@@ -1,10 +1,10 @@
 ---
 title: "Core concepts"
-description: "The vocabulary and mental model of Geass: projects, environments, resources, pending changes, nodes, tags, sleep when idle, connections, and token roles."
+description: "The vocabulary and mental model of Geass: projects, environments, resources, pending changes, servers, tags, sleep when idle, connections, and token roles."
 ---
 
 This page defines the words that the dashboard and the rest of these docs use, and how they fit together. Read this
-page one time, then use the links to learn more. For the mechanisms behind the words, see
+page one time, then use the links to learn more. To learn what runs where, see
 [How Geass works](/docs/overview/how-it-works/).
 
 ![A project's canvas: apps, a function, databases and a bucket as cards, with the environments across the top and the Deploy changes button.](../../../../assets/docs/canvas.webp)
@@ -13,19 +13,19 @@ page one time, then use the links to learn more. For the mechanisms behind the w
 ## The shape of it
 
 ```text
-cluster (your servers, one control plane + workers)
- |-- platform settings (domain, connectors, tokens, object storage, shared databases)
- |-- nodes (with optional region, site, tags), singly or in pools
+your organization
+ |-- settings (domain, connectors, tokens, object storage, shared databases)
+ |-- servers (with optional region, site, tags), singly or in pools
  `-- projects
       `-- environments (production, staging ...)
            `-- resources: services, functions, databases, logical databases, buckets
 ```
 
-## Cluster
+## Your organization and your servers
 
-The cluster is the set of servers that Geass manages. The installer creates the cluster from one server, the control
-plane. You can join more servers as workers. In Kubernetes, the cluster is a `GeassCluster` named `default`. It reports
-`Ready` when its add-ons are running. See [Install Geass](/docs/getting-started/install/).
+An organization holds your servers, your projects, your settings, and the people who work on them. Your servers run
+everything that you deploy. You connect one server to start, and you can add more servers later. See
+[Connect a server](/docs/getting-started/add-servers/).
 
 ## Projects
 
@@ -36,7 +36,7 @@ example `proj-1a2b3c4d`, and a display name, for example `morning-beach`. Geass 
 A project has settings that apply to all its environments:
 
 - Its region.
-- The node tags that it requires.
+- The server tags that it requires.
 - Its GitHub link.
 - Webhooks.
 - Backup storage.
@@ -50,7 +50,6 @@ By default, projects are private to each other. See [Projects and environments](
 An environment is an isolated copy of the resources of a project, for example `production` or `staging`. Every
 project starts with `production`. Each environment has its own:
 
-- Kubernetes namespace, `<project-id>-<environment>`.
 - Resources.
 - List of pending changes.
 - Shared variables.
@@ -69,25 +68,21 @@ Pull request environments are temporary copies that Geass makes for each pull re
 
 ## Resources
 
-A resource is anything that you deploy into an environment. The dashboard and the Kubernetes objects use different
-names for resources:
+A resource is anything that you deploy into an environment:
 
-| In the dashboard | What it is | Kubernetes kind | Guide |
-| --- | --- | --- | --- |
-| Service | A container that runs from a Docker image, or from a GitHub repository that Geass builds | `GeassApp` | [Apps](/docs/guides/apps/) |
-| Function | A service whose source is one file of Bun (TypeScript), Node.js, or Python code. It is a server or an event handler, and it can run on schedules | `GeassApp` with a function source | [Functions](/docs/guides/functions/) |
-| Database | PostgreSQL, MySQL, Redis, or SQLite in the cluster, or a record of an external database, for example AWS RDS or PlanetScale | `GeassDatabase` | [Databases](/docs/guides/databases/) |
-| Logical database | A separate database, with its own login, on a database server that already runs | `GeassLogicalDatabase` | [Shared database servers](/docs/guides/shared-database-servers/) |
-| Bucket | S3-style storage, on the object storage server of the cluster (SeaweedFS or Garage) or in AWS S3 | `GeassObjectStore` | [Object storage](/docs/guides/object-storage/) |
+| Resource | What it is | Guide |
+| --- | --- | --- |
+| Service | A container that runs from a Docker image, or from a GitHub repository that Geass builds | [Services](/docs/guides/apps/) |
+| Function | A service whose source is one file of Bun (TypeScript), Node.js, or Python code. It can run on schedules. | [Functions](/docs/guides/functions/) |
+| Database | PostgreSQL, MySQL, MariaDB, Redis, or SQLite on your servers, or a database that you host somewhere else, such as AWS RDS or PlanetScale | [Databases](/docs/guides/databases/) |
+| Logical database | A separate database, with its own login, on a database server that already runs | [Shared database servers](/docs/guides/shared-database-servers/) |
+| Bucket | S3-style storage, on your servers or in AWS S3 | [Object storage](/docs/guides/object-storage/) |
 
 To add a resource, click **+ Add resource**, or use **Templates**. A template is a ready-made set of resources that
 Geass adds as drafts. See [Templates](/docs/guides/templates/).
 
 Every resource has an **ID** and a **display name**. Geass generates the ID when you create the resource, and the ID
-never changes. You can edit the display name. You type the ID to confirm a deletion. The ID is also what shows in
-Kubernetes names.
-
-The [Resources overview](/docs/reference/resources/overview/) describes the resource kinds.
+never changes. You can edit the display name. You type the ID to confirm a deletion.
 
 ### Event functions and schedules
 
@@ -102,8 +97,7 @@ To change the mode, use the list on the **Code** tab of the function. It switche
 
 A **schedule** calls a function on a cron expression in UTC. The API calls a schedule a trigger. Each run is an HTTP
 `POST` to the function. If the function is asleep, Geass wakes it first. A function can have a maximum of 8 schedules.
-The schedules start with the next deploy. Geass runs them as Kubernetes `CronJob` objects in the namespace of the
-project. See [Functions](/docs/guides/functions/) and
+The schedules start with the next deploy. See [Functions](/docs/guides/functions/) and
 [Command line](/docs/guides/command-line/#functions-and-schedules).
 
 ## Drafts, pending changes and Deploy changes
@@ -132,61 +126,60 @@ starts the service again. The request waits while the service starts. A sleeping
 
 Sleep when idle has these conditions:
 
-- It needs the serverless add-on (KEDA and its HTTP add-on). The add-on is off until you turn it on for the cluster.
+- An admin must turn it on for your organization first.
 - It needs a public host.
 - A service cannot use it together with CPU autoscaling.
 
-In Kubernetes, the setting is `spec.scaleToZero` on the `GeassApp`. See [Sleep when idle](/docs/guides/scale-to-zero/).
+See [Sleep when idle](/docs/guides/scale-to-zero/).
 
-## Nodes
+## Servers
 
-A node is one server in the cluster. The first node is the **control plane**. It runs the K3s server, the operator, and
-the dashboard. The other nodes are **workers**, which join over SSH with a `GeassNode` object. A worker is a server
-that you have, or a machine that Geass creates at a cloud.
+A server is a machine that runs your work. It is a server that you have, or a machine that Geass creates at a cloud.
+You connect a server with one command.
 
-Geass shows nodes in the **Nodes** table on the **Usage** page, in the left rail. The table shows the role of each node,
-its pool, region, tags, CPU, memory, pressure, and status (**Ready**, **Not ready**, or **Unschedulable**). See
-[Add servers](/docs/getting-started/add-servers/).
+Geass shows your servers in the **Nodes** table in **Settings** → **Usage**. The table shows the role of each server,
+its pool, region, tags, CPU, memory, pressure, and status (**Ready**, **Not ready**, or **Cordoned**). See
+[Connect a server](/docs/getting-started/add-servers/).
 
-## Node pools
+## Server pools
 
-A **pool** (`GeassNodePool`) is a group of nodes that Geass adds and removes for you. A pool makes machines at a cloud,
-or joins servers that you listed. A pool has a maximum number of nodes, which is the limit on what it can cost.
+A server pool, or **pool**, is a group of servers that Geass adds and removes for you. A pool makes machines at a cloud,
+or joins servers that you listed. A pool has a maximum number of servers, which is the limit on what it can cost.
 
-- A pool that does not autoscale keeps a fixed number of nodes.
-- An autoscaling pool adds nodes when pods cannot start because there is not enough room. It empties idle nodes and
-  then removes them.
+- A pool that does not autoscale keeps a fixed number of servers.
+- An autoscaling pool adds servers when services cannot start because there is not enough room. It empties idle servers
+  and then removes them.
 
-By default, the nodes of a pool are **ephemeral**. They run services, and never databases, buckets, or volumes. Thus,
+By default, the servers of a pool are **ephemeral**. They run services, and never databases, buckets, or volumes. Thus,
 any of them can go at any time.
 
 Pools need a **connection for machines**. That connection holds the credentials that Geass uses to create and delete
-servers at a cloud. It belongs to the cluster, and only an admin can use it. Pools are experimental. See
-[Node pools and autoscaling](/docs/guides/node-pools/) and
+servers at a cloud. It belongs to your organization, and only an admin can use it. Pools are experimental. See
+[Server pools and autoscaling](/docs/guides/node-pools/) and
 [Cloud connections for machines](/docs/guides/connectors/clouds/).
 
 ## Regions, sites and tags
 
-You can label nodes to control where workloads run:
+You can tag servers to control where your work runs:
 
-- A **region** groups nodes that are close together, for example `eu` or `us`. A project with a region runs only on
-  nodes in that region. You can select the region of a project when you create it. You can change the region under
-  **Settings → General** of the project. You cannot change the region while the project has an in-cluster database,
-  because the data is on those nodes. The **Usage** page also holds a default region for projects that do not select a
+- A **region** groups servers that are close together, for example `eu` or `us`. A project with a region runs only on
+  servers in that region. You can select the region of a project when you create it. You can change the region under
+  **Settings → General** of the project. You cannot change the region while the project has a database on
+  your servers, because the data is on those servers. **Settings** → **Usage** also holds a default region for projects that do not select a
   region.
-- A **site** is the provider or location in a region, for example `hetzner-fsn1`. Kubernetes calls it the zone.
-- A **tag** says what a node is for, for example `storage` or `gpu`. A tag can be **reserved**. A reserved tag keeps
-  off the node every workload that does not ask for the tag.
+- A **site** is the provider or location in a region, for example `hetzner-fsn1`.
+- A **tag** says what a server is for, for example `storage` or `gpu`. A tag can be **reserved**. A server with a
+  reserved tag runs only work that asks for the tag.
 - A **compliance tag** is a reserved tag that a project can **require**, for example `hipaa`. To use it, do these steps:
-  1. Mark the tag on the nodes that qualify. On the **Usage** page, click **Edit** on a node.
+  1. Mark the tag on the servers that qualify. In **Settings** → **Usage**, click **Edit** on a server.
   2. Select the tag under **Settings → Compliance** of the project.
 
-  After that, everything that the project runs stays on nodes that have the tag. This includes its databases, buckets,
-  builds, and backup jobs. Those nodes take no work from other projects. A compliance tag controls where Geass puts
-  work. It does not move data that is already in a different location, and it does not protect a compromised node.
+  After that, everything that the project runs stays on servers that have the tag. This includes its databases, buckets,
+  builds, and backup jobs. Those servers take no work from other projects. A compliance tag controls where Geass puts
+  work. It does not move data that is already in a different location, and it does not protect a compromised server.
 
 See [Scaling and placement](/docs/guides/scaling-and-placement/) and
-[Compliance node tags](/docs/guides/compliance-tags/).
+[Compliance tags](/docs/guides/compliance-tags/).
 
 ## Connections and connectors
 
@@ -199,19 +192,18 @@ Geass can use accounts that you already have. **Settings → Connectors** has th
 | Connector | Used for | Scope |
 | --- | --- | --- |
 | GitHub | Deploying repositories, push-to-deploy, pull request environments, and builds and deploys reported back to GitHub. A GitHub App that Geass registers | The whole platform, then linked to each project |
-| Cloudflare | DNS records, and an optional tunnel for the dashboard and services | The whole platform |
+| Cloudflare | Publishing services on a domain that you have at Cloudflare, with DNS records or a Cloudflare Tunnel | The whole platform |
 | AWS | S3 buckets, database backups | One project: each connection is saved for a single project |
 | PlanetScale | PlanetScale databases | One project |
 
-AWS and PlanetScale credentials are **cloud connections** (`GeassCloudConnection`). Each cloud connection is scoped to
-a single project, and only that project can use it.
+AWS and PlanetScale credentials are **cloud connections**. Each cloud connection belongs to one project, and only that
+project can use it.
 
-A cloud connection can also be for creating machines (its purpose is `Compute`). Such a connection belongs to the
-cluster, never to a project, and only an admin can use it. Geass can create machines at Amazon EC2, Azure,
-DigitalOcean, Google Cloud, Hetzner, Linode, Oracle Cloud, OVHcloud, Scaleway, UpCloud, and Vultr. Through a webhook,
-it can create machines at any other provider. Creating machines is experimental.
+A cloud connection can also be for the creation of machines. Such a connection belongs to your organization, never to a
+project, and only an admin can use it. Geass can create machines at Amazon EC2, DigitalOcean, and Hetzner. Through a
+webhook, it can create machines at any other provider. The creation of machines is experimental.
 
-Geass stores the credentials as Kubernetes Secrets in the cluster. See [Cloud connectors](/docs/guides/connectors/).
+Geass stores the credentials on your servers. See [Cloud connectors](/docs/guides/connectors/).
 
 ## Platform settings
 
@@ -219,12 +211,11 @@ Geass stores the credentials as Kubernetes Secrets in the cluster. See [Cloud co
 
 | Page | What is on it |
 | --- | --- |
-| **General** | A summary: clusters, dashboard URL, healthy nodes, and links to the other pages |
-| **Usage** | Cluster capacity, the nodes and their placement, usage for each project, cluster metrics, the health of the operator itself (**Geass health**), the default region, and high availability readiness. See [Usage and capacity](/docs/guides/usage-and-capacity/) |
-| **Domain** | The public address of the dashboard. See [Connect a domain](/docs/getting-started/connect-domain/) |
+| **General** | A summary, with the number of healthy servers |
+| **Usage** | Your servers and their placement, network isolation, database recovery, the default region, and high availability readiness. The **Usage** page in the left rail shows the capacity and the charts. See [Usage and capacity](/docs/guides/usage-and-capacity/) |
 | **Connectors** | The four connectors above |
 | **Tokens** | Workspace API tokens |
-| **Object storage** | The object storage server of the cluster, SeaweedFS or Garage, that holds in-cluster buckets. Select it one time, set its CPU, memory, and volume size, and make the volume bigger later |
+| **Object storage** | The object storage server, SeaweedFS or Garage, that holds the buckets on your servers. Select it one time, set its CPU, memory, and volume size, and make the volume bigger later |
 | **Databases** | Shared database servers |
 
 ## Roles and tokens
@@ -234,7 +225,8 @@ People sign in to the dashboard with one of two roles:
 - An **admin** can change everything.
 - A **viewer** can only read. The dashboard does not show sensitive values to a viewer.
 
-A Kubernetes Secret defines the users.
+People sign in with their Geass account. Their role in your organization decides their role in the dashboard. See
+[Roles](/docs/getting-started/sign-in/#roles).
 
 Scripts, CI, the command line, and AI agents use **API tokens**. A *workspace token* acts across the platform with one
 of three roles. The dashboard calls the role of a token its **Access**:
@@ -250,24 +242,22 @@ nothing else.
 
 `geass login` does not ask for a password. It shows a code. A signed-in admin approves the code in the dashboard, on
 the page **Sign in the command line** at `/device`. The admin also selects the access and an expiry. Geass then gives
-the command line a workspace token one time. See [Sign in to the dashboard](/docs/getting-started/sign-in/),
-[Command line](/docs/guides/command-line/), and [Users and API tokens](/docs/guides/users-and-tokens/).
+the command line a workspace token one time. See [Sign up and sign in](/docs/getting-started/sign-in/),
+[Command line](/docs/guides/command-line/), and [People and API tokens](/docs/guides/users-and-tokens/).
 
 ## Other terms you will meet
 
-- **Add-on:** a platform component that Geass installs for you. The add-ons are cert-manager, metrics, Longhorn
-  storage, and log collection. Geass installs the serverless add-on for sleep when idle only when you turn it on.
 - **Command line:** `geass`, a program for your own machine. It deploys and runs services through the `/api/v1` API of
   the dashboard. `geass mcp` is the same program as an MCP server for AI agents. See
   [Command line](/docs/guides/command-line/) and [MCP server for AI agents](/docs/guides/mcp-server/).
-- **Capacity gate:** the check that refuses a deploy when the cluster does not have the CPU and memory that the deploy
+- **Capacity gate:** the check that refuses a deploy when your servers do not have the CPU and memory that the deploy
   asks for. If an autoscaling pool can make room, the check lets the deploy in. See
   [Usage and capacity](/docs/guides/usage-and-capacity/).
-- **Ephemeral node:** a node, usually of a pool, that keeps no data. Services run there. Databases and volumes never
-  do. See [Node pools](/docs/guides/node-pools/#what-runs-on-a-pools-nodes).
-- **Orphan machine:** a machine at a cloud that has the labels of a pool and belongs to no node. It might still cost you
-  money. See [Node pools](/docs/guides/node-pools/#machines-no-node-owns).
-- **Backup:** a copy of a database in a bucket in your AWS account. See
+- **Ephemeral server:** a server, usually of a pool, that keeps no data. Services run there. Databases and volumes never
+  do. See [Server pools](/docs/guides/node-pools/#what-runs-on-a-pools-servers).
+- **Orphan machine:** a machine at a cloud that belongs to a pool but is not one of its servers. It might still
+  cost you money. See [Server pools](/docs/guides/node-pools/#machines-that-no-server-owns).
+- **Backup:** a copy of a database in a bucket that you own. See
   [Backups and restore](/docs/guides/backups-and-restore/).
 - **Network isolation:** each project is private to other projects unless you allow them. See
   [Network isolation](/docs/guides/network-isolation/).
@@ -279,6 +269,6 @@ The [Glossary](/docs/reference/glossary/) lists every term with a link.
 - [What is Geass](/docs/overview/introduction/)
 - [How Geass works](/docs/overview/how-it-works/)
 - [Deploy your first app](/docs/getting-started/first-app/)
-- [Node pools and autoscaling](/docs/guides/node-pools/)
-- [Users and API tokens](/docs/guides/users-and-tokens/)
+- [Server pools and autoscaling](/docs/guides/node-pools/)
+- [People and API tokens](/docs/guides/users-and-tokens/)
 - [Glossary](/docs/reference/glossary/)

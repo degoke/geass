@@ -103,7 +103,7 @@ func startOperator(t *testing.T, projectName, environment string) (context.Conte
 	}
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: projectName, Namespace: platform.SystemNamespace},
-		Spec:       geassv1alpha1.GeassProjectSpec{ClusterRef: corev1.LocalObjectReference{Name: "default"}, Environments: []string{environment}},
+		Spec:       geassv1alpha1.GeassProjectSpec{Environments: []string{environment}},
 	}
 	if err := c.Create(ctx, project); err != nil && !apierrors.IsAlreadyExists(err) {
 		t.Fatal(err)

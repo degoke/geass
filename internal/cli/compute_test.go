@@ -703,3 +703,33 @@ func TestTheConnectionHelpSaysHowToGiveASecretSafely(t *testing.T) {
 	require.Contains(t, stdout, "GEASS_CREDENTIAL_")
 	require.Contains(t, stdout, "shell's history")
 }
+
+func TestAPlanetScaleTokenIsReplacedFromStandardInput(t *testing.T) {
+	var verified bool
+	stub := newComputeStub()
+	stub.reply("GET /compute/providers", 200, providerList())
+	stub.on("GET /connections/ps", func(w http.ResponseWriter, _ sentRequest) {
+		c := acceptedConnection("ps")
+		c["provider"], c["purposes"] = "PlanetScale", []string{"Database"}
+		if verified {
+			c["verifiedAt"] = time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+		}
+		reply(w, 200, c)
+	})
+	stub.reply("PATCH /connections/ps", 200, map[string]any{"ok": true})
+	stub.on("POST /connections/ps/verify", func(w http.ResponseWriter, _ sentRequest) {
+		verified = true
+		reply(w, 200, map[string]any{"ok": true})
+	})
+	h := newHarness(t, stub.handler(t))
+	h.signedIn(t, "", "")
+	h.app.In = strings.NewReader("pscale_tkn_new\n")
+
+	code, stdout, stderr := h.run("connections", "update", "ps", "--credential-file", "token=-")
+
+	require.Equal(t, ExitOK, code, stderr)
+	patches := stub.sent(http.MethodPatch, "/connections/ps")
+	require.Len(t, patches, 1)
+	require.Equal(t, map[string]any{"token": "pscale_tkn_new"}, patches[0].body)
+	secretsNeverShown(t, stdout, stderr, "pscale_tkn_new")
+}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -106,15 +107,20 @@ func shellQuote(s string) string {
 // the agent it replaces the binary and restarts the service, which is how K3s is upgraded; the node's data, its
 // registration and its running containers are not touched.
 func installK3sCommand(in ProvisionInput) string {
+	exec := "agent"
+	if behindSNIRouter(in.ServerURL) {
+		exec = "agent --disable-apiserver-lb"
+	}
 	return fmt.Sprintf(
 		`curl -sfL https://get.k3s.io | \
  INSTALL_K3S_VERSION=%s \
- INSTALL_K3S_EXEC="agent" \
+ INSTALL_K3S_EXEC="%s" \
  K3S_URL=%s \
  K3S_TOKEN=%s \
  K3S_NODE_NAME=%s \
  sh -`,
 		shellQuote(in.K3sVersion),
+		exec,
 		shellQuote(in.ServerURL),
 		shellQuote(in.Token),
 		shellQuote(in.NodeName),
@@ -133,14 +139,15 @@ func rootSteps(in ProvisionInput) []provisionStep {
 	steps = append(steps, provisionStep{name: "check-cluster-reachable", cmd: reachabilityCommand(in)})
 	if in.MultiSite {
 		steps = append(steps,
-			provisionStep{name: "check-wireguard", cmd: wireGuardCommand},
-			provisionStep{name: "open-overlay-port", cmd: openOverlayPortCommand, optional: true},
+			provisionStep{name: "check-wireguard", cmd: platform.WireGuardCommand},
+			provisionStep{name: "open-overlay-port", cmd: platform.OpenWireGuardPortCommand, optional: true},
 		)
 	}
 	if !in.Config.IsZero() {
 		steps = append(steps, provisionStep{name: "write-k3s-config", cmd: in.Config.writeConfigCommand()})
 	}
 	return append(steps,
+		provisionStep{name: "reserve-memory", cmd: platform.NewNodeReserveScript(false), optional: true},
 		provisionStep{name: "install-k3s", cmd: installK3sCommand(in)},
 		provisionStep{name: "enable-k3s", cmd: "systemctl enable k3s-agent && systemctl start k3s-agent"},
 	)
@@ -216,8 +223,8 @@ type reachabilityFailure struct {
 }
 
 func reachabilityFailures(in ProvisionInput) []reachabilityFailure {
-	url := in.ServerURL
-	lead := "cannot reach the cluster API at " + url + " from this node: "
+	serverURL := in.ServerURL
+	lead := "cannot reach the cluster API at " + serverURL + " from this node: "
 	check := "Check that spec.serverURL on the GeassCluster is the control plane's address on a network this node can reach"
 	ports := "and that TCP 6443 is open to this node, in the host firewall and in the provider's security group."
 	if in.MultiSite {
@@ -228,7 +235,7 @@ func reachabilityFailures(in ProvisionInput) []reachabilityFailure {
 		ports = "and that TCP 6443 is open on the control plane for traffic that arrives from the tailnet, and that the tailnet's access rules let this node reach it."
 	}
 
-	if platform.IsLoopbackURL(url) {
+	if platform.IsLoopbackURL(serverURL) {
 		// Whatever curl said, this is the cause: no machine but the control plane itself can use this address.
 		message := lead + "spec.serverURL on the GeassCluster is a loopback address, which means this node itself to anything " +
 			"that connects to it. Set it to the control plane's private address, or its public address when the nodes " +
@@ -243,27 +250,6 @@ func reachabilityFailures(in ProvisionInput) []reachabilityFailure {
 		{"*", lead + check + ", " + ports},
 	}
 }
-
-// wireGuardCommand makes sure the kernel can create a WireGuard interface, which the encrypted overlay
-// needs. Kernels before 5.6 need the module installed; the attempt is made once.
-const wireGuardCommand = `try() { ip link add geass-wgcheck type wireguard 2>/dev/null && ip link del geass-wgcheck; }
-if ! try; then
-  if command -v apt-get >/dev/null 2>&1; then
-    DEBIAN_FRONTEND=noninteractive apt-get install -y wireguard >/dev/null 2>&1 || true
-  elif command -v dnf >/dev/null 2>&1; then
-    dnf install -y wireguard-tools >/dev/null 2>&1 || true
-  fi
-  modprobe wireguard 2>/dev/null || true
-fi
-try || { echo "this node's kernel cannot create a WireGuard interface, which a multi-site cluster needs (built in from Linux 5.6)" >&2; exit 1; }`
-
-// openOverlayPortCommand opens the WireGuard port on a host firewall that is active. It is best effort:
-// a cloud provider's own security group cannot be changed from here, which is why reachability is checked.
-const openOverlayPortCommand = `if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
-  ufw allow ` + platform.WireGuardPort + `/udp && ufw allow 10250/tcp
-elif command -v firewall-cmd >/dev/null 2>&1 && [ "$(firewall-cmd --state 2>/dev/null)" = "running" ]; then
-  firewall-cmd --permanent --add-port=` + platform.WireGuardPort + `/udp --add-port=10250/tcp && firewall-cmd --reload
-fi`
 
 func (p *sshProvisioner) Drain(ctx context.Context, in ProvisionInput) error {
 	client, err := dial(ctx, in)
@@ -363,4 +349,14 @@ func runStep(ctx context.Context, client *gossh.Client, name, cmd string) error 
 		}
 	}
 	return nil
+}
+
+// behindSNIRouter says the server is a hosted control plane on port 443, chosen by its host name. The agent then
+// connects to that name itself: its load balancer would dial the advertised address, with no name to route by.
+func behindSNIRouter(serverURL string) bool {
+	u, err := url.Parse(serverURL)
+	if err != nil || u.Port() != "443" {
+		return false
+	}
+	return net.ParseIP(u.Hostname()) == nil
 }

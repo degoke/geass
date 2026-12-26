@@ -70,7 +70,7 @@ func (r *GeassDatabaseReconciler) verifyArchivedWal(ctx context.Context, plan *b
 	for i := range observed.candidates {
 		byID[observed.candidates[i].Status.BackupID] = &observed.candidates[i]
 	}
-	storage := r.backupStorage(plan.access.accessKey, plan.access.secretKey, plan.access.region)
+	storage := r.backupStorage(*plan.access)
 	logPrefix := platform.BarmanLogPrefix(archive.Spec.Project, archive.Spec.ServerName)
 
 	usable := make([]geassv1alpha1.GeassRestorePoint, 0, len(observed.restorePoints))
@@ -190,7 +190,7 @@ func (r *GeassDatabaseReconciler) retakeBackupIfNone(ctx context.Context, db *ge
 	if automatic >= maxAutomaticBackups || r.now().Sub(latest) < walBackupRetryAfter {
 		return nil
 	}
-	storage := r.backupStorage(plan.access.accessKey, plan.access.secretKey, plan.access.region)
+	storage := r.backupStorage(*plan.access)
 	objects, err := storage.ListObjects(plan.archive.Spec.Storage.Bucket, platform.BarmanLogPrefix(plan.archive.Spec.Project, plan.archive.Spec.ServerName))
 	if err != nil {
 		return err

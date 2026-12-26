@@ -7,10 +7,8 @@ vulnerabilities seriously. Thank you for taking the time to report one responsib
 
 **Do not put the details of a vulnerability in a public issue, pull request or discussion.**
 
-Report it privately through GitHub: open the repository's **Security** tab, choose **Report a vulnerability**, and fill
-in the form. Only the maintainers can see it. If that button is not available, use the
-[private contact request form](https://github.com/degoke/geass/issues/new?template=private_contact.yml), which asks only which kind of problem it is,
-with no details, and a maintainer will reply with a private way to send them.
+Report it by email to [support@rungeass.com](mailto:support@rungeass.com), with "Security" in the subject. Only the maintainers
+read it.
 
 Please include:
 
@@ -58,13 +56,8 @@ release fixed a vulnerability, under "Security".
 
 ## Checking what you download
 
-Every release has a `SHA256SUMS` file, which the install scripts check, and signed build provenance:
-
-```bash
-gh attestation verify geass-linux-amd64 --repo degoke/geass
-```
-
-If a release file does not verify, do not run it, and report it as above.
+Every release has a `SHA256SUMS` file, which the install scripts check. If a release file does not match its checksum, do
+not run it, and report it as above.
 
 ## Safe harbor
 

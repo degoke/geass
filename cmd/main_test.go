@@ -1,17 +1,5 @@
 /*
-Copyright 2026 Adegoke Adewoye.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Copyright 2026 Adegoke Adewoye. All rights reserved.
 */
 
 package main
@@ -33,11 +21,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
-	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
 	"github.com/degoke/geass/internal/controller"
 	"github.com/degoke/geass/internal/dashboard"
-	"github.com/degoke/geass/pkg/metering"
 	"github.com/degoke/geass/pkg/migrations"
 	"github.com/degoke/geass/pkg/platform"
 )
@@ -123,13 +109,12 @@ func TestOnlyAProcessWithControllersServesTheDashboardOnItsAddress(t *testing.T)
 	require.False(t, mode{controllers: true, dashboard: true, dashboardAddr: "0"}.serveDashboard(), "--dashboard-bind-address=0")
 }
 
-func TestADashboardOnlyManagerNeverTakesALeaseOrServesWebhooks(t *testing.T) {
+func TestADashboardOnlyManagerNeverTakesALease(t *testing.T) {
 	asked := func() ctrl.Options {
 		return ctrl.Options{
 			LeaderElection:                true,
 			LeaderElectionID:              leaderElectionID,
 			LeaderElectionReleaseOnCancel: true,
-			WebhookServer:                 webhook.NewServer(webhook.Options{}),
 		}
 	}
 
@@ -137,13 +122,11 @@ func TestADashboardOnlyManagerNeverTakesALeaseOrServesWebhooks(t *testing.T) {
 	mode{dashboard: true, dashboardAddr: ":8085"}.adjustManager(&dashboardOnly)
 	require.False(t, dashboardOnly.LeaderElection, "even when --leader-elect is given, as the Deployment's arguments have it")
 	require.False(t, dashboardOnly.LeaderElectionReleaseOnCancel)
-	require.Nil(t, dashboardOnly.WebhookServer)
 
 	both := asked()
 	mode{controllers: true, dashboard: true, dashboardAddr: ":8085"}.adjustManager(&both)
 	require.Equal(t, asked().LeaderElection, both.LeaderElection, "with the controllers in the process the options are as they always were")
 	require.True(t, both.LeaderElectionReleaseOnCancel)
-	require.NotNil(t, both.WebhookServer)
 
 	controllersOnly := asked()
 	mode{controllers: true, dashboardAddr: ":8085"}.adjustManager(&controllersOnly)
@@ -164,8 +147,6 @@ func TestADashboardOnlyProcessAddsTheDashboardAndNothingTheControllersOwn(t *tes
 	require.Same(t, cfg, server.Config)
 	require.NotNil(t, server.Webhooks, "it builds its own dispatcher: deploys and tests still tell the project's webhooks")
 	require.NotNil(t, server.Compute, "it builds its own cloud providers: listing a cloud's sizes needs no controller")
-	require.NotNil(t, server.APIReader, "the usage hours are read from the API server, which the cache leaves out")
-	require.False(t, hasRunnable[*metering.Meter](mgr), "a dashboard-only process never meters")
 	require.Nil(t, server.Metrics, "metrics are read from what the platform configuration names: a store outside the cluster when it names one")
 	require.Nil(t, server.LogStore, "and so is log history")
 	require.NotNil(t, mgr.guard())
@@ -184,13 +165,6 @@ func TestControllersOnlyAddsNoDashboardAndTheDashboardSharesWhatTheControllersBu
 	require.True(t, hasRunnable[*controller.PodUsageTracker](mgr))
 	require.True(t, hasRunnable[*controller.NetworkPolicyChecker](mgr))
 	require.True(t, hasRunnable[*controller.ProblemExporter](mgr))
-	require.True(t, hasRunnable[*metering.Meter](mgr), "the usage meter runs with the controllers, and is off until it is turned on")
-	for _, r := range mgr.runnables {
-		if meter, ok := r.(*metering.Meter); ok {
-			require.True(t, meter.NeedLeaderElection(), "only the operator that holds the lease meters")
-			require.NotNil(t, meter.Reader)
-		}
-	}
 	require.NotNil(t, shared.webhooks)
 	require.NotNil(t, shared.compute)
 
@@ -271,4 +245,19 @@ func TestTheGuardEndsTheProcessWhenTheDataMovesAwayFromWhatItReads(t *testing.T)
 	case <-time.After(5 * time.Second):
 		t.Fatal("the guard did not stop")
 	}
+}
+
+func TestAnOperatorOutsideItsClusterNeedsAnImageAndTakesItsLeaseInTheSystemNamespace(t *testing.T) {
+	outside := mode{controllers: true, dashboard: true, dashboardAddr: ":8085", outsideCluster: true}
+	require.ErrorContains(t, outside.validate(), "--operator-image")
+
+	outside.operatorImage = "ghcr.io/degoke/geass:v0.1.0"
+	require.NoError(t, outside.validate())
+	opts := ctrl.Options{LeaderElection: true}
+	outside.adjustManager(&opts)
+	require.Equal(t, "geass-system", opts.LeaderElectionNamespace)
+
+	inside := ctrl.Options{LeaderElection: true}
+	mode{controllers: true, dashboard: true, dashboardAddr: ":8085"}.adjustManager(&inside)
+	require.Empty(t, inside.LeaderElectionNamespace, "in the cluster, the pod's own namespace")
 }

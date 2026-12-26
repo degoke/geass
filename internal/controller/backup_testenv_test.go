@@ -42,6 +42,7 @@ type fakeBackupStorage struct {
 	userRequests   []fakeUserRequest
 	purged         []string // "bucket/prefix"
 	constructed    []fakeClientCreds
+	endpoints      []string
 	ensureBucket   error
 	ensureUser     error
 	purge          error
@@ -51,6 +52,8 @@ type fakeBackupStorage struct {
 	listed  []string // prefixes that were listed
 	// modified is when an object was written, for those a test dates; the rest were written just now.
 	modified map[string]time.Time
+	// sizes are how large objects are; the rest are empty.
+	sizes map[string]int64
 	// deleted are the keys DeleteObject removed; they also leave allKeys.
 	deleted   []string
 	deleteErr error
@@ -67,10 +70,11 @@ type fakeUserRequest struct {
 type fakeClientCreds struct{ access, secret, region string }
 
 func (f *fakeBackupStorage) factory() backupStorageFactory {
-	return func(access, secret, region string) backupStorageAPI {
+	return func(access backupAccess) backupStorageAPI {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		f.constructed = append(f.constructed, fakeClientCreds{access, secret, region})
+		f.constructed = append(f.constructed, fakeClientCreds{access.accessKey, access.secretKey, access.region})
+		f.endpoints = append(f.endpoints, access.endpoint)
 		return f
 	}
 }
@@ -125,7 +129,7 @@ func (f *fakeBackupStorage) ListObjects(bucket, prefix string) ([]cloud.S3Object
 		if !ok {
 			at = time.Now()
 		}
-		objects = append(objects, cloud.S3Object{Key: key, LastModified: at})
+		objects = append(objects, cloud.S3Object{Key: key, LastModified: at, Size: f.sizes[key]})
 	}
 	return objects, nil
 }
@@ -233,7 +237,7 @@ func newBackupEnv(t *testing.T, mutate ...func(*backupEnvConfig)) *backupEnv {
 	project := &geassv1alpha1.GeassProject{
 		ObjectMeta: metav1.ObjectMeta{Name: testProjectName, Namespace: platform.SystemNamespace},
 		Spec: geassv1alpha1.GeassProjectSpec{
-			ClusterRef: corev1.LocalObjectReference{Name: testClusterName}, Environments: []string{testEnvDev},
+			Environments:  []string{testEnvDev},
 			BackupStorage: cfg.storage,
 		},
 		Status: geassv1alpha1.GeassProjectStatus{Conditions: []metav1.Condition{{Type: platform.ConditionReady, Status: metav1.ConditionTrue}}},

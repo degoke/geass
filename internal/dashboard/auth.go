@@ -97,6 +97,8 @@ type dashboardSessionInfo struct {
 	// Identity names a person who signed in through an identity provider (their stable key there), and is empty for
 	// a local user. It is what the tokens they make are tied to.
 	Identity string `json:"-"`
+	// viaToken is whether the console let the person in by an access token, as the command line has, and not a browser.
+	viaToken bool
 	// PlatformAdmin is whether the session acts for the platform as a whole and not for an organization: its
 	// password administrators, install-wide tokens, and anyone the provider names as one. While organizations are off
 	// everyone acts for the platform, whatever this says.
@@ -124,11 +126,21 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 		// organization may. The handler then runs for the tenant that comes out of it, or, for a path that is public,
 		// as the dashboard's own work, which is what it has always been.
 		r = r.WithContext(asSystem(r.Context()))
+		auditRequest(r)
+		if s.Hosted && refusedWhenHosted(r.URL.Path) {
+			writeJSON(w, http.StatusNotFound, map[string]string{dashboardLiteralError: errHostedSignIn})
+			return
+		}
 		if dashboardPublicPath(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if presented, ok := bearerToken(r); ok {
+		if session, ok := s.frontDoorSession(r); !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{dashboardLiteralError: "authentication required"})
+			return
+		} else if session != nil {
+			r = r.WithContext(context.WithValue(r.Context(), sessionContextKey{}, session))
+		} else if presented, ok := bearerToken(r); ok {
 			if isOIDCBearerCandidate(presented) {
 				// Not one of Geass's own tokens: the identity provider's access token, when that is turned on. The person it
 				// stands for is the session of this request, which is what the handlers below read.
@@ -149,7 +161,11 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 					return
 				}
 				r = r.WithContext(context.WithValue(r.Context(), apiTokenContextKey{}, record))
+				auditToken(r.Context(), record, programChannel(r))
 				if record.Scope == apitokens.ScopeProject && !s.allowProjectToken(w, r, record) {
+					return
+				}
+				if (record.Scoped() || record.Limited()) && !s.allowScopedToken(w, r, record) {
 					return
 				}
 			}
@@ -158,6 +174,7 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 		if session != nil {
 			// What the handlers below ask again is answered from here, not by reading the users Secret once more.
 			r = r.WithContext(context.WithValue(r.Context(), sessionContextKey{}, session))
+			auditSession(r, session)
 		}
 		if session == nil {
 			if isJSONRequest(r) || strings.HasPrefix(r.URL.Path, "/api/") {
@@ -178,6 +195,7 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 			return
 		}
 		r = r.WithContext(withTenant(r.Context(), tenant))
+		s.auditResource(r)
 		// A stream or a terminal that stays open is checked against its credentials again from time to time.
 		r, stop := s.guardStream(r)
 		defer stop()
@@ -199,6 +217,9 @@ func dashboardWriteCallback(path string) bool {
 }
 
 func dashboardSensitiveRead(path string) bool {
+	if _, _, _, _, activity := activityRoute(path); activity {
+		return true
+	}
 	switch {
 	case strings.Contains(path, "/deployments/") && strings.HasSuffix(path, "/logs"):
 		return true
@@ -216,7 +237,7 @@ func dashboardSensitiveRead(path string) bool {
 		return true
 	case strings.HasPrefix(path, "/api/projects/") && (strings.HasSuffix(path, "/logs") || strings.HasSuffix(path, "/logs/stream") || strings.HasSuffix(path, "/logs/history")):
 		return true
-	case path == "/api/settings/github", path == "/api/settings/auth", path == "/api/settings/alerts", path == "/api/templates", path == "/api/tokens", path == "/api/planetscale/cluster-sizes":
+	case path == "/api/settings/github", path == "/api/settings/auth", path == "/api/settings/alerts", path == "/api/templates", path == "/api/tokens", path == "/api/tokens/scopes", path == "/api/users", path == "/api/planetscale/cluster-sizes":
 		return true
 	default:
 		return false
@@ -228,11 +249,7 @@ func dashboardPublicPath(r *http.Request) bool {
 	switch {
 	case path == platform.GeassDashboardProbePath, path == "/webhooks/github":
 		return true
-	// The provider of an external GitHub App forwards GitHub's events: its signature with the secret it shares with the
-	// cluster is the credential.
-	case strings.HasPrefix(path, githubForwardedPrefix):
-		return true
-	case path == "/api/login", path == "/api/logout", path == "/api/session":
+	case path == "/api/login", path == "/api/logout", path == "/api/session", path == "/api/setup" && r.Method == http.MethodPost:
 		return true
 	// A deploy hook is called by a tool that cannot sign in: the secret in its URL is the credential. Every method
 	// gets through to the handler, which answers anything but POST with 405.
@@ -300,6 +317,9 @@ func (s *Server) handleDashboardLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if user == nil || !passwordOK {
 		s.noteLoginSourceFailure(source)
+		if user != nil {
+			auditSignIn(r.Context(), user.Username)
+		}
 		if err := s.recordLoginFailure(r, user, source); err != nil {
 			redirectFormError(w, r, "/", dashboardAuthUnavailable)
 			return
@@ -320,6 +340,7 @@ func (s *Server) handleDashboardLogin(w http.ResponseWriter, r *http.Request) {
 		redirectFormError(w, r, "/", "could not create a session")
 		return
 	}
+	auditSignIn(r.Context(), user.Username)
 	http.SetCookie(w, dashboardSessionCookie(r, token, int(dashboardSessionTTL.Seconds())))
 	if isJSONRequest(r) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "authenticated": true, "username": user.Username, "role": role, "canMutate": role == dashboardRoleAdmin})
@@ -333,6 +354,7 @@ func (s *Server) handleDashboardLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if session := s.currentSession(r); session != nil {
+		auditSession(r, session)
 		var err error
 		if session.Identity != "" {
 			err = s.revokeSSOIdentity(r.Context(), session.Identity)
@@ -352,11 +374,24 @@ func (s *Server) handleDashboardLogout(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/")
 }
 
+// errHostedSignIn answers what a hosted dashboard does not do: people sign in with their Geass account.
+const errHostedSignIn = "sign in with your Geass account"
+
+// refusedWhenHosted is what a customer's dashboard on hosted Geass does not serve: passwords, users, how people sign
+// in, and the copies of the cluster's state, which Geass keeps.
+func refusedWhenHosted(path string) bool {
+	switch path {
+	case "/api/login", "/api/setup", "/api/users", "/api/settings/auth", "/api/settings/etcd-snapshots":
+		return true
+	}
+	return strings.HasPrefix(path, "/api/users/")
+}
+
 func (s *Server) handleDashboardSession(w http.ResponseWriter, r *http.Request) {
 	session := s.currentSession(r)
 	if session == nil {
 		// sso tells the sign-in page to offer the identity provider, and what to call it.
-		answer := map[string]any{"authenticated": false}
+		answer := map[string]any{"authenticated": false, "hosted": s.Hosted}
 		// Only the configuration is read, not the client secret: this answer is public.
 		if config, err := s.platformConfig(r.Context()); err == nil {
 			if settings := ssoSettingsOf(config); settings.External() {
@@ -366,7 +401,8 @@ func (s *Server) handleDashboardSession(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusOK, answer)
 		return
 	}
-	answer := map[string]any{"authenticated": true, "username": session.Username, "role": session.Role, "canMutate": session.CanMutate}
+	answer := map[string]any{"authenticated": true, "username": session.Username, "role": session.Role, "canMutate": session.CanMutate,
+		"hosted": s.Hosted}
 	// Where the person works, and where else they may, once organizations are on.
 	if scopes := s.sessionScopes(r.Context(), session); len(scopes) > 0 {
 		answer["org"], answer["workspace"], answer["platformAdmin"], answer["scopes"] = session.Org, session.Workspace, session.PlatformAdmin, scopes
@@ -445,8 +481,8 @@ func (s *Server) dashboardAuth(r *http.Request) (*dashboardAuth, error) {
 	return auth, nil
 }
 
-func (s *Server) loadDashboardAuth(r *http.Request) ([]dashboardUser, []byte, map[string]int64, *corev1.Secret, error, error) {
-	sessionKey := []byte(strings.TrimSpace(os.Getenv("GEASS_DASHBOARD_SESSION_KEY")))
+// dashboardEnvUsers is the users the environment names. They count only while the Secret holds none.
+func dashboardEnvUsers() []dashboardUser {
 	envUsers := parseDashboardUsersEnv(os.Getenv("GEASS_DASHBOARD_USERS"))
 	if len(envUsers) == 0 {
 		if password := strings.TrimSpace(os.Getenv("GEASS_DASHBOARD_PASSWORD")); password != "" {
@@ -457,6 +493,12 @@ func (s *Server) loadDashboardAuth(r *http.Request) ([]dashboardUser, []byte, ma
 			envUsers = []dashboardUser{{Username: username, Password: password, Role: dashboardRoleAdmin}}
 		}
 	}
+	return envUsers
+}
+
+func (s *Server) loadDashboardAuth(r *http.Request) ([]dashboardUser, []byte, map[string]int64, *corev1.Secret, error, error) {
+	sessionKey := []byte(strings.TrimSpace(os.Getenv("GEASS_DASHBOARD_SESSION_KEY")))
+	envUsers := dashboardEnvUsers()
 	secret := &corev1.Secret{}
 	err := s.Client.Get(asSystem(r.Context()), client.ObjectKey{Name: platform.DashboardAuthSecretName, Namespace: platform.SystemNamespace}, secret)
 	epochs := map[string]int64{}
@@ -482,7 +524,8 @@ func (s *Server) loadDashboardAuth(r *http.Request) ([]dashboardUser, []byte, ma
 	if len(users) == 0 {
 		users = envUsers
 	}
-	if len(users) == 0 {
+	// People who sign in through the provider need no password user, such as on a hosted dashboard.
+	if len(users) == 0 && !s.externalAuthActive(r.Context()) {
 		return nil, nil, nil, nil, err, errDashboardAuthUnconfigured
 	}
 	if dashboardUsersHaveDuplicates(users) {

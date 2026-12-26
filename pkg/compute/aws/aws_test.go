@@ -49,7 +49,12 @@ type fakeEC2 struct {
 	wantToken string
 	// seen records how each request was signed.
 	seen []signedCall
+	// zones are the region's zones by name, and subnets its subnets in the default VPC vpc-1.
+	zones   map[string]*zone
+	subnets []fakeSubnet
 }
+
+type fakeSubnet struct{ id, zone, cidr string }
 
 // signedCall is what a request said about how it was signed.
 type signedCall struct {
@@ -63,7 +68,13 @@ func newFakeEC2(t *testing.T) (*fakeEC2, *Provider) {
 
 // newFakeEC2Server starts the fake and gives its address, for a test that builds the provider its own way.
 func newFakeEC2Server(t *testing.T) (*fakeEC2, string) {
-	f := &fakeEC2{t: t, groups: map[string]map[string]any{}, fail: map[string]string{}, arch: "x86_64", dryRunResult: "DryRunOperation"}
+	f := &fakeEC2{t: t, groups: map[string]map[string]any{}, fail: map[string]string{}, arch: "x86_64", dryRunResult: "DryRunOperation",
+		zones: map[string]*zone{
+			"eu-north-1a":       {Name: "eu-north-1a", Type: "availability-zone", Group: "eu-north-1", OptIn: "opt-in-not-required"},
+			"eu-north-1-los-1a": {Name: "eu-north-1-los-1a", Type: "local-zone", Group: "eu-north-1-los-1", OptIn: "not-opted-in"},
+		},
+		subnets: []fakeSubnet{{"subnet-a", "eu-north-1a", "172.31.0.0/20"}, {"subnet-b", "eu-north-1b", "172.31.16.0/20"}, {"subnet-c", "eu-north-1c", "172.31.32.0/20"}},
+	}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	return f, srv.URL
@@ -167,6 +178,9 @@ func (f *fakeEC2) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.xmlError(w, status, code, "refused")
 		return
 	}
+	if f.zoneAction(w, action, form) {
+		return
+	}
 	switch action {
 	case "GetCallerIdentity":
 		// Real STS answers in JSON when the request says JSON is wanted, and in XML otherwise.
@@ -188,7 +202,18 @@ func (f *fakeEC2) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "DescribeImages":
 		_, _ = fmt.Fprintf(w, `<R><imagesSet><item><imageId>ami-old</imageId><creationDate>2026-01-01T00:00:00Z</creationDate></item><item><imageId>ami-new-%s</imageId><creationDate>2026-09-01T00:00:00Z</creationDate></item></imagesSet></R>`, fmt.Sprint(strings.Contains(form.Get("Filter.1.Value.1"), "arm64")))
 	case "DescribeSubnets":
-		_, _ = fmt.Fprint(w, `<R><subnetSet><item><vpcId>vpc-1</vpcId></item></subnetSet></R>`)
+		if form.Get("SubnetId.1") != "" {
+			_, _ = fmt.Fprint(w, `<R><subnetSet><item><vpcId>vpc-1</vpcId></item></subnetSet></R>`)
+			return
+		}
+		var items strings.Builder
+		for _, s := range f.subnets {
+			if form.Get("Filter.2.Name") == "availability-zone" && s.zone != form.Get("Filter.2.Value.1") {
+				continue
+			}
+			_, _ = fmt.Fprintf(&items, "<item><subnetId>%s</subnetId><vpcId>vpc-1</vpcId><cidrBlock>%s</cidrBlock><availabilityZone>%s</availabilityZone></item>", s.id, s.cidr, s.zone)
+		}
+		_, _ = fmt.Fprintf(w, `<R><subnetSet>%s</subnetSet></R>`, items.String())
 	case "DescribeSecurityGroups":
 		var items strings.Builder
 		for id, g := range f.groups {
@@ -682,6 +707,9 @@ func TestTheProviderRegistersWithTheStorageConnectionsCredentialKeys(t *testing.
 	if _, err := compute.New(ID, compute.Credentials{"accessKeyId": "a"}, compute.Options{}); err == nil {
 		t.Error("a provider was built without the secret key")
 	}
+	if missing := d.MissingFields(compute.Credentials{"roleArn": "arn:aws:iam::123456789012:role/geass-x"}); len(missing) != 0 {
+		t.Errorf("a role alone is complete, but %v is missing", missing)
+	}
 }
 
 const testSessionToken = "FwoGZXIvYXdzEXAMPLE+SESSION/token="
@@ -978,4 +1006,188 @@ func TestTheLaunchTokenFollowsTheNodeAndNotOnlyItsName(t *testing.T) {
 	if clientToken(spec) == clientToken(again) {
 		t.Fatal("a new node with the same name must not get the old node's launch back")
 	}
+}
+
+const testRole = "arn:aws:iam::123456789012:role/geass-GeassRole-ABC"
+
+func TestARoleSignsWithTheCredentialsItIsGivenAndRenewsThemBeforeTheyEnd(t *testing.T) {
+	f, base := newFakeEC2Server(t)
+	var asked []string
+	expires := time.Now().Add(time.Hour)
+	assume := func(_ context.Context, role string) (compute.TemporaryCredentials, error) {
+		asked = append(asked, role)
+		return compute.TemporaryCredentials{AccessKeyID: "AKIDEXAMPLE", SecretAccessKey: "secret", SessionToken: testSessionToken, Expires: expires}, nil
+	}
+	built, err := compute.New(ID, compute.Credentials{"roleArn": testRole}, compute.Options{BaseURL: base, AssumeRole: assume})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := built.(*Provider)
+	ctx := context.Background()
+	account, err := p.Verify(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !account.Temporary || !account.ExpiresAt.IsZero() {
+		t.Errorf("a role's credentials are renewed by Geass, so the account has no countdown: %+v", account)
+	}
+	if _, err := p.Sizes(ctx, "eu-north-1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 || asked[0] != testRole {
+		t.Errorf("credentials that still work are kept: asked %v", asked)
+	}
+	for _, call := range f.seen {
+		if call.token != testSessionToken {
+			t.Errorf("%s was not signed with the role's session token", call.action)
+		}
+	}
+
+	expires = time.Now().Add(5 * time.Minute)
+	p.expiresAt = expires
+	if _, err := p.Sizes(ctx, "eu-north-1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 2 {
+		t.Errorf("credentials within 10 minutes of their end are renewed: asked %d times", len(asked))
+	}
+}
+
+func TestARoleNeedsHostedGeassAndAnARN(t *testing.T) {
+	if _, err := compute.New(ID, compute.Credentials{"roleArn": testRole}, compute.Options{}); err == nil || !strings.Contains(err.Error(), "hosted") {
+		t.Errorf("a role without a way to assume it: %v", err)
+	}
+	assume := func(context.Context, string) (compute.TemporaryCredentials, error) {
+		return compute.TemporaryCredentials{}, nil
+	}
+	if _, err := compute.New(ID, compute.Credentials{"roleArn": "geass-role"}, compute.Options{AssumeRole: assume}); err == nil {
+		t.Error("a role that is not an ARN was taken")
+	}
+	if _, err := compute.New(ID, compute.Credentials{}, compute.Options{AssumeRole: assume}); err == nil || !strings.Contains(err.Error(), "Role ARN") {
+		t.Errorf("no role and no key: %v", err)
+	}
+	refused := func(context.Context, string) (compute.TemporaryCredentials, error) {
+		return compute.TemporaryCredentials{}, errors.New("the role does not trust Geass")
+	}
+	built, err := compute.New(ID, compute.Credentials{"roleArn": testRole}, compute.Options{AssumeRole: refused})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := built.Verify(context.Background()); err == nil || !strings.Contains(err.Error(), "does not trust Geass") {
+		t.Errorf("a refused role: %v", err)
+	}
+}
+
+func TestALocalZoneIsTurnedOnGetsASubnetAndAGP2Disk(t *testing.T) {
+	f, p := newFakeEC2(t)
+	machine := spec("lagos-a")
+	machine.Settings = map[string]string{SettingZone: "eu-north-1-los-1a"}
+
+	if _, err := p.Create(context.Background(), machine); err != nil {
+		t.Fatal(err)
+	}
+	if f.zones["eu-north-1-los-1a"].OptIn != "opted-in" {
+		t.Error("the Local Zone's group was not turned on")
+	}
+	made := f.subnets[len(f.subnets)-1]
+	if made.zone != "eu-north-1-los-1a" || made.cidr != "172.31.48.0/20" {
+		t.Errorf("subnet = %+v, want the first free /20 in the zone", made)
+	}
+	launch := f.launches[0]
+	if launch.Get("NetworkInterface.1.SubnetId") != made.id || launch.Get("NetworkInterface.1.AssociatePublicIpAddress") != "true" {
+		t.Errorf("the launch is not in the zone's subnet with a public address: %v", launch)
+	}
+	if launch.Get("BlockDeviceMapping.1.Ebs.VolumeType") != "gp2" {
+		t.Error("a Local Zone sells only gp2 disks")
+	}
+
+	if _, err := p.Create(context.Background(), spec("lagos-b")); err != nil {
+		t.Fatal(err)
+	}
+	second := spec("lagos-c")
+	second.Settings = map[string]string{SettingZone: "eu-north-1-los-1a"}
+	if _, err := p.Create(context.Background(), second); err != nil {
+		t.Fatal(err)
+	}
+	subnets := 0
+	for _, s := range f.subnets {
+		if s.zone == "eu-north-1-los-1a" {
+			subnets++
+		}
+	}
+	if subnets != 1 || f.launches[2].Get("NetworkInterface.1.SubnetId") != made.id {
+		t.Errorf("the second launch makes another subnet: %d in the zone", subnets)
+	}
+	if f.launches[1].Get("BlockDeviceMapping.1.Ebs.VolumeType") != "gp3" {
+		t.Error("a launch without a zone keeps gp3")
+	}
+}
+
+func TestAnAvailabilityZoneUsesItsDefaultSubnetAndGP3(t *testing.T) {
+	f, p := newFakeEC2(t)
+	machine := spec("az-a")
+	machine.Settings = map[string]string{SettingZone: "eu-north-1a"}
+	if _, err := p.Create(context.Background(), machine); err != nil {
+		t.Fatal(err)
+	}
+	if launch := f.launches[0]; launch.Get("NetworkInterface.1.SubnetId") != "subnet-a" || launch.Get("BlockDeviceMapping.1.Ebs.VolumeType") != "gp3" {
+		t.Errorf("launch = %v", launch)
+	}
+	machine = spec("nowhere")
+	machine.Settings = map[string]string{SettingZone: "eu-north-9z"}
+	if _, err := p.Create(context.Background(), machine); err == nil || !strings.Contains(err.Error(), "zone eu-north-9z") {
+		t.Errorf("an unknown zone: %v", err)
+	}
+}
+
+func TestFreeBlockSkipsTheBlocksInUse(t *testing.T) {
+	for _, tc := range []struct {
+		used []string
+		want string
+	}{
+		{nil, "10.0.0.0/20"},
+		{[]string{"10.0.0.0/20", "10.0.32.0/24"}, "10.0.16.0/20"},
+		{[]string{"10.0.0.0/18"}, "10.0.64.0/20"},
+	} {
+		if got, err := freeBlock("10.0.0.0/16", tc.used, 20); err != nil || got != tc.want {
+			t.Errorf("freeBlock(%v) = %q, %v; want %q", tc.used, got, err, tc.want)
+		}
+	}
+	if _, err := freeBlock("10.0.0.0/20", []string{"10.0.0.0/20"}, 20); err == nil {
+		t.Error("a full range has no free block")
+	}
+}
+
+// zoneAction answers the calls for zones, VPCs, and new subnets, and is false for any other action.
+func (f *fakeEC2) zoneAction(w http.ResponseWriter, action string, form url.Values) bool {
+	switch action {
+	case "DescribeAvailabilityZones":
+		z, ok := f.zones[form.Get("ZoneName.1")]
+		if !ok {
+			f.xmlError(w, 400, "InvalidParameterValue", "no such zone")
+			return true
+		}
+		_, _ = fmt.Fprintf(w, `<R><availabilityZoneInfo><item><zoneName>%s</zoneName><zoneType>%s</zoneType><groupName>%s</groupName><optInStatus>%s</optInStatus></item></availabilityZoneInfo></R>`, z.Name, z.Type, z.Group, z.OptIn)
+	case "ModifyAvailabilityZoneGroup":
+		for _, z := range f.zones {
+			if z.Group == form.Get("GroupName") {
+				z.OptIn = form.Get("OptInStatus")
+			}
+		}
+		_, _ = fmt.Fprint(w, `<R><return>true</return></R>`)
+	case "DescribeVpcs":
+		_, _ = fmt.Fprint(w, `<R><vpcSet><item><vpcId>vpc-1</vpcId><cidrBlock>172.31.0.0/16</cidrBlock></item></vpcSet></R>`)
+	case "CreateSubnet":
+		if tags := tagsOf(form, "TagSpecification.1"); tags[compute.LabelManaged] != "true" || form.Get("TagSpecification.1.ResourceType") != "subnet" {
+			f.xmlError(w, 403, "UnauthorizedOperation", "the role makes only subnets tagged geass-managed=true")
+			return true
+		}
+		f.seq++
+		id := fmt.Sprintf("subnet-%d", f.seq)
+		f.subnets = append(f.subnets, fakeSubnet{id, form.Get("AvailabilityZone"), form.Get("CidrBlock")})
+		_, _ = fmt.Fprintf(w, `<R><subnet><subnetId>%s</subnetId></subnet></R>`, id)
+	default:
+		return false
+	}
+	return true
 }

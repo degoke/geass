@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -32,6 +33,9 @@ const (
 	recoverySourceName       = "origin"
 
 	annotationBackupStorageConfig = "geass.dev/backup-storage-config"
+	// annotationBackupKeyActive says that the bucket's own key has worked once. AWS accepts a new key some seconds
+	// after it is made, and a first backup taken before then fails.
+	annotationBackupKeyActive = "geass.dev/backup-key-active"
 
 	// A restore to "now" would ask for changes that have not reached backup storage yet, so the
 	// recovery window ends this long before the present. It is also the coarseness of the end
@@ -59,21 +63,18 @@ type backupPlan struct {
 	health platform.BackupHealth
 	// access is the scoped credential for the bucket, set once the storage is provisioned. Snapshot
 	// databases use it to list their restore points.
-	access *backupStorageAccess
+	access *backupAccess
 	// degraded is true when the plan could not be worked out this time. It stands for "keep what is
 	// there": nothing is set up, changed or reported until the next attempt.
 	degraded bool
-}
-
-// backupStorageAccess is a credential scoped to one backup bucket.
-type backupStorageAccess struct {
-	accessKey, secretKey, region string
 }
 
 // recoveryPlan is how a restored database's cluster is bootstrapped from another database's backups.
 type recoveryPlan struct {
 	bootstrap cnpgv1.RecoveryConfiguration
 	external  cnpgv1.ExternalCluster
+	// compatible is whether the backups are on an S3-compatible storage that is not AWS.
+	compatible bool
 }
 
 func (r *GeassDatabaseReconciler) now() time.Time {
@@ -83,15 +84,15 @@ func (r *GeassDatabaseReconciler) now() time.Time {
 	return time.Now()
 }
 
-func (r *GeassDatabaseReconciler) backupStorage(accessKey, secretKey, region string) backupStorageAPI {
+func (r *GeassDatabaseReconciler) backupStorage(access backupAccess) backupStorageAPI {
 	if r.newBackupStorage != nil {
-		return r.newBackupStorage(accessKey, secretKey, region)
+		return r.newBackupStorage(access)
 	}
-	return awsBackupStorageFactory(r.HTTP)(accessKey, secretKey, region)
+	return awsBackupStorageFactory(r.HTTP)(access)
 }
 
 // databaseBackupKind says how this database is backed up: Postgres continuously, MySQL and SQLite
-// by daily snapshots, and nothing else at all (a cache, or a database that runs outside Geass).
+// by hourly snapshots, and nothing else at all (a cache, or a database that runs outside Geass).
 func databaseBackupKind(db *geassv1alpha1.GeassDatabase) platform.BackupKind {
 	return platform.DatabaseBackupKind(db.Spec.Engine, db.Spec.Placement, databaseWantsHA(db))
 }
@@ -154,16 +155,16 @@ func (r *GeassDatabaseReconciler) planBackups(ctx context.Context, db *geassv1al
 		return plan, nil
 	}
 
-	accessKey, secretKey, region, err := r.provisionBackupStorage(ctx, db.Spec.Project, storage)
+	access, err := r.provisionBackupStorage(ctx, db.Spec.Project, storage)
 	if err != nil {
 		plan.health.StorageError = summarizeStorageError(err)
 		return plan, nil
 	}
-	if err := r.ensureWorkspaceSecret(ctx, db, wsNS, plan.secretName, accessKey, secretKey, region); err != nil {
+	if err := r.ensureWorkspaceSecret(ctx, db, wsNS, plan.secretName, access); err != nil {
 		return nil, err
 	}
-	plan.access = &backupStorageAccess{accessKey: accessKey, secretKey: secretKey, region: region}
-	archive, err := r.ensureBackupArchive(ctx, db, archives, live, resolvedStorage(storage, region))
+	plan.access = &access
+	archive, err := r.ensureBackupArchive(ctx, db, archives, live, resolvedStorage(storage, access))
 	if err != nil {
 		return nil, err
 	}
@@ -184,10 +185,21 @@ func firstLiveArchive(archives []geassv1alpha1.GeassBackupArchive) *geassv1alpha
 	return nil
 }
 
-func resolvedStorage(storage *geassv1alpha1.GeassBackupStorage, region string) geassv1alpha1.GeassBackupStorage {
+func resolvedStorage(storage *geassv1alpha1.GeassBackupStorage, access backupAccess) geassv1alpha1.GeassBackupStorage {
 	resolved := *storage
-	resolved.Region = region
+	resolved.Region, resolved.Endpoint = access.region, access.endpoint
 	return resolved
+}
+
+// backupStorageSecretName names the Secret with a bucket's credential. A bucket name is one bucket on AWS, and can be a
+// different bucket on every other storage and account, so there the name also says which.
+func backupStorageSecretName(storage geassv1alpha1.GeassBackupStorage, endpoint string) string {
+	name := platform.BackupStorageSecretName(storage.Bucket)
+	if endpoint == "" {
+		return name
+	}
+	sum := sha256.Sum256([]byte(endpoint + "|" + storage.ConnectionRef.Name))
+	return name + "-" + hex.EncodeToString(sum[:5])
 }
 
 // projectBackupStorage returns where the project keeps backups, or nil when it has not chosen.
@@ -205,33 +217,44 @@ func (r *GeassDatabaseReconciler) projectBackupStorage(ctx context.Context, proj
 // provisionBackupStorage makes sure the bucket exists and that a credential scoped to that bucket
 // is stored once for the whole project. It talks to AWS only when something is missing or
 // changed, because every access key created counts against a small per-user limit.
-func (r *GeassDatabaseReconciler) provisionBackupStorage(ctx context.Context, project string, storage *geassv1alpha1.GeassBackupStorage) (accessKey, secretKey, region string, err error) {
-	connection, err := resolveAWSConnection(ctx, r.Client, project, storage.ConnectionRef.Name, storage.Region)
+//
+// A storage that is not AWS has no users that Geass can make, so the connection's own key is used as it is, and the bucket
+// has to be there.
+func (r *GeassDatabaseReconciler) provisionBackupStorage(ctx context.Context, project string, storage *geassv1alpha1.GeassBackupStorage) (backupAccess, error) {
+	connection, err := resolveBackupConnection(ctx, r.Client, project, *storage)
 	if err != nil {
-		return "", "", "", err
+		return backupAccess{}, err
 	}
-	region = connection.region
 
-	secretName := platform.BackupStorageSecretName(storage.Bucket)
+	secretName := backupStorageSecretName(*storage, connection.endpoint)
 	stored := &corev1.Secret{}
 	getErr := r.Get(ctx, client.ObjectKey{Name: secretName, Namespace: platform.SystemNamespace}, stored)
 	if getErr != nil && !apierrors.IsNotFound(getErr) {
-		return "", "", "", getErr
+		return backupAccess{}, getErr
 	}
-	config := backupStorageConfigHash(storage.ConnectionRef.Name, storage.Bucket, region)
-	existingAccess := secretValue(stored, platform.BackupSecretKeyAccessKeyID)
-	existingSecret := secretValue(stored, platform.BackupSecretKeySecretAccessKey)
-	if getErr == nil && existingAccess != "" && existingSecret != "" && stored.Annotations[annotationBackupStorageConfig] == config {
-		return existingAccess, existingSecret, region, nil
+	config := backupStorageConfigHash(storage.ConnectionRef.Name, storage.Bucket, connection.region)
+	if connection.endpoint != "" {
+		// A key that is replaced on the connection has to reach the databases.
+		config = backupStorageConfigHash(storage.ConnectionRef.Name, storage.Bucket, connection.region, connection.endpoint, connection.accessKey, connection.secretKey)
+	}
+	existing := backupAccessOf(stored)
+	if getErr == nil && existing.accessKey != "" && existing.secretKey != "" && stored.Annotations[annotationBackupStorageConfig] == config {
+		if err := r.checkBackupKeyActive(ctx, stored, storage.Bucket); err != nil {
+			return backupAccess{}, err
+		}
+		return existing, nil
 	}
 
-	aws := r.backupStorage(connection.accessKey, connection.secretKey, region)
-	if err := aws.EnsureBucket(storage.Bucket); err != nil {
-		return "", "", "", fmt.Errorf("could not create the backup bucket: %w", err)
-	}
-	accessKey, secretKey, err = aws.EnsureBucketUser([]string{storage.Bucket}, platform.BackupStorageUserName(storage.Bucket), existingAccess, existingSecret)
-	if err != nil {
-		return "", "", "", fmt.Errorf("could not create backup credentials: %w", err)
+	scoped := *connection
+	if connection.endpoint == "" {
+		aws := r.backupStorage(*connection)
+		if err := aws.EnsureBucket(storage.Bucket); err != nil {
+			return backupAccess{}, fmt.Errorf("could not create the backup bucket: %w", err)
+		}
+		scoped.accessKey, scoped.secretKey, err = aws.EnsureBucketUser([]string{storage.Bucket}, platform.BackupStorageUserName(storage.Bucket), existing.accessKey, existing.secretKey)
+		if err != nil {
+			return backupAccess{}, fmt.Errorf("could not create backup credentials: %w", err)
+		}
 	}
 
 	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: secretName, Namespace: platform.SystemNamespace}}
@@ -244,34 +267,68 @@ func (r *GeassDatabaseReconciler) provisionBackupStorage(ctx context.Context, pr
 			secret.Annotations = map[string]string{}
 		}
 		secret.Annotations[annotationBackupStorageConfig] = config
-		secret.Data = backupCredentialData(accessKey, secretKey, region)
+		if scoped.accessKey != existing.accessKey || scoped.secretKey != existing.secretKey {
+			delete(secret.Annotations, annotationBackupKeyActive)
+		}
+		secret.Data = backupCredentialData(scoped)
 		return nil
 	}); err != nil {
-		return "", "", "", err
+		return backupAccess{}, err
 	}
-	return accessKey, secretKey, region, nil
+	if err := r.checkBackupKeyActive(ctx, secret, storage.Bucket); err != nil {
+		return backupAccess{}, err
+	}
+	return scoped, nil
 }
 
-func backupStorageConfigHash(connection, bucket, region string) string {
-	sum := sha256.Sum256([]byte(connection + "|" + bucket + "|" + region))
+// checkBackupKeyActive lists the bucket with its own key until that works once, so that no backup runs with a key
+// that AWS does not know yet.
+func (r *GeassDatabaseReconciler) checkBackupKeyActive(ctx context.Context, stored *corev1.Secret, bucket string) error {
+	if stored.Annotations[annotationBackupKeyActive] == valueTrue {
+		return nil
+	}
+	access := backupAccessOf(stored)
+	_, err := r.backupStorage(access).ListObjects(bucket, "geass-key-check/")
+	switch {
+	case err != nil && access.endpoint != "":
+		return err // the person's own key, bucket or address
+	case err != nil && strings.Contains(err.Error(), "InvalidAccessKeyId"):
+		return fmt.Errorf("the new backup key is not active yet: %w", err)
+	case err != nil:
+		return nil // not about the key: the backups report it
+	}
+	patch := client.MergeFrom(stored.DeepCopy())
+	if stored.Annotations == nil {
+		stored.Annotations = map[string]string{}
+	}
+	stored.Annotations[annotationBackupKeyActive] = valueTrue
+	return r.Patch(ctx, stored, patch)
+}
+
+func backupStorageConfigHash(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "|")))
 	return hex.EncodeToString(sum[:8])
 }
 
-func backupCredentialData(accessKey, secretKey, region string) map[string][]byte {
-	return map[string][]byte{
-		platform.BackupSecretKeyAccessKeyID:     []byte(accessKey),
-		platform.BackupSecretKeySecretAccessKey: []byte(secretKey),
-		platform.BackupSecretKeyRegion:          []byte(region),
+func backupCredentialData(access backupAccess) map[string][]byte {
+	data := map[string][]byte{
+		platform.BackupSecretKeyAccessKeyID:     []byte(access.accessKey),
+		platform.BackupSecretKeySecretAccessKey: []byte(access.secretKey),
+		platform.BackupSecretKeyRegion:          []byte(access.region),
 	}
+	if access.endpoint != "" {
+		data[platform.BackupSecretKeyEndpoint] = []byte(access.endpoint)
+	}
+	return data
 }
 
 // ensureWorkspaceSecret copies the scoped credentials into the database's namespace, where the
 // Postgres operator can read them. The root AWS keys never leave the system namespace.
-func (r *GeassDatabaseReconciler) ensureWorkspaceSecret(ctx context.Context, db *geassv1alpha1.GeassDatabase, wsNS, name, accessKey, secretKey, region string) error {
+func (r *GeassDatabaseReconciler) ensureWorkspaceSecret(ctx context.Context, db *geassv1alpha1.GeassDatabase, wsNS, name string, access backupAccess) error {
 	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: wsNS}}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, secret, func() error {
 		applyGeassLabels(secret, db, "GeassDatabase")
-		secret.Data = backupCredentialData(accessKey, secretKey, region)
+		secret.Data = backupCredentialData(access)
 		return setSameNamespaceOwner(db, secret, r.Scheme)
 	})
 	return err
@@ -386,7 +443,7 @@ func cnpgBackupConfiguration(plan *backupPlan) *cnpgv1.BackupConfiguration {
 		RetentionPolicy: platform.BackupRetentionPolicy(archive.Spec.RetentionDays),
 		BarmanObjectStore: &cnpgv1.BarmanObjectStoreConfiguration{
 			DestinationPath: platform.BackupDestinationPath(archive.Spec.Storage.Bucket, archive.Spec.Project),
-			EndpointURL:     standInS3URL(),
+			EndpointURL:     storageEndpointURL(archive.Spec.Storage.Endpoint),
 			ServerName:      archive.Spec.ServerName,
 			S3Credentials: &cnpgv1.S3Credentials{
 				AccessKeyID:     selector(platform.BackupSecretKeyAccessKeyID),
@@ -417,17 +474,18 @@ func (r *GeassDatabaseReconciler) planRecovery(ctx context.Context, db *geassv1a
 		return nil, err
 	}
 
-	accessKey, secretKey, region, err := r.provisionBackupStorage(ctx, archive.Spec.Project, &archive.Spec.Storage)
+	access, err := r.provisionBackupStorage(ctx, archive.Spec.Project, &archive.Spec.Storage)
 	if err != nil {
 		return nil, platform.Userf("The backup storage is not available: %s", summarizeStorageError(err))
 	}
 	secretName := db.Name + restoreCredentialsSuffix
-	if err := r.ensureWorkspaceSecret(ctx, db, wsNS, secretName, accessKey, secretKey, region); err != nil {
+	if err := r.ensureWorkspaceSecret(ctx, db, wsNS, secretName, access); err != nil {
 		return nil, err
 	}
 
 	selector := func(key string) *corev1.SecretKeySelector { return secretKeySelector(secretName, key) }
 	plan := &recoveryPlan{
+		compatible: access.endpoint != "",
 		bootstrap: cnpgv1.RecoveryConfiguration{
 			Source:         recoverySourceName,
 			Database:       databaseName(db),
@@ -439,7 +497,7 @@ func (r *GeassDatabaseReconciler) planRecovery(ctx context.Context, db *geassv1a
 			Name: recoverySourceName,
 			BarmanObjectStore: &cnpgv1.BarmanObjectStoreConfiguration{
 				DestinationPath: platform.BackupDestinationPath(archive.Spec.Storage.Bucket, archive.Spec.Project),
-				EndpointURL:     standInS3URL(),
+				EndpointURL:     storageEndpointURL(access.endpoint),
 				ServerName:      archive.Spec.ServerName,
 				S3Credentials: &cnpgv1.S3Credentials{
 					AccessKeyID:     selector(platform.BackupSecretKeyAccessKeyID),
@@ -560,6 +618,13 @@ func desiredClusterSpec(db *geassv1alpha1.GeassDatabase, plan *backupPlan, recov
 	}
 	if plan != nil && plan.archive != nil {
 		spec.Backup = cnpgBackupConfiguration(plan)
+	}
+	if (plan != nil && plan.archive != nil && plan.archive.Spec.Storage.Endpoint != "") ||
+		(recovery != nil && recovery.compatible) {
+		// The backup tool's S3 library adds checksums that AWS knows and several other storages refuse.
+		spec.Env = append(spec.Env,
+			corev1.EnvVar{Name: "AWS_REQUEST_CHECKSUM_CALCULATION", Value: "when_required"},
+			corev1.EnvVar{Name: "AWS_RESPONSE_CHECKSUM_VALIDATION", Value: "when_required"})
 	}
 	return spec
 }

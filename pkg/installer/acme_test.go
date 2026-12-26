@@ -38,15 +38,15 @@ func TestTheClusterIsGivenTheAcmeEmailSoTheOperatorCanCreateTheIssuer(t *testing
 				CertManager struct {
 					ACMEEmail string `json:"acmeEmail"`
 				} `json:"certManager"`
-				Longhorn struct {
+				Logging struct {
 					Enabled bool `json:"enabled"`
-				} `json:"longhorn"`
+				} `json:"logging"`
 			} `json:"addons"`
 		} `json:"spec"`
 	}
 	require.NoError(t, yaml.Unmarshal([]byte(manifest), &parsed), "the manifest must stay valid YAML:\n%s", manifest)
 	require.Equal(t, "admin@acme.dev", parsed.Spec.Addons.CertManager.ACMEEmail)
-	require.True(t, parsed.Spec.Addons.Longhorn.Enabled, "the add-ons that were already there are untouched")
+	require.True(t, parsed.Spec.Addons.Logging.Enabled, "the add-ons that were already there are untouched")
 }
 
 func TestTheClusterSaysNothingAboutCertManagerWithoutAnEmail(t *testing.T) {

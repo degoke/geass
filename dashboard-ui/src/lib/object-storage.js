@@ -1,5 +1,4 @@
 import { list } from "@/lib/api";
-import { cpuMillis, memoryBytes, sizeLabel } from "@/lib/capacity";
 
 /** The engines an object store can have: the two servers Geass runs in the cluster, and AWS S3 for a bucket in the customer's own account. */
 export const OBJECT_STORE_ENGINES = ["SeaweedFS", "Garage", "S3"];
@@ -28,24 +27,6 @@ export function clusterProjectBuckets(data) {
 /** The size a server starts at, as the backend reports it in `platform.objectStorageServers`. */
 export function objectStorageServer(data, engine) {
   return (data?.platform?.objectStorageServers || []).find((server) => server.engine === engine);
-}
-
-/**
- * A server's starting size in the words the size pickers use ("0.25 CPU, 512 MB"). The pickers' own labels win,
- * so the two never disagree.
- */
-export function startingSizeLabel(data, engine) {
-  const server = objectStorageServer(data, engine);
-  if (!server) return "";
-  const cpuMilli = cpuMillis(server.cpu);
-  const memoryMiB = memoryBytes(server.memory) / 1024 ** 2;
-  const cpu = sizeLabel(data?.platform?.capacity?.cpuSizes || [], server.cpu, `${+(cpuMilli / 1000).toFixed(2)} CPU`);
-  const memory = sizeLabel(
-    data?.platform?.capacity?.memorySizes || [],
-    server.memory,
-    memoryMiB >= 1024 ? `${+(memoryMiB / 1024).toFixed(1)} GB` : `${Math.round(memoryMiB)} MB`,
-  );
-  return `${cpu}, ${memory}`;
 }
 
 const STORAGE_UNITS = { "": 1, k: 1e3, K: 1e3, M: 1e6, G: 1e9, T: 1e12, Ki: 1024, Mi: 1024 ** 2, Gi: 1024 ** 3, Ti: 1024 ** 4 };

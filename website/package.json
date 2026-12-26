@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
+    "build": "astro build && node scripts/cli-downloads.mjs",
     "preview": "astro preview",
     "check": "astro check",
     "links": "node scripts/check-links.mjs",
@@ -13,9 +13,9 @@
     "icons": "node scripts/make-icons.mjs"
   },
   "dependencies": {
-    "@astrojs/starlight": "^0.42.6",
-    "astro": "^7.3.8",
-    "sharp": "^0.35.5"
+    "@astrojs/starlight": "^0.43.4",
+    "astro": "^7.5.3",
+    "sharp": "^0.35.6"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

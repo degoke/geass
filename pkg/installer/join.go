@@ -20,7 +20,7 @@ import (
 
 // An extra control plane server is a machine that joins the cluster's K3s as a server, so that the cluster has three
 // copies of its database (K3s's embedded etcd) and three API servers, and survives the loss of one. The first server's
-// install already runs etcd (--cluster-init), which is what makes this possible: nothing about it has to change.
+// state has to be in etcd, which it is not until `etcd enable` (or snapshots) moved it there from SQLite.
 //
 // The installer does it, on the machine that is to join, and not the operator over SSH like a worker, because only the
 // installer has the operator's image: it ships inside it. A server that took over from the first one without the
@@ -165,8 +165,8 @@ func (s *JoinChecks) checkPeerPorts() error {
 	if len(closed) > 0 {
 		return fmt.Errorf("this machine cannot reach TCP %s on %s, which servers use to reach each other's database. "+
 			"Open TCP %s and %s between the servers, in the host firewall (ufw allow %s/tcp) and in the provider's security group, "+
-			"on the server being joined and on every other server. Only a cluster that was built with the installer runs etcd, "+
-			"which is what these ports are for: a K3s that was not started with --cluster-init cannot take a second server",
+			"on the server being joined and on every other server. Nothing listens on them until the first server keeps the "+
+			"cluster's state in etcd: run the installer with `etcd enable` on it first, which restarts its K3s with --cluster-init",
 			strings.Join(closed, " and "), parsed.Hostname(), etcdClientPort, etcdPeerPort, etcdClientPort)
 	}
 	Logf(s.Name(), "Can reach the database ports (%s, %s) on %s", etcdClientPort, etcdPeerPort, parsed.Hostname())
@@ -371,8 +371,8 @@ func (s *WaitForServerJoin) checkAgainstTheOthers(this nodeInfo, all []nodeInfo)
 
 // JoinServerSteps makes this machine an additional control plane server of an existing cluster.
 func JoinServerSteps(opts Options) []Step {
-	// The version is asked for, from the option or from GEASS_K3S_VERSION: unlike a first server, which takes the current stable
-	// K3s when it is not told, a joining one has to run what the cluster runs, and cannot find out before it has joined.
+	// The version is asked for, from the option or from GEASS_K3S_VERSION: unlike a first server, which takes release.DefaultK3s
+	// when it is not told, a joining one has to run what the cluster runs, and cannot find out before it has joined.
 	plan := &JoinPlan{Join: JoinOptions{ServerURL: opts.JoinServer, Token: opts.JoinToken}, K3sVersion: opts.K3sVersion}
 	// The servers of a cluster each take snapshots, and each has to be told where to send them: a server that joins
 	// does what the others do when it is asked to, with --etcd-snapshots.
@@ -386,6 +386,7 @@ func JoinServerSteps(opts Options) []Step {
 		&NodePrerequisites{},
 		&AskEtcdSnapshots{Choice: snapshots, Flag: opts.EtcdSnapshots.Enable, K3sVersion: opts.K3sVersion, NoPrompt: true},
 		&WriteEtcdSnapshotsDropIn{Choice: snapshots},
+		&NodeMemoryReserve{},
 		&K3sServerJoin{Plan: plan},
 		&WaitForK3s{},
 		&WaitForServerJoin{Version: strings.TrimSpace(plan.K3sVersion)},

@@ -130,29 +130,38 @@ func (r *GeassClusterReconciler) reconcileOperatorMonitoring(ctx context.Context
 	}
 	log := logf.FromContext(ctx)
 
-	desiredMonitor := operatorMetricsMonitor()
-	monitor := &monitoringv1.ServiceMonitor{ObjectMeta: metav1.ObjectMeta{Name: desiredMonitor.Name, Namespace: desiredMonitor.Namespace}}
-	_, monitorErr := controllerutil.CreateOrUpdate(ctx, r.Client, monitor, func() error {
-		monitor.Labels = desiredMonitor.Labels
-		monitor.Spec = desiredMonitor.Spec
-		return nil
-	})
+	var monitorErr, rulesErr error
+	if !r.OperatorElsewhere {
+		desiredMonitor := operatorMetricsMonitor()
+		monitor := &monitoringv1.ServiceMonitor{ObjectMeta: metav1.ObjectMeta{Name: desiredMonitor.Name, Namespace: desiredMonitor.Namespace}}
+		_, monitorErr = controllerutil.CreateOrUpdate(ctx, r.Client, monitor, func() error {
+			monitor.Labels = desiredMonitor.Labels
+			monitor.Spec = desiredMonitor.Spec
+			return nil
+		})
 
-	desiredRules := operatorRules()
-	rules := &monitoringv1.PrometheusRule{ObjectMeta: metav1.ObjectMeta{Name: desiredRules.Name, Namespace: desiredRules.Namespace}}
-	_, rulesErr := controllerutil.CreateOrUpdate(ctx, r.Client, rules, func() error {
-		rules.Labels = desiredRules.Labels
-		rules.Spec = desiredRules.Spec
-		return nil
-	})
+		desiredRules := operatorRules()
+		rules := &monitoringv1.PrometheusRule{ObjectMeta: metav1.ObjectMeta{Name: desiredRules.Name, Namespace: desiredRules.Namespace}}
+		_, rulesErr = controllerutil.CreateOrUpdate(ctx, r.Client, rules, func() error {
+			rules.Labels = desiredRules.Labels
+			rules.Spec = desiredRules.Spec
+			return nil
+		})
+	}
 
 	desiredAlerts := alertRules()
 	alertRulesObject := &monitoringv1.PrometheusRule{ObjectMeta: metav1.ObjectMeta{Name: desiredAlerts.Name, Namespace: desiredAlerts.Namespace}}
-	_, alertsErr := controllerutil.CreateOrUpdate(ctx, r.Client, alertRulesObject, func() error {
-		alertRulesObject.Labels = desiredAlerts.Labels
-		alertRulesObject.Spec = desiredAlerts.Spec
-		return nil
-	})
+	var alertsErr error
+	if r.OperatorElsewhere {
+		// The operator evaluates and sends these itself. See HostedAlerts.
+		alertsErr = client.IgnoreNotFound(r.Delete(ctx, alertRulesObject))
+	} else {
+		_, alertsErr = controllerutil.CreateOrUpdate(ctx, r.Client, alertRulesObject, func() error {
+			alertRulesObject.Labels = desiredAlerts.Labels
+			alertRulesObject.Spec = desiredAlerts.Spec
+			return nil
+		})
+	}
 
 	if monitorErr == nil && rulesErr == nil && alertsErr == nil {
 		return 0

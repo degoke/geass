@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
 // The v1 API is the dashboard's own operations offered to programs. Every operation the dashboard can do is
@@ -37,7 +39,8 @@ func (s *Server) v1Adapter(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		out := &v1ResponseWriter{ResponseWriter: w}
+		r = withV1Call(r)
+		out := &v1ResponseWriter{ResponseWriter: w, call: v1CallOf(r)}
 		defer out.finish()
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
 			// A read that only v1 has stays as it is. Any other is the dashboard's route of the same name:
@@ -105,7 +108,7 @@ func v1Mutation(r *http.Request) (*http.Request, error) {
 
 	form := url.Values{}
 	if secretInAddress(legacyPath, r.URL.Query()) {
-		return nil, errors.New("send the token and the webhook secret in the body, never in the address, where proxies log them")
+		return nil, errors.New("send the password in the body, never in the address, where proxies log them")
 	}
 	// Query parameters first: a DELETE has no body to carry a confirmation.
 	maps.Copy(form, r.URL.Query())
@@ -168,8 +171,12 @@ func v1LegacyPath(method string, parts []string) (string, map[string]string, boo
 		return "/api/tokens/create", nil, true
 	case kind == "tokens" && len(parts) == 2 && method == http.MethodDelete:
 		return "/api/tokens/revoke", map[string]string{"id": parts[1]}, true
-	case kind == tagGitHub && len(parts) >= 3 && parts[1] == kindConnections:
-		return v1GitHubLegacyPath(method, parts[2:])
+	case kind == "users" && len(parts) == 1 && method == http.MethodPost:
+		return "/api/users/create", nil, true
+	case kind == "users" && len(parts) == 2 && method == http.MethodDelete:
+		return "/api/users/remove", map[string]string{formUsername: parts[1]}, true
+	case kind == "users" && len(parts) == 3 && method == http.MethodPost && (parts[2] == formRole || parts[2] == "password"):
+		return "/api/users/" + parts[2], map[string]string{formUsername: parts[1]}, true
 	case kind == kindProjects && method == http.MethodPost && len(parts) == 3 && parts[2] == pathEnvironments:
 		// The dashboard adds an environment at .../environments/create, so the path v1 documents is not its own.
 		return "/api/projects/" + parts[1] + "/environments/create", nil, true
@@ -179,27 +186,10 @@ func v1LegacyPath(method string, parts []string) (string, map[string]string, boo
 	return "", nil, false
 }
 
-// secretInAddress is whether a write to a GitHub App connection carries a token or a secret in its query.
+// secretInAddress is whether a write that takes a secret carries it in its query: a password for a dashboard user or a
+// registry.
 func secretInAddress(legacyPath string, query url.Values) bool {
-	if !strings.HasPrefix(legacyPath, "/api/github/connections/") {
-		return false
-	}
-	return query.Has(formToken) || query.Has(formWebhookSecret)
-}
-
-// v1GitHubLegacyPath maps the writes to a GitHub App connection (the path after /github/connections/) to the dashboard
-// routes that do them: PUT makes or changes, DELETE removes, and the token of an installation is PUT.
-func v1GitHubLegacyPath(method string, rest []string) (string, map[string]string, bool) {
-	base := "/api/github/connections/" + strings.Join(rest, "/")
-	switch {
-	case len(rest) == 1 && method == http.MethodPut, len(rest) == 3 && rest[1] == "installations" && method == http.MethodPut:
-		return base + "/" + verbSave, nil, true
-	case len(rest) == 1 && method == http.MethodDelete, len(rest) == 3 && rest[1] == "installations" && method == http.MethodDelete:
-		return base + "/" + dashboardLiteralDelete, nil, true
-	case len(rest) == 4 && rest[1] == "installations" && rest[3] == formToken && method == http.MethodPut:
-		return base, nil, true
-	}
-	return "", nil, false
+	return (strings.HasPrefix(legacyPath, "/api/users/") || strings.HasPrefix(legacyPath, "/api/settings/registry/")) && query.Has("password")
 }
 
 // v1BodyToForm reads a request body as the form the handlers expect. A form body is taken as it is. A JSON
@@ -230,6 +220,9 @@ func v1BodyToForm(contentType string, body []byte) (url.Values, error) {
 		if err != nil {
 			return nil, fmt.Errorf("field %q: %w", key, err)
 		}
+		if list, isList := value.([]any); isList && len(list) == 0 && v1ClearedByEmptyList[key] {
+			values = []string{""}
+		}
 		if len(values) > 0 {
 			form[key] = values
 		}
@@ -238,7 +231,13 @@ func v1BodyToForm(contentType string, body []byte) (url.Values, error) {
 }
 
 // v1ExplicitBooleans are the fields whose false means something that leaving them out does not.
-var v1ExplicitBooleans = map[string]bool{formBlockNodeAddresses: true, formPoolAutoscaling: true, formPoolSuspend: true, formPoolSpot: true}
+var v1ExplicitBooleans = map[string]bool{
+	formBlockNodeAddresses: true, formPoolAutoscaling: true, formPoolSuspend: true, formPoolSpot: true, formAddonEnabled: true,
+	"waitForCI": true, "buildCache": true, "tls": true,
+}
+
+// v1ClearedByEmptyList are the lists that an empty list removes and that leaving out leaves as they are.
+var v1ClearedByEmptyList = map[string]bool{"functionTriggers": true}
 
 func v1FieldValues(value any) ([]string, error) {
 	switch typed := value.(type) {
@@ -304,13 +303,16 @@ func v1ErrorCode(status int) string {
 	}
 }
 
-// v1ResponseWriter passes a success through untouched and puts every error in one shape,
-// {"error": "...", "code": "..."}, whatever wrote it: a handler's JSON, the authentication layer's, or the
-// plain text http.NotFound writes.
+// v1ResponseWriter gives every answer its final shape. An error becomes {"error": "...", "code": "..."}, whatever wrote it:
+// a handler's JSON, the authentication layer's, or the plain text http.NotFound writes. A success that is JSON is rebuilt
+// from the type its operation declares. A stream and a file pass through untouched.
 type v1ResponseWriter struct {
 	http.ResponseWriter
-	status   int
-	failed   bool
+	call   *v1Call
+	status int
+	failed bool
+	// shaped is a success that is held back until it is whole, to be rebuilt.
+	shaped   bool
 	buffered bytes.Buffer
 }
 
@@ -323,6 +325,12 @@ func (w *v1ResponseWriter) WriteHeader(status int) {
 		w.failed = true
 		return
 	}
+	if w.call != nil && !w.call.operation.Stream && strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
+		if _, free := w.call.operation.contract().Reply.(v1Free); !free {
+			w.shaped = true
+			return
+		}
+	}
 	w.ResponseWriter.WriteHeader(status)
 }
 
@@ -330,14 +338,14 @@ func (w *v1ResponseWriter) Write(data []byte) (int, error) {
 	if w.status == 0 {
 		w.WriteHeader(http.StatusOK)
 	}
-	if w.failed {
+	if w.failed || w.shaped {
 		return w.buffered.Write(data)
 	}
 	return w.ResponseWriter.Write(data)
 }
 
 func (w *v1ResponseWriter) Flush() {
-	if flusher, ok := w.ResponseWriter.(http.Flusher); ok && !w.failed {
+	if flusher, ok := w.ResponseWriter.(http.Flusher); ok && !w.failed && !w.shaped {
 		flusher.Flush()
 	}
 }
@@ -345,8 +353,12 @@ func (w *v1ResponseWriter) Flush() {
 // Unwrap lets http.ResponseController reach the writer underneath.
 func (w *v1ResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// finish writes a buffered error in its final shape.
+// finish writes what was held back in its final shape.
 func (w *v1ResponseWriter) finish() {
+	if w.shaped {
+		w.finishSuccess()
+		return
+	}
 	if !w.failed {
 		return
 	}
@@ -379,4 +391,23 @@ func (w *v1ResponseWriter) finish() {
 	header.Del("Content-Length")
 	w.ResponseWriter.WriteHeader(w.status)
 	_ = json.NewEncoder(w.ResponseWriter).Encode(payload)
+}
+
+func (w *v1ResponseWriter) finishSuccess() {
+	body := w.buffered.Bytes()
+	if len(body) > 0 {
+		shaped, err := v1ProjectReply(w.call.operation, body)
+		if err != nil {
+			// The answer is not what the API promises. Sending it as it is could send what is not public.
+			ctrllog.Log.Error(err, "Could not shape an API answer", "operation", v1OperationKey(w.call.operation.Method, w.call.operation.Path))
+			w.shaped, w.failed, w.status = false, true, http.StatusInternalServerError
+			w.buffered.Reset()
+			w.finish()
+			return
+		}
+		body = shaped
+	}
+	w.Header().Del("Content-Length")
+	w.ResponseWriter.WriteHeader(w.status)
+	_, _ = w.ResponseWriter.Write(body)
 }

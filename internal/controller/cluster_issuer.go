@@ -22,10 +22,9 @@ import (
 // never issued: the dashboard's domain stays pending and so does every service's HTTPS.
 //
 // The operator therefore keeps that issuer in place once cert-manager is ready: ACME over HTTP-01,
-// solved through the Traefik ingress class. Let's Encrypt wants a contact address for its account, which
-// only the operator of the cluster can give (spec.addons.certManager.acmeEmail, set by the installer
-// from GEASS_ACME_EMAIL). Without one the issuer is not created, and the ClusterIssuerReady condition
-// says so, instead of the reconciler failing or inventing an address.
+// solved through the Traefik ingress class. The ACME account's contact address is optional
+// (spec.addons.certManager.acmeEmail, set by the installer from GEASS_ACME_EMAIL): without one, the
+// account is registered with no contact.
 
 // +kubebuilder:rbac:groups=cert-manager.io,resources=clusterissuers,verbs=get;list;watch;create;update;patch
 
@@ -33,10 +32,9 @@ const (
 	issuerReasonReady        = "IssuerReady"
 	issuerReasonExternal     = "ExternallyManaged"
 	issuerReasonOtherCluster = "ManagedByAnotherCluster"
-	issuerReasonRegistering  = "IssuerRegistering"
+	issuerReasonRegistering  = platform.ClusterIssuerReasonRegistering
 	issuerReasonNotReady     = "IssuerNotReady"
-	issuerReasonEmailMissing = "ACMEEmailMissing"
-	issuerReasonCertManager  = "WaitingForCertManager"
+	issuerReasonCertManager  = platform.ClusterIssuerReasonWaitingForCertManager
 	issuerReasonApplyFailed  = "IssuerApplyFailed"
 	issuerReasonAccessDenied = "IssuerAccessDenied"
 
@@ -71,7 +69,12 @@ func (r *GeassClusterReconciler) reconcileClusterIssuer(ctx context.Context, clu
 	log := logf.FromContext(ctx)
 	key := client.ObjectKeyFromObject(cluster)
 
-	if !geassv1alpha1.AddonEnabled(cluster.Spec.Addons.CertManager.Enabled) {
+	waitsForUse, err := r.certManagerWaitsForUse(ctx, cluster)
+	if err != nil {
+		log.Error(err, "Failed to check whether cert-manager is needed", "cluster", key.Name)
+		return clusterIssuerRetry
+	}
+	if !geassv1alpha1.AddonEnabled(cluster.Spec.Addons.CertManager.Enabled) || waitsForUse {
 		// With cert-manager switched off it is somebody else's to run, and so are its issuers.
 		if err := r.setClusterIssuerCondition(ctx, key, nil); err != nil {
 			log.Error(err, "Failed to clear ClusterIssuer condition", "cluster", key.Name)
@@ -157,14 +160,7 @@ func (r *GeassClusterReconciler) ensureClusterIssuer(ctx context.Context, cluste
 		// The issuer is cluster-wide, so two GeassClusters that disagree would undo each other forever.
 		return clusterIssuerState(existing, issuerReasonOtherCluster,
 			"The "+platform.ClusterIssuerName+" ClusterIssuer is managed by GeassCluster "+otherOwner+" and is left unchanged")
-	case existing == nil && email == "":
-		return clusterIssuerOutcome{
-			status: metav1.ConditionFalse,
-			reason: issuerReasonEmailMissing,
-			message: "No ACME contact email is configured, so the " + platform.ClusterIssuerName + " ClusterIssuer was not created " +
-				"and HTTPS certificates cannot be issued; set spec.addons.certManager.acmeEmail on the GeassCluster (the installer reads GEASS_ACME_EMAIL)",
-		}
-	case email == "":
+	case existing != nil && email == "":
 		// The email was taken away from an issuer Geass made. Leave it: certificates issued through it
 		// renew through it, and deleting it would end that.
 		return clusterIssuerState(existing, issuerReasonReady, issuerReadyMessage)

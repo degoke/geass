@@ -59,20 +59,6 @@ func TestApplyToPodSpecKeepsExistingSettingsAndIsRepeatable(t *testing.T) {
 	require.Nil(t, empty.NodeSelector, "no placement leaves the spec untouched")
 }
 
-func TestHelmValuesRenderNodeSelectorAndTolerationsAtTheIndent(t *testing.T) {
-	require.Empty(t, Placement{}.HelmValues(2))
-
-	values := NewPlacement("us", []string{"storage"}).HelmValues(2)
-	require.Equal(t, `  nodeSelector:
-    tag.geass.dev/storage: "true"
-    topology.kubernetes.io/region: us
-  tolerations:
-  - effect: NoSchedule
-    key: tag.geass.dev/storage
-    operator: Exists
-`, values)
-}
-
 func TestEligibleNeedsLabelsReadinessAndTolerance(t *testing.T) {
 	us := map[string]string{LabelRegion: "us"}
 	usStorage := map[string]string{LabelRegion: "us", TagKey("storage"): "true"}

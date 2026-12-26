@@ -704,10 +704,10 @@ func (s *Server) fillExistingServer(ctx context.Context, r *http.Request, node *
 	return nil
 }
 
-// handleServerRoutes serves /servers/{name}/delete.
+// handleServerRoutes serves /servers/{name}/{delete,retry,host-keys}.
 func (s *Server) handleServerRoutes(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/servers/"), "/"), "/")
-	if len(parts) != 2 || parts[0] == "" || parts[1] != "delete" {
+	if len(parts) != 2 || parts[0] == "" || !slices.Contains([]string{"delete", "retry", "host-keys"}, parts[1]) {
 		http.NotFound(w, r)
 		return
 	}
@@ -717,20 +717,29 @@ func (s *Server) handleServerRoutes(w http.ResponseWriter, r *http.Request) {
 	var node geassv1alpha1.GeassNode
 	if err := s.Client.Get(r.Context(), client.ObjectKey{Name: parts[0], Namespace: systemNamespace}, &node); err != nil {
 		if apierrors.IsNotFound(err) {
+			if parts[1] == "delete" {
+				s.removeJoinedNode(w, r, parts[0])
+				return
+			}
 			http.NotFound(w, r)
 			return
 		}
 		redirectFormInternalError(w, r, computeFallback)
 		return
 	}
-	switch {
-	case node.Spec.Role != geassv1alpha1.NodeRoleWorker || node.Spec.Default:
-		redirectFormError(w, r, computeFallback, "Only worker servers can be removed here, never the control plane")
+	switch parts[1] {
+	case "retry":
+		s.retryServer(w, r, &node)
 		return
-	case node.Spec.Pool != "":
-		redirectFormError(w, r, computeFallback, fmt.Sprintf("This server belongs to the pool %s: change the pool's size instead", node.Spec.Pool))
+	case "host-keys":
+		s.updateHostKeys(w, r, &node)
 		return
-	case r.FormValue("confirmName") != node.Name:
+	}
+	if refusal := removalRefusal(&node); refusal != "" {
+		redirectFormError(w, r, computeFallback, refusal)
+		return
+	}
+	if r.FormValue("confirmName") != node.Name {
 		redirectFormError(w, r, computeFallback, "Type the server's name to confirm. Removing it moves its services elsewhere, and deletes its machine")
 		return
 	}
@@ -923,16 +932,16 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request, connec
 	if _, ok := r.Form[formPoolRegion]; ok {
 		connection.Spec.Region = strings.TrimSpace(r.FormValue(formPoolRegion))
 	}
-	if descriptor, ok := compute.Lookup(string(connection.Spec.Provider)); ok {
+	if fields := connectionCredentialFields(connection.Spec.Provider); len(fields) > 0 {
 		var secret corev1.Secret
 		if err := s.Client.Get(r.Context(), client.ObjectKey{Name: connection.Spec.SecretRef.Name, Namespace: systemNamespace}, &secret); err == nil {
 			changed := false
-			for _, field := range descriptor.Fields {
-				if value := r.FormValue(field.Key); strings.TrimSpace(value) != "" {
+			for formKey, secretKey := range fields {
+				if value := r.FormValue(formKey); strings.TrimSpace(value) != "" {
 					if secret.Data == nil {
 						secret.Data = map[string][]byte{}
 					}
-					secret.Data[field.Key] = []byte(value)
+					secret.Data[secretKey] = []byte(value)
 					changed = true
 				}
 			}
@@ -941,6 +950,10 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request, connec
 					redirectFormInternalError(w, r, connectionsPath)
 					return
 				}
+				if connection.Annotations == nil {
+					connection.Annotations = map[string]string{}
+				}
+				connection.Annotations[platform.AnnotationRecheckConnection] = time.Now().UTC().Format(time.RFC3339Nano)
 			}
 		}
 	}
@@ -953,6 +966,25 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request, connec
 		return
 	}
 	redirect(w, r, connectionsPath)
+}
+
+// connectionCredentialFields maps the form fields that replace a connection's credentials to their keys in its Secret.
+func connectionCredentialFields(provider geassv1alpha1.GeassCloudProvider) map[string]string {
+	if provider == geassv1alpha1.CloudProviderPlanetScale {
+		return map[string]string{"token": platform.SecretKeyToken}
+	}
+	if provider == geassv1alpha1.CloudProviderS3 {
+		return map[string]string{platform.SecretKeyAccessKeyID: platform.SecretKeyAccessKeyID, platform.SecretKeySecretAccessKey: platform.SecretKeySecretAccessKey}
+	}
+	descriptor, ok := compute.Lookup(string(provider))
+	if !ok {
+		return nil
+	}
+	fields := map[string]string{}
+	for _, field := range descriptor.Fields {
+		fields[field.Key] = field.Key
+	}
+	return fields
 }
 
 func containsPurpose(list []geassv1alpha1.GeassCloudPurpose, want geassv1alpha1.GeassCloudPurpose) bool {

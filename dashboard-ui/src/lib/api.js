@@ -13,9 +13,6 @@ function apiErrorMessage(path, status, payload) {
     if (!payload?.error && (body.includes("page not found") || body.includes("Not Found"))) {
       return "Geass API not found. Start it with make dashboard-backend, or run make run.";
     }
-    if (payload?.error === "not found" && path.includes("/cloudflare")) {
-      return "This dashboard API has no Cloudflare routes. Restart the Geass manager, or roll out a new controller image.";
-    }
   }
   if (payload?.error) return payload.error;
   if (typeof payload === "string" && payload.trim()) return payload;

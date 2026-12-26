@@ -1,0 +1,25 @@
+{
+  "name": "@geass/auth",
+  "private": true,
+  "type": "module",
+  "description": "Sign-up and sign-in for hosted Geass: Better Auth with organizations and an OpenID provider for customers' dashboards.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "@better-auth/api-key": "^1.7.31",
+    "@better-auth/oauth-provider": "^1.7.31",
+    "@better-auth/passkey": "^1.7.31",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/space-grotesk": "^5.3.1",
+    "@simplewebauthn/browser": "^13.3.0",
+    "better-auth": "^1.7.31",
+    "nodemailer": "^10.6.8",
+    "pg": "^8.23.1",
+    "qrcode-generator": "^2.0.4"
+  }
+}

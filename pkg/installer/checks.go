@@ -66,16 +66,16 @@ func (s *SystemChecks) Run() error {
 	return nil
 }
 
-// minMemoryMiB is the least MemTotal the installer accepts. The requirement is a server with 2 GiB, but
-// MemTotal is what the kernel has left after reserving memory for itself, firmware and, on Red Hat family
-// systems, a crash kernel, and on a machine sold as 2 GB that is commonly 1.7 to 1.95 GiB. Requiring a
-// full 2048 MiB turned away exactly the servers the requirement describes. A 1 GiB machine reports about
-// 950 MiB, so this still separates the sizes.
-const minMemoryMiB = 1700
+// minMemoryMiB is the least MemTotal the installer accepts. The requirement is a server with 4 GB. On a server
+// with 2 GB, K3s with embedded etcd restarted every one or two minutes once a database was deployed, even with
+// metrics and logs off and a swap file. MemTotal is what the kernel has left after reserving memory for itself,
+// firmware and, on Red Hat family systems, a crash kernel: on a machine sold as 4 GB that is commonly 3.5 to
+// 3.9 GiB, and on one sold as 2 GB about 1.9 GiB.
+const minMemoryMiB = 3400
 
 func checkMemory(memKB int) error {
 	if memKB < minMemoryMiB*1024 {
-		return fmt.Errorf("insufficient memory: %d MB (a server with 2 GB is needed, which the kernel reports as at least %d MB)",
+		return fmt.Errorf("insufficient memory: %d MB (a server with 4 GB is needed, which the kernel reports as at least %d MB)",
 			memKB/1024, minMemoryMiB)
 	}
 	return nil

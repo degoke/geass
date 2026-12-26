@@ -25,6 +25,12 @@ rules:
 - apiGroups:
   - ""
   resources:
+  - events
+  verbs:
+  - list
+- apiGroups:
+  - ""
+  resources:
   - nodes
   verbs:
   - delete
@@ -79,6 +85,14 @@ rules:
   - update
   - watch
 - apiGroups:
+  - apiextensions.k8s.io
+  resources:
+  - customresourcedefinitions
+  verbs:
+  - get
+  - list
+  - update
+- apiGroups:
   - apps
   resources:
   - deployments
@@ -119,9 +133,11 @@ rules:
 - apiGroups:
   - cert-manager.io
   resources:
+  - certificates
   - clusterissuers
   verbs:
   - create
+  - delete
   - get
   - list
   - patch
@@ -143,6 +159,7 @@ rules:
   - geasscloudconnections
   - geassclusters
   - geassconsolesessions
+  - geasscontrolplanes
   - geassdatabases
   - geassdeployments
   - geassgithubconnections
@@ -167,6 +184,7 @@ rules:
   resources:
   - geassapps/finalizers
   - geassclusters/finalizers
+  - geasscontrolplanes/finalizers
   - geassdatabases/finalizers
   - geasslogicaldatabases/finalizers
   - geassnodepools/finalizers
@@ -185,6 +203,7 @@ rules:
   - geasscloudconnections/status
   - geassclusters/status
   - geassconsolesessions/status
+  - geasscontrolplanes/status
   - geassdatabases/status
   - geassdeployments/status
   - geassgithubconnections/status
@@ -199,16 +218,6 @@ rules:
   - get
   - patch
   - update
-- apiGroups:
-  - geass.geass.dev
-  resources:
-  - geassnetworklogs
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - watch
 - apiGroups:
   - helm.cattle.io
   resources:
@@ -275,13 +284,6 @@ rules:
   - list
   - watch
 - apiGroups:
-  - metrics.k8s.io
-  resources:
-  - pods
-  verbs:
-  - get
-  - list
-- apiGroups:
   - moco.cybozu.com
   resources:
   - mysqlclusters
@@ -344,6 +346,18 @@ rules:
   - update
   - watch
 - apiGroups:
+  - secrets-store.csi.x-k8s.io
+  resources:
+  - secretproviderclasses
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
   - storage.k8s.io
   resources:
   - csidrivers
@@ -355,6 +369,20 @@ rules:
   - storage.k8s.io
   resources:
   - storageclasses
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - traefik.io
+  resources:
+  - ingressroutes
+  - middlewares
+  - tlsstores
   verbs:
   - create
   - delete

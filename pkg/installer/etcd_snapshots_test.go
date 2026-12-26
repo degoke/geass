@@ -50,6 +50,33 @@ func TestTheDropInSetsNoS3OptionButTheSecretsName(t *testing.T) {
 	require.NotContains(t, EtcdSnapshotsDropIn(), "access", "no credential is ever written to the host's configuration")
 }
 
+// A customer who joined after the last snapshot does not come back when the management server is lost, so it takes one each
+// hour. Its K3s must still find the bucket, and other servers keep K3s's own schedule.
+func TestAManagementServerTakesASnapshotEachHour(t *testing.T) {
+	path, _ := useSnapshotPaths(t)
+	old := sysctlDropIn
+	sysctlDropIn = filepath.Join(t.TempDir(), "90-geass-control-planes.conf")
+	t.Cleanup(func() { sysctlDropIn = old })
+	host := &fakeHost{}
+	useHost(t, host)
+
+	require.NoError(t, (&EnableEtcdSnapshots{}).Run())
+	require.NotContains(t, EtcdSnapshotsDropIn(), "etcd-snapshot-schedule-cron")
+	require.Contains(t, nextEtcdSnapshot(), "12:00")
+
+	require.NoError(t, (&ManagementSysctl{}).Run())
+	require.Contains(t, nextEtcdSnapshot(), "next hour")
+	require.NoError(t, (&EnableEtcdSnapshots{}).Run(), "a server from before this setting gets it")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var settings map[string]any
+	require.NoError(t, yaml.Unmarshal(raw, &settings))
+	require.Equal(t, map[string]any{
+		"etcd-s3": true, "etcd-s3-config-secret": platform.EtcdSnapshotsSecretName,
+		"etcd-snapshot-schedule-cron": "0 * * * *", "etcd-snapshot-retention": float64(72),
+	}, settings)
+}
+
 // ---- what the installer is asked --------------------------------------------------------------------------------------
 
 func TestTheEtcdSnapshotsCommandNeedsAnAction(t *testing.T) {
@@ -280,11 +307,11 @@ func TestEnablingIsRefusedOnAK3sThatDoesNotKnowTheSetting(t *testing.T) {
 	require.NoFileExists(t, path, "nothing was written")
 }
 
-func TestEnablingIsRefusedWithoutEmbeddedEtcd(t *testing.T) {
+func TestAServerOnSQLiteIsNotRefused(t *testing.T) {
 	useSnapshotPaths(t)
 	k3sEtcdDataDirPath = filepath.Join(t.TempDir(), "absent")
 	useHost(t, &fakeHost{})
-	require.ErrorContains(t, (&EtcdSnapshotsHostCheck{}).Run(), "embedded etcd")
+	require.NoError(t, (&EtcdSnapshotsHostCheck{}).Run(), "turning snapshots on moves it to etcd")
 }
 
 func TestDisablingRemovesTheDropInAndRestartsK3sOnlyIfItWasThere(t *testing.T) {

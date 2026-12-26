@@ -48,7 +48,7 @@ func TestHandlePlatformDomainVerifyDoesNotWriteStatusWhenProbeFails(t *testing.T
 	srv := &Server{Client: c}
 
 	req := withOrigin(httptest.NewRequest(http.MethodPost, "/settings/domain/verify", nil).WithContext(ctx))
-	req.Header.Set("HX-Request", "true")
+	req.Header.Set("Accept", "application/json")
 	rec := httptest.NewRecorder()
 	srv.handlePlatformDomainVerify(rec, req)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -78,7 +78,7 @@ func TestHandlePlatformDomainVerifyProbesAndUpdatesStatus(t *testing.T) {
 	srv := &Server{Client: c, HTTPClient: probe.Client()}
 
 	req := withOrigin(httptest.NewRequest(http.MethodPost, "/settings/domain/verify", nil).WithContext(ctx))
-	req.Header.Set("HX-Request", "true")
+	req.Header.Set("Accept", "application/json")
 	rec := httptest.NewRecorder()
 	srv.handlePlatformDomainVerify(rec, req)
 
