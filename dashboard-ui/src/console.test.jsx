@@ -239,7 +239,7 @@ describe("deleting the organization", () => {
     const fetchStub = organizationFetch("owner", (url) => (url === "/console/delete-organization" ? json({ deleted: true, uninstall: "sudo /usr/local/bin/k3s-agent-uninstall.sh" }) : null));
     vi.stubGlobal("fetch", fetchStub);
     showOrganization();
-    const remove = await screen.findByRole("button", { name: "Delete" });
+    const remove = await screen.findByRole("button", { name: "Delete organization" });
     expect(remove.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(/Organization name/), { target: { value: "Acme" } });
     expect(remove.disabled).toBe(false);
