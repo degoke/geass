@@ -285,6 +285,9 @@ func TestProjectTokenCannotReachAnythingOutsideItsAllowList(t *testing.T) {
 		{http.MethodPost, "/api/projects/" + testProjectName + "/deploy"},
 		{http.MethodPost, "/api/settings/github/clear"},
 		{http.MethodPost, "/api/cloud-connections/create"},
+		{http.MethodPost, "/api/build-runners/create"},
+		{http.MethodPost, "/api/build-runners/default"},
+		{http.MethodGet, "/api/v1/build-runners"},
 		{http.MethodDelete, "/api/apps/api-prod"},
 		{http.MethodPut, "/api/apps/api-prod/deploy"},
 	} {

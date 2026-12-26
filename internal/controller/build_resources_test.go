@@ -55,7 +55,7 @@ func TestABuildWaitsForTheOneThatRuns(t *testing.T) {
 	waiting := storedBuild(t, c, "two")
 	require.Equal(t, geassv1alpha1.GeassBuildPending, waiting.Status.Phase)
 	require.Empty(t, waiting.Status.FailureReason)
-	require.Equal(t, platform.BuildQueuedMessage, buildQueueWait(&waiting))
+	require.Equal(t, platform.BuildQueuedMessage, platform.BuildWaitsFor(&waiting))
 
 	first := buildJob(t, c, "one")
 	first.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}
@@ -63,7 +63,7 @@ func TestABuildWaitsForTheOneThatRuns(t *testing.T) {
 	reconcileBuild(t, r, "two")
 	require.True(t, jobExists(t, c, "two-kaniko"))
 	started := storedBuild(t, c, "two")
-	require.Empty(t, buildQueueWait(&started))
+	require.Empty(t, platform.BuildWaitsFor(&started))
 }
 
 func TestEachServerRunsABuild(t *testing.T) {

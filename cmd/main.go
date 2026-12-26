@@ -580,6 +580,14 @@ func addControllers(mgr ctrl.Manager, restConfig *rest.Config, o controllerOptio
 		setupLog.Error(err, "Failed to create controller", "controller", "geassnodepool")
 		os.Exit(1)
 	}
+	if err := (&controller.GeassBuildRunnerReconciler{
+		Client: mgr.GetClient(),
+		Scheme: mgr.GetScheme(),
+		Kube:   kubernetes.NewForConfigOrDie(restConfig),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "geassbuildrunner")
+		os.Exit(1)
+	}
 	// +kubebuilder:scaffold:builder
 	return sharedParts{webhooks: webhookDispatcher, compute: computeFactory}
 }

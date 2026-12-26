@@ -869,6 +869,18 @@ func (s *Server) deleteOwnedProjectResources(ctx context.Context, project *geass
 			return err
 		}
 	}
+	var runners geassv1alpha1.GeassBuildRunnerList
+	if err := s.Client.List(ctx, &runners, client.InNamespace(systemNamespace)); err != nil {
+		return err
+	}
+	for i := range runners.Items {
+		if runners.Items[i].Spec.Project != projectName {
+			continue
+		}
+		if err := s.removeBuildRunner(ctx, &runners.Items[i]); err != nil {
+			return err
+		}
+	}
 	if project.Spec.GitHubConnectionRef != nil && project.Spec.GitHubConnectionRef.Name != "" {
 		connection := &geassv1alpha1.GeassGitHubConnection{}
 		if err := s.Client.Get(ctx, client.ObjectKey{Name: project.Spec.GitHubConnectionRef.Name, Namespace: systemNamespace}, connection); err == nil {
@@ -2417,6 +2429,10 @@ func (s *Server) handleAppUpdate(w http.ResponseWriter, r *http.Request, name st
 	}
 	if formHasValue(r, "buildCache") {
 		app.Spec.Build.Cache = r.FormValue("buildCache") == "on"
+	}
+	if err := s.applyAppBuildRunnerForm(r, &app); err != nil {
+		redirectFormUserError(w, r, fallback, err)
+		return
 	}
 	app.Spec.Deploy.RestartPolicy = corev1.RestartPolicyAlways
 	if formHasValue(r, "readinessPath", "readinessPort", "readinessPeriod", "readinessTimeout", "readinessFailureThreshold") {

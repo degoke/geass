@@ -90,7 +90,7 @@ func (r *GeassBuildReconciler) ensureOrgBuildNamespace(ctx context.Context, org 
 // isolateJob moves a build's Job into the organization's build namespace, with copies of what it needs. The Job cannot be
 // owned by the build, which is in another namespace, so it carries labels that say whose it is, and the controller watches
 // Jobs by them.
-func (r *GeassBuildReconciler) isolateJob(ctx context.Context, build *geassv1alpha1.GeassBuild, job *batchv1.Job, org *geassv1alpha1.GeassOrganization, namespace string) error {
+func (r *GeassBuildReconciler) isolateJob(ctx context.Context, build *geassv1alpha1.GeassBuild, job *batchv1.Job, org *geassv1alpha1.GeassOrganization, namespace string, runner *geassv1alpha1.GeassBuildRunner) error {
 	if err := r.ensureOrgBuildNamespace(ctx, org); err != nil {
 		return err
 	}
@@ -107,7 +107,7 @@ func (r *GeassBuildReconciler) isolateJob(ctx context.Context, build *geassv1alp
 			return err
 		}
 		for i := range pod.Volumes {
-			if pod.Volumes[i].Secret != nil && pod.Volumes[i].Name == "registry-auth" {
+			if pod.Volumes[i].Secret != nil && pod.Volumes[i].Name == registryAuthVolume {
 				pod.Volumes[i].Secret.SecretName = copied
 			}
 		}
@@ -124,6 +124,13 @@ func (r *GeassBuildReconciler) isolateJob(ctx context.Context, build *geassv1alp
 				}
 			}
 		}
+	}
+	if from, keys := runnerSecret(runner); from != "" {
+		copied, err := r.copyBuildSecret(ctx, build, namespace, from, build.Name+"-runner", keys, corev1.SecretTypeOpaque)
+		if err != nil {
+			return err
+		}
+		useRunnerSecret(pod, copied)
 	}
 	return nil
 }
@@ -162,7 +169,7 @@ func (r *GeassBuildReconciler) removeBuildSecrets(ctx context.Context, build *ge
 	if namespace == build.Namespace {
 		return
 	}
-	for _, name := range []string{build.Name + "-registry", build.Name + "-git"} {
+	for _, name := range []string{build.Name + "-registry", build.Name + "-git", build.Name + "-runner"} {
 		_ = r.Delete(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}})
 	}
 }

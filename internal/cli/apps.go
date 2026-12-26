@@ -107,6 +107,9 @@ func buildPhase(s client.AppStatus) string {
 	if s.Build == nil {
 		return ""
 	}
+	if s.Build.WaitingFor != "" {
+		return s.Build.Phase + " (" + s.Build.WaitingFor + ")"
+	}
 	return s.Build.Phase
 }
 

@@ -75,6 +75,11 @@ type GeassProjectSpec struct {
 	// +listType=set
 	// +optional
 	RequiredTags []string `json:"requiredTags,omitempty"`
+	// BuildRunner is the GeassBuildRunner that builds the project's services. "geass" is the built-in runner.
+	// Without it, the organization's is used.
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
+	BuildRunner string `json:"buildRunner,omitempty"`
 	// Environments are the isolated environments enabled for this project.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinItems=1
@@ -346,6 +351,27 @@ type GeassBuildStatus struct {
 	CancelRequested bool               `json:"cancelRequested,omitempty"`
 	LastLogLine     string             `json:"lastLogLine,omitempty"`
 	Conditions      []metav1.Condition `json:"conditions,omitempty"`
+	// Runner is where the build runs. It is recorded when the build starts, so that a later change of the settings does
+	// not move it.
+	// +optional
+	Runner *GeassBuildRunRunner `json:"runner,omitempty"`
+}
+
+// GeassBuildRunRunner is the runner a build started on, and what it needs to find its run there.
+type GeassBuildRunRunner struct {
+	// Name is the GeassBuildRunner, or geass for the built-in runner.
+	Name string `json:"name"`
+	// Type is the runner's type, or Geass for the built-in runner.
+	Type GeassBuildRunnerType `json:"type"`
+	// RequestID names the run, so that Geass finds it again and does not start it twice.
+	// +optional
+	RequestID string `json:"requestID,omitempty"`
+	// ExternalID is the ID of the run at the runner.
+	// +optional
+	ExternalID string `json:"externalID,omitempty"`
+	// URL is where a person sees the run.
+	// +optional
+	URL string `json:"url,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -521,6 +547,11 @@ type GeassPlatformConfigSpec struct {
 	// +kubebuilder:validation:Pattern=`^https://[a-zA-Z0-9.-]+(?::[0-9]+)?$`
 	// +optional
 	DashboardURL string `json:"dashboardURL,omitempty"`
+	// BuildRunner is the GeassBuildRunner that builds services when nothing nearer names one. "geass" is the built-in runner.
+	// Without it, the built-in runner is used.
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
+	BuildRunner string `json:"buildRunner,omitempty"`
 	// RootDomain is the operator's apex domain (e.g. example.com). Geass serves the
 	// dashboard at geass.<rootDomain> after DNS verification.
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`

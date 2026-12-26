@@ -84,6 +84,12 @@ spec:
                 - bucket
                 - connectionRef
                 type: object
+              buildRunner:
+                description: |-
+                  BuildRunner is the GeassBuildRunner that builds the project's services. "geass" is the built-in runner.
+                  Without it, the organization's is used.
+                maxLength: 63
+                type: string
               displayName:
                 description: DisplayName is the user-facing project name shown by
                   the dashboard (lowercase slug, e.g. morning-beach).

@@ -43,6 +43,26 @@ var (
 	fieldEnv     = v1Field{formEnvironment, jsonString, "The environment, such as production", true}
 )
 
+// buildRunnerFields are the settings of a build runner, for its type.
+var buildRunnerFields = []v1Field{
+	{formPoolTags, jsonArray, "For Servers: the server tags a build needs. builds without any", false},
+	{formRunnerNodes, jsonArray, "For Servers: servers to keep for builds. They get the tags, reserved", false},
+	{formMaxMemory, jsonString, "For Servers: the most memory a build may use, such as 8Gi. An empty string takes the limit away", false},
+	{formMaxCPU, jsonString, "For Servers: the most CPU a build may use, such as 4. An empty string takes the limit away", false},
+	{formAddress, jsonString, "For BuildKit: the address of the server, such as tcp://build.example.com:1234", false},
+	{formServerName, jsonString, "For BuildKit: the name in the server's certificate, when it is not the host of the address", false},
+	{"ca", jsonString, "For BuildKit: the CA certificate, as PEM", false},
+	{"cert", jsonString, "For BuildKit: the client certificate, as PEM", false},
+	{jsonKey, jsonString, "For BuildKit: the key of the client certificate, as PEM", false},
+	{formDepotProject, jsonString, "For Depot: the ID of the Depot project", false},
+	{"token", jsonString, "For Depot: a project token", false},
+	{formRunsOn, jsonArray, "For GitHubActions: the labels of the GitHub runner. ubuntu-latest without any", false},
+	{formWorkflow, jsonString, "For GitHubActions: the name of the workflow file. geass-build.yml without one", false},
+	{formMaxConcurrent, jsonInteger, "The most builds at the same time, 1 to 50. 5 without one. Not for Servers", false},
+	{formTimeoutMinutes, jsonInteger, "The minutes a build may take, 1 to 360. 60 without one", false},
+	{formAllowRequiredTags, jsonBoolean, "Let projects with required server tags build here too. For the platform's administrators only", false},
+}
+
 // v1Operations is the whole API. Reads that only v1 has are native; the others are the dashboard's own
 // routes under the version prefix; every write is a dashboard handler fed a form made from the JSON body.
 var v1Operations = []v1Operation{
@@ -226,6 +246,7 @@ var v1Operations = []v1Operation{
 		{"watchPatterns", jsonString, "For a Git service: only pushes that change these paths start a build, one path on each line", false},
 		{"workingDir", jsonString, "The directory the service starts in", false},
 		{"buildCache", jsonBoolean, "Keep what a build can use again", false},
+		{formBuildRunner, jsonString, "For a Git service: the build runner of the next builds. geass is the built-in one, and an empty string selects the project's. Takes effect at once", false},
 		{"autoscaling", jsonBoolean, "Add copies when the service is busy", false},
 		{"minReplicas", jsonInteger, "With autoscaling: the fewest copies", false},
 		{"maxReplicas", jsonInteger, "With autoscaling: the most copies", false},
@@ -260,11 +281,11 @@ var v1Operations = []v1Operation{
 	{http.MethodPost, "/apps/{name}/build", "Start the build again", accessProject, kindApps, nil, false},
 	{http.MethodPost, "/apps/{name}/build/cancel", "Cancel a running build", accessProject, kindApps, nil, false},
 	{http.MethodPost, "/apps/{name}/retry-provision", "Try again after a failed deploy", accessProject, kindApps, nil, false},
-	{http.MethodPost, "/apps/{name}/config/set", "Set a configuration value", accessProject, kindApps, []v1Field{{"key", jsonString, "The name", true}, {"value", jsonString, "The value", true}}, false},
-	{http.MethodPost, "/apps/{name}/config/delete", "Remove a configuration value", accessProject, kindApps, []v1Field{{"key", jsonString, "The name", true}}, false},
+	{http.MethodPost, "/apps/{name}/config/set", "Set a configuration value", accessProject, kindApps, []v1Field{{jsonKey, jsonString, "The name", true}, {"value", jsonString, "The value", true}}, false},
+	{http.MethodPost, "/apps/{name}/config/delete", "Remove a configuration value", accessProject, kindApps, []v1Field{{jsonKey, jsonString, "The name", true}}, false},
 	{http.MethodGet, "/secrets/key", "The public key a secret is sealed with before it is set", accessProject, kindApps, nil, false},
-	{http.MethodPost, "/apps/{name}/secrets/set", "Set a secret", accessProject, kindApps, []v1Field{{"key", jsonString, "The name", true}, {"value", jsonString, "The value", true}}, false},
-	{http.MethodPost, "/apps/{name}/secrets/delete", "Remove a secret", accessProject, kindApps, []v1Field{{"key", jsonString, "The name", true}}, false},
+	{http.MethodPost, "/apps/{name}/secrets/set", "Set a secret", accessProject, kindApps, []v1Field{{jsonKey, jsonString, "The name", true}, {"value", jsonString, "The value", true}}, false},
+	{http.MethodPost, "/apps/{name}/secrets/delete", "Remove a secret", accessProject, kindApps, []v1Field{{jsonKey, jsonString, "The name", true}}, false},
 	{http.MethodGet, "/apps/{name}/variables", "A service's variables: secrets and attached references by name, plain configuration with its values. Secret values are never returned", accessObserver, kindApps, nil, false},
 	{http.MethodGet, "/apps/{name}/logs", "Recent logs of a service, as {\"lines\": [...]} with one entry per line. Narrow them with ?tail=, ?since=, ?level= and ?q=", accessProject, kindApps, nil, false},
 	{http.MethodGet, "/apps/{name}/logs/stream", "Follow a service's logs", accessProject, kindApps, nil, true},
@@ -386,6 +407,23 @@ var v1Operations = []v1Operation{
 	}, false},
 	{http.MethodDelete, "/connections/{name}", "Remove a connection and its credentials. Refused while a pool or a machine depends on it", accessAdmin, tagCompute, []v1Field{fieldConfirm}, false},
 	{http.MethodPost, "/connections/{name}/verify", "Ask the cloud again whether it accepts the connection's credentials", accessAdmin, tagCompute, nil, false},
+	// ---- build runners ----
+	{http.MethodGet, "/build-runners", "Where images can be built besides the servers that run the services: servers kept for builds, a BuildKit server, Depot, and GitHub Actions. With what is selected for the project of ?project=, or for the organization or the platform", accessViewer, tagBuilds, nil, false},
+	{http.MethodPost, "/build-runners", "Add a build runner. Its credentials are stored in a Secret and never shown again. Only the platform's administrators add one of the type Servers", accessAdmin, tagBuilds, append([]v1Field{
+		{pathNameParam, jsonString, "A name for the runner", true},
+		{formRunnerType, jsonString, "Servers, BuildKit, Depot or GitHubActions. It cannot change later", true},
+		{formProject, jsonString, "The project the runner is for. Without one, it is for all projects of the organization, or of the platform", false},
+		{jsonOrg, jsonString, "For the platform's administrators: the organization the runner is for", false},
+	}, buildRunnerFields...), false},
+	{http.MethodPost, "/build-runners/default", "Select the runner that a project, an organization or the whole platform builds on. A service can have one of its own: see PATCH /apps/{name}", accessAdmin, tagBuilds, []v1Field{
+		{formRunner, jsonString, "The runner's name. geass is the built-in one, and an empty string selects none, so that the next level decides", true},
+		{formProject, jsonString, "The project. Without one, the runner is selected for the organization, or for the platform", false},
+		{jsonOrg, jsonString, "For the platform's administrators: the organization", false},
+	}, false},
+	{http.MethodGet, "/build-runners/{name}", "One build runner", accessViewer, tagBuilds, nil, false},
+	{http.MethodPatch, "/build-runners/{name}", "Change a build runner, or replace credentials (send only the ones that change)", accessAdmin, tagBuilds, buildRunnerFields, false},
+	{http.MethodDelete, "/build-runners/{name}", "Remove a build runner and its credentials. Refused while something is set to build on it", accessAdmin, tagBuilds, []v1Field{fieldConfirm}, false},
+	{http.MethodPost, "/build-runners/{name}/test", "Test a build runner again", accessAdmin, tagBuilds, nil, false},
 	{http.MethodGet, "/pools", "Pools of nodes, with what each has and is doing", accessViewer, tagCompute, nil, false},
 	{http.MethodPost, "/pools", "Make a pool of nodes: machines created at a cloud, or servers of yours joined when needed", accessAdmin, tagCompute, []v1Field{
 		{pathNameParam, jsonString, "The pool's name", true},

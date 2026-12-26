@@ -129,6 +129,12 @@ spec:
                       repository:
                         type: string
                     type: object
+                  runner:
+                    description: |-
+                      Runner is the GeassBuildRunner that builds the service. "geass" is the built-in runner. Without it, the project's is
+                      used. A change applies from the next build, and does not start one.
+                    maxLength: 63
+                    type: string
                   workingDir:
                     description: WorkingDir sets the container working directory.
                     type: string

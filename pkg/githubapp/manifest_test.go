@@ -25,7 +25,8 @@ func TestNewGeassAppManifest(t *testing.T) {
 	require.Equal(t, "write", manifest.DefaultPermissions["pull_requests"], "pull request environments read pull requests, and Geass comments on them")
 	require.Equal(t, "write", manifest.DefaultPermissions["statuses"], "a commit status is reported for every build")
 	require.Equal(t, "write", manifest.DefaultPermissions["deployments"], "a GitHub Deployment is made for every deploy")
-	require.Len(t, manifest.DefaultPermissions, 6, "nothing is asked for that Geass does not use")
+	require.Equal(t, "write", manifest.DefaultPermissions["actions"], "a build runner on GitHub Actions starts a workflow")
+	require.Len(t, manifest.DefaultPermissions, 7, "nothing is asked for that Geass does not use")
 	require.Equal(t, []string{"push", "pull_request"}, manifest.DefaultEvents)
 
 	hosted := NewGeassAppManifest("https://console.example.com", "https://acme.example.com", "Geass-acme")
@@ -41,7 +42,8 @@ func TestNewGeassAppManifest(t *testing.T) {
 // permission added to one and not the other would be asked of new apps and never reported missing on old ones.
 func TestTheManifestAsksForExactlyWhatTheTestGitHubAppCheckLooksFor(t *testing.T) {
 	asked := NewGeassAppManifest("https://geass.example.com", "", "Geass").DefaultPermissions
-	needed := map[string]string{}
+	// Only a build runner on GitHub Actions needs this one, so it is not reported missing on every app.
+	needed := map[string]string{ActionsPermission.Key: ActionsPermission.Level}
 	for _, need := range NeededPermissions {
 		needed[need.Key] = need.Level
 	}

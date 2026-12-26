@@ -2,22 +2,28 @@ package platform
 
 import (
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	geassv1alpha1 "github.com/degoke/geass/api/v1alpha1"
 )
 
 const (
 	// ConditionBuildQueued, on a build, says that it waits for other builds to finish.
 	ConditionBuildQueued = "Queued"
 	// BuildQueuedReason is the condition's reason, and BuildQueuedMessage what a person reads.
-	BuildQueuedReason  = "OtherBuildsRunning"
-	BuildQueuedMessage = "Waiting for another build to finish. The servers can run only a few builds at the same time"
+	BuildQueuedReason = "OtherBuildsRunning"
+	// BuildWaitsForServerReason is the reason when no server of a runner can take the build.
+	BuildWaitsForServerReason = "NoServer"
+	BuildQueuedMessage        = "Waiting for another build to finish. The servers can run only a few builds at the same time"
 
 	minBuildMemoryBytes = 1 << 30
 	maxBuildMemoryBytes = 4 << 30
 	minBuildCPUMillis   = 1000
 	maxBuildCPUMillis   = 4000
-	// maxBuildsAtOnce bounds the builds of a cluster, however large its servers are.
-	maxBuildsAtOnce = 10
+	// MaxBuildsAtOnce bounds the builds of a cluster, however large its servers are.
+	MaxBuildsAtOnce = 10
 )
 
 // BuildResources is what one build may use, and how many builds the nodes a placement allows may run at once.
@@ -49,5 +55,14 @@ func BuildResources(nodes []corev1.Node, placement Placement) (corev1.ResourceRe
 			corev1.ResourceCPU:    *resource.NewMilliQuantity(cpu, resource.DecimalSI),
 			corev1.ResourceMemory: *resource.NewQuantity(memory, resource.BinarySI),
 		},
-	}, min(max(atOnce, 1), maxBuildsAtOnce)
+	}, min(max(atOnce, 1), MaxBuildsAtOnce)
+}
+
+// BuildWaitsFor is what a build that has not started waits for on its runner, or empty.
+func BuildWaitsFor(build *geassv1alpha1.GeassBuild) string {
+	condition := meta.FindStatusCondition(build.Status.Conditions, ConditionBuildQueued)
+	if condition == nil || condition.Status != metav1.ConditionTrue {
+		return ""
+	}
+	return condition.Message
 }

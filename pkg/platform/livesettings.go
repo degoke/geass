@@ -29,6 +29,8 @@ type AppLiveSettings struct {
 	RollbackOnFailure bool
 	HasGitSource      bool
 	GitWatchPatterns  []string
+	// BuildRunner is not part of a build's identity: it applies from the next build.
+	BuildRunner string
 }
 
 // LiveAppSettings copies the live settings out of a spec.
@@ -43,6 +45,7 @@ func LiveAppSettings(spec *geassv1alpha1.GeassAppSpec) AppLiveSettings {
 		FailureThreshold:  copied.Deploy.FailureThreshold,
 		PauseOnFailure:    copied.Deploy.PauseOnFailure,
 		RollbackOnFailure: copied.Deploy.RollbackOnFailure,
+		BuildRunner:       copied.Build.Runner,
 	}
 	if copied.Source.Git != nil {
 		live.HasGitSource = true
@@ -61,6 +64,7 @@ func ApplyLiveAppSettings(spec *geassv1alpha1.GeassAppSpec, live AppLiveSettings
 	spec.Deploy.FailureThreshold = live.FailureThreshold
 	spec.Deploy.PauseOnFailure = live.PauseOnFailure
 	spec.Deploy.RollbackOnFailure = live.RollbackOnFailure
+	spec.Build.Runner = live.BuildRunner
 	if spec.Source.Git != nil && live.HasGitSource {
 		spec.Source.Git.WatchPatterns = live.GitWatchPatterns
 	}

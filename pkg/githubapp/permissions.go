@@ -39,6 +39,10 @@ var NeededPermissions = []Permission{
 	{Key: "deployments", Level: levelWrite, Label: "Deployments", Used: "a GitHub Deployment for each deploy"},
 }
 
+// ActionsPermission is what a build on GitHub Actions needs. It is not one of NeededPermissions, because an app without it
+// does everything else. New apps ask for it.
+var ActionsPermission = Permission{Key: "actions", Level: levelWrite, Label: "Actions", Used: "building with GitHub Actions"}
+
 // permissionRank orders what GitHub grants: write includes read, and admin includes both.
 func permissionRank(level string) int {
 	switch strings.ToLower(strings.TrimSpace(level)) {

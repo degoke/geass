@@ -198,6 +198,9 @@ func (s *Server) buildLogSection(ctx context.Context, buildName string) deployme
 			section.Lines = output
 		}
 	}
+	if waits := platform.BuildWaitsFor(&build); waits != "" && section.Lines == "" {
+		section.Lines = waits
+	}
 	if section.Lines == "" {
 		section.Lines = fmt.Sprintf("Build %s (%s) — logs appear while the build runs or after it finishes.", buildName, build.Status.Phase)
 	}
@@ -206,7 +209,7 @@ func (s *Server) buildLogSection(ctx context.Context, buildName string) deployme
 
 // buildPodOutput is the log of the pod that ran a build. The pods of a Job are named <job>-<random suffix>, so
 // they are found by the label every pod of a Job carries and not by a name. A Job retries a pod that failed,
-// so the newest pod is the last attempt. Its kaniko container has the build; when that never started because
+// so the newest pod is the last attempt. The container of its runner has the build; when that never started because
 // the clone failed, the output of the git container is what says why.
 func (s *Server) buildPodOutput(ctx context.Context, build *geassv1alpha1.GeassBuild) string {
 	pods, err := s.Kube.CoreV1().Pods(buildJobNamespace(build)).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + build.Name + "-kaniko"})
@@ -219,7 +222,7 @@ func (s *Server) buildPodOutput(ctx context.Context, build *geassv1alpha1.GeassB
 		}
 		return strings.Compare(b.Name, a.Name)
 	})
-	for _, container := range []string{"kaniko", buildCloneContainer} {
+	for _, container := range []string{platform.BuildContainerName(build), buildCloneContainer} {
 		data, err := s.Kube.CoreV1().Pods(buildJobNamespace(build)).GetLogs(pods.Items[0].Name, &corev1.PodLogOptions{Container: container}).Do(ctx).Raw()
 		if err == nil && len(data) > 0 {
 			return string(data)

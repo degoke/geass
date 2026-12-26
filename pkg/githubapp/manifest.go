@@ -82,6 +82,8 @@ func NewGeassAppManifest(dashboardURL, webhookBase, appName string) AppManifest 
 			// approves them (see NeededPermissions and the "Test GitHub App" check).
 			"statuses":    levelWrite,
 			"deployments": levelWrite,
+			// Starts, reads and cancels a build on GitHub Actions (see ActionsPermission).
+			ActionsPermission.Key: ActionsPermission.Level,
 		},
 		DefaultEvents: []string{"push", "pull_request"},
 	}
