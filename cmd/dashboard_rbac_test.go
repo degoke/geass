@@ -11,6 +11,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"sigs.k8s.io/yaml"
@@ -20,7 +21,12 @@ import (
 // are what keep it from falling behind the API (a new kind the dashboard cannot read) or growing into the controllers'.
 func dashboardRole(t *testing.T) rbacv1.ClusterRole {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "config", "dashboard-only", "rbac.yaml"))
+	return clusterRole(t, filepath.Join("config", "dashboard-only", "rbac.yaml"))
+}
+
+func clusterRole(t *testing.T, path string) rbacv1.ClusterRole {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", path))
 	require.NoError(t, err)
 	for doc := range bytes.SplitSeq(raw, []byte("\n---\n")) {
 		var meta struct {
@@ -34,7 +40,7 @@ func dashboardRole(t *testing.T) rbacv1.ClusterRole {
 		require.NoError(t, yaml.UnmarshalStrict(doc, &role))
 		return role
 	}
-	t.Fatal("no ClusterRole in config/dashboard-only/rbac.yaml")
+	t.Fatal("no ClusterRole in " + path)
 	return rbacv1.ClusterRole{}
 }
 
@@ -122,6 +128,25 @@ func TestTheDashboardRoleCanWriteTheStatusOfWhatTheDashboardRecords(t *testing.T
 	} {
 		for _, verb := range []string{"get", "update", "patch"} {
 			require.True(t, grants(role, "geass.geass.dev", resource, verb), "the dashboard role cannot %s %s: it writes it", verb, resource)
+		}
+	}
+}
+
+// The operator serves the same dashboard with its own role, which is generated from the kubebuilder markers. A kind whose
+// controller only reads it needs the dashboard's marker too, or the dashboard of a normal installation cannot change it.
+func TestTheOperatorRoleAllowsWhatTheDashboardDoes(t *testing.T) {
+	operator := clusterRole(t, filepath.Join("config", "rbac", "role.yaml"))
+	for _, rule := range dashboardRole(t).Rules {
+		for _, group := range rule.APIGroups {
+			for _, resource := range rule.Resources {
+				for _, verb := range rule.Verbs {
+					if group == "" && resource == "nodes" && verb == "update" {
+						continue // The dashboard only patches servers.
+					}
+					assert.True(t, grants(operator, group, resource, verb),
+						"the operator's role cannot %s %s in the group %q: add a marker to internal/dashboard/rbac.go and run make manifests", verb, resource, group)
+				}
+			}
 		}
 	}
 }
