@@ -47,7 +47,7 @@ func newKeySet(url string, client *http.Client) *keySet { return &keySet{url: ur
 
 // VerifySignature checks the token's signature against the key it names and returns its payload.
 func (k *keySet) VerifySignature(ctx context.Context, raw string) ([]byte, error) {
-	signed, err := jose.ParseSigned(raw, signatureAlgorithms)
+	signed, err := jose.ParseSignedCompact(raw, signatureAlgorithms)
 	if err != nil {
 		return nil, fmt.Errorf("could not parse the token: %w", err)
 	}
