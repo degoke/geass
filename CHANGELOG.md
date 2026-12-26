@@ -15,6 +15,13 @@ new version.
 
 ### Added
 
+- **Build runners.** Build images on servers that you keep for builds, with GitHub Actions, on your own BuildKit server, or
+  with Depot. Add a runner in **Settings** → **Connectors** → **Build runners**. Then select it for your organization, a
+  project, or a service. `geass runners`, the REST API, the SDKs, and the MCP server can also select a runner. Without a
+  selection, builds run as before.
+- **A new GitHub App permission.** An app that Geass registers now asks for **Actions: Read and write**. Only the GitHub
+  Actions runner uses it. To use this runner with an app that exists, set the permission on GitHub, and accept it on the
+  installation. Other builds need no change.
 - **Servers keep memory for their operating system.** Each server keeps the memory that its system needs (about 1.1 GB
   of 4 GB), and stops a service before all of the memory is used. A busy service can no longer make a server stop
   answering. Geass changes the servers that you already connected one at a time, and only when their workloads still

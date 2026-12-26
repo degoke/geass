@@ -1,6 +1,13 @@
 # Design: build runners
 
-Status: proposed, 2026-12-26. Nothing on this page is built.
+Status: built, 2026-12-26. The user documentation is
+[Build runners](../website/src/content/docs/docs/guides/build-runners.md).
+
+The code is in `internal/controller/build_runner.go`, `build_github.go`, and `geassbuildrunner_controller.go`, with the
+shared rules in `pkg/platform/buildrunner.go` and the API in `internal/dashboard/build_runners.go`.
+
+These parts are still to be tried by hand: a build with a real GitHub repository, a build with a real Depot project, and
+a build for arm64 servers. BuildKit was tried with a real server and TLS client certificates.
 
 ## Problem
 
@@ -94,30 +101,24 @@ when the build starts, and writes it to the status.
 
 - `GET` and `POST /api/v1/build-runners`. `GET`, `PATCH`, and `DELETE /api/v1/build-runners/{name}`.
 - `POST /api/v1/build-runners/{name}/test`.
-- A new optional `buildRunner` field on services, projects, and organizations, and a `runner` object on a build.
-- `geass runners list`, `add`, `test`, and `remove`, and the same operations as MCP tools.
+- `POST /api/v1/build-runners/default` selects the runner of a project or an organization. A service has the field
+  `buildRunner`. The build in the status of a service has `runner`, `runURL`, and `waitingFor`.
+- `geass runners list`, `show`, `add`, `update`, `use`, `test`, and `remove`.
+- MCP tools that list, select, and test runners. No tool adds one, because a runner has credentials and gets source code.
 
 An answer never contains a token or a key. It says only that one is saved.
 
 ## Build controller
 
-`GeassBuildReconciler` makes a Kaniko Job directly today. Put the parts that differ behind an interface:
-
-```go
-type buildRunner interface {
-	Start(ctx context.Context, build *GeassBuild) (wait string, err error) // wait says why the build cannot start yet.
-	Observe(ctx context.Context, build *GeassBuild) (Observation, error)   // phase, digest, failure, URL
-	Cancel(ctx context.Context, build *GeassBuild) error
-	Log(ctx context.Context, build *GeassBuild) (string, error)
-}
-```
+`GeassBuildReconciler` makes the Job of the built-in runner. `jobOnRunner` changes that Job for the build servers,
+BuildKit, and Depot. GitHub Actions has no Job, so `build_github.go` starts and follows the run.
 
 These parts stay shared by all runners: the commit lookup, **Wait for CI**, the registry policy, the commit status,
 the log archive, and the removal of old builds. The rollout uses only `status.image` and `status.imageDigest`, so it
 does not change.
 
-The current code finds the Job through the suffix `-kaniko`, in the controller and in the dashboard. Use
-`status.jobRef` instead, because it already holds the name.
+The name of each Job ends in `-kaniko`, for all runners. The name of the container is the one of the builder. Use
+`platform.BuildContainerName` to get it.
 
 ### Processor type
 
@@ -134,23 +135,19 @@ other new work off a server. The build Job gets the matching node selector and t
 The placement of a build is the project's region, the project's required tags, and the tags of the runner. If no
 server has all of them, the build waits and names the tags that are missing.
 
-Five parts of the current code must change:
+Five rules make this work:
 
-1. **`Placement.Jobs()` drops tags.** Builds then never go to a reserved server. Add the tags of the runner after that
-   call.
-2. **`limitBuild` counts the builds of all servers together.** Its total does not count reserved servers. So builds on
-   other servers can stop a dedicated server that is idle. Count the builds of each runner separately, and keep the
-   maximum of 10 for the total.
-3. **A pool can hold no data.** Its servers then have the `geass.dev/ephemeral` taint. The build must tolerate it. A
-   build keeps nothing on the server after it ends.
-4. **A pool can be at zero servers.** `BuildResources` then sees no server, and gives the build the minimum of 1 GiB.
-   Use the size of the pool instead. The pool adds a server when it sees a pod that has no place, so the first build
-   must create its Job. The current minimum of one build at a time already permits this.
-5. **A pool does not grow for more builds.** `limitBuild` counts the servers that exist now. A build that waits has no
-   pod, so the pool does not see it. For a pool, use its maximum number of servers as the limit.
+1. `Placement.Jobs()` drops tags, so the tags of the runner are added after that call.
+2. The builds of each runner are counted separately. A full set of ordinary servers does not stop an idle build server.
+   The total for build servers is at most 10.
+3. A build tolerates the `geass.dev/ephemeral` taint, because a pool can hold no data. A build keeps nothing on the
+   server after it ends.
+4. For a pool at zero servers, the limits come from the size of the pool.
+5. For a pool, the number of builds at one time is its maximum number of servers. A build that waits has a pod only
+   then, and the pool grows for that pod.
 
-A build requests only 128 MiB today, so that it can start on a full server. On a dedicated server, request the full
-limit. The pool then adds a server for the next build, and does not put many builds on one server. The default limit
+A build with the built-in runner requests only 128 MiB, so that it can start on a full server. On a dedicated server, a
+build requests its full limit. The pool then adds a server for the next build, and does not put many builds on one server. The default limit
 is 80% of the server, without the 4 GiB maximum. `maxMemory` and `maxCPU` lower it. Each server runs one build at a
 time.
 
@@ -169,11 +166,11 @@ buildctl --addr tcp://build.example.com:1234 \
   --tlscacert /tls/ca.pem --tlscert /tls/cert.pem --tlskey /tls/key.pem \
   build --frontend dockerfile.v0 --local context=... --local dockerfile=... \
   --opt platform=linux/amd64 \
-  --output type=image,name=<image>,push=true --metadata-file /result/metadata.json
+  --output type=image,name=<image>,push=true --metadata-file /tmp/metadata.json
 ```
 
-- The digest is `containerimage.digest` in the metadata file. A last container writes it to the termination message,
-  where the controller already reads the digest.
+- The digest is `containerimage.digest` in the metadata file. The script of the container writes it to the termination
+  message, where the controller already reads the digest.
 - The log is the log of the pod. Live logs work without a change.
 - **Client certificates are required.** Geass refuses an address without them. The BuildKit documentation says that
   TCP without mutual TLS is dangerous, because a `RUN` step can then call the BuildKit API.
@@ -203,55 +200,17 @@ digest from the registry, and deploys it.
 Geass does not commit the file. That needs write access to the code and the workflows of each repository, which is too
 much for one file.
 
-```yaml title=".github/workflows/geass-build.yml"
-name: Geass build
-run-name: Geass build ${{ inputs.request }}
-on:
-  workflow_dispatch:
-    inputs:
-      request: { required: true }
-      revision: { required: true }
-      context: { required: true }
-      dockerfile: { required: true }
-      image: { required: true }
-      platforms: { required: true }
-      runner: { required: true }
-permissions:
-  contents: read
-  packages: write
-jobs:
-  geass-build:
-    runs-on: ${{ fromJSON(inputs.runner) }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.revision }}
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
-        with:
-          context: ${{ inputs.context }}
-          file: ${{ inputs.dockerfile }}
-          platforms: ${{ inputs.platforms }}
-          tags: ${{ inputs.image }}
-          push: true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-```
+The file is `GitHubWorkflow` in `pkg/platform/buildrunner.go`. It is the same for every repository. Geass sends what
+differs as inputs, which includes the host of the registry.
 
-For a registry other than GHCR, the file reads the login from two repository secrets that the customer adds. **Geass
+For a registry other than GHCR, the file reads the login from the secrets `GEASS_REGISTRY_USERNAME` and
+`GEASS_REGISTRY_PASSWORD`, which the customer adds. **Geass
 never sends its registry login to GitHub.** Everyone who can change the workflow could read it.
 
 ### Run
 
 1. Geass makes a random request ID, and writes it to the build's status.
-2. Geass looks for a run with that ID in its name. This prevents a second run if the operator restarted during step 3.
+2. Geass looks for a run with that ID in its name. This prevents a second run if the operator restarted while it started the run.
 3. Geass starts the workflow on the **default branch**, and sends the commit as `revision`. GitHub needs the file on
    the default branch. This also stops a pull request from changing the workflow that builds it.
 4. Geass saves the run's ID and URL, and checks the run every 15 seconds.
@@ -312,8 +271,8 @@ type.
 | Place | Control |
 | --- | --- |
 | **Settings** > **Connectors** > **Build runners** | The runners, and the default for the organization |
-| Project settings > **General** | **Build on** |
-| Service **Settings** > **Build** > **Builder** | **Build on** |
+| Project settings > **Builds** | **Build on**, and the runners of the project |
+| Service **Settings** > **Build** | **Build on** |
 | Deployment details | The name of the runner, and **Open in GitHub** for a GitHub run |
 
 The first option in **Build on** is **Default**, with the name of the runner that it gives now. Hide the control if
@@ -331,18 +290,6 @@ there is no runner to select.
 | The run succeeded without an image | `The workflow ended, but did not push <image>` |
 | The runner was deleted | `The build runner <name> does not exist` |
 
-## Steps
-
-Each step can ship on its own.
-
-1. **Selection and dedicated servers.** The new kind, the fields, the interface, the REST API, the dashboard, and the
-   four changes in [Dedicated servers](#dedicated-servers).
-2. **GitHub Actions.** The permission, the workflow file, the run, and **Wait for CI**.
-3. **BuildKit.** The Job, the certificates, and the test.
-4. **Depot.** It uses the Job of step 3.
-
-Each step includes its page in `website/`, the command line, the MCP tools, and the changelog.
-
 ## Tests
 
 - **Selection:** each level, the `geass` opt-out, a wrong scope, and a deleted runner.
@@ -351,32 +298,20 @@ Each step includes its page in `website/`, the command line, the MCP tools, and 
   servers adds one, and three builds make the pool grow to three. A build starts on a server with the ephemeral taint.
 - **GitHub Actions:** a fake GitHub API, with a restart after the start of a run, a cancel, a timeout, a missing
   permission, and a run without an image.
-- **BuildKit:** a real `buildkitd` with mutual TLS in the k3s test. A client without a certificate is refused.
+- **BuildKit:** the command of the Job, and the digest that its script returns.
 - **Tenancy:** an organization cannot read, select, or test the runner of another organization.
 - **By hand, before the release:** one real GitHub repository, one Depot project, and one arm64 server.
-
-## Check before the build
-
-The network of the design session blocked `docs.github.com` and `depot.dev`. Check these points in the current
-documents:
-
-- The names of the fields that a workflow start returns with `return_run_details`. GitHub added it in February 2026.
-  If the run ID is not there, find the run through its name.
-- The permissions that are necessary to start, read, and cancel a run, and when a job's log is available.
-- The current major versions of the actions in the workflow file.
-- The container image of the Depot command line.
 
 ## Related: Kaniko
 
 Geass builds with `gcr.io/kaniko-project/executor:v1.23.2`. Google archived that project in June 2025, and Chainguard
-maintains a fork. This design does not change the built-in builder. Step 3 adds the BuildKit client, so a later change
-can use BuildKit for the built-in runner too.
+maintains a fork. The built-in runner still uses it. The BuildKit client is now in Geass, so a later change can use
+BuildKit for the built-in runner too.
 
-## Decisions to make
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 | --- | --- |
-| Which external runner is first? | GitHub Actions. Most customers already have it, and it needs no new account. |
 | Can a project admin add a runner? | Yes, for BuildKit, Depot, and GitHub Actions in that project. Only a platform admin can reserve servers. |
-| Ask all hosted customers for **Actions: write**? | Yes, with a notice first. The alternative is a second GitHub App, which is harder to explain. |
+| Do new GitHub Apps ask for **Actions: write**? | Yes. Tell the customers of hosted Geass before its App asks for the permission. |
 | Can a project with required tags build outside its servers? | No, unless a platform admin permits it. |

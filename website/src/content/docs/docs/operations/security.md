@@ -373,6 +373,8 @@ tag, such as `hipaa`, as a **compliance tag** on the servers that qualify. A com
 work of other projects does not go to those servers. Then you set the tag as a required tag on the project. After that, these
 rules apply:
 
+- Geass refuses to build the project with GitHub Actions, BuildKit, or Depot. A platform admin can permit it for a
+  [build runner](/docs/guides/build-runners/#projects-that-require-server-tags).
 - Geass sends everything that the project runs to the tagged servers: services, databases, buckets, builds, and the
   jobs that back them up and restore them. The schedules of its functions also run there.
 - A second check refuses new work of the project that does not ask for the tagged servers, or that names its own server.

@@ -380,7 +380,10 @@ A service from a Git repository builds before it runs. A build has two steps:
 1. The `git` step clones the repository.
 2. The `kaniko` step builds the Dockerfile and pushes the image.
 
-A build has up to three attempts. To see the build of a service, run `geass status web`. The `BUILD` column shows its
+A build on a [build runner](/docs/guides/build-runners/) that you added has one attempt, and its second step has the name
+`buildkit` or `depot`. With GitHub Actions, both steps run at GitHub.
+
+A build with the built-in runner has up to three attempts. To see the build of a service, run `geass status web`. The `BUILD` column shows its
 phase. `geass status web --json` also shows `build.failureReason`.
 
 In the dashboard, open the **Deployments** tab of the service, open the failed deploy, and read **Build Logs**.
@@ -399,6 +402,7 @@ run `geass build web`.
 | `failureReason` "kaniko Job failed" | The build itself failed. Read the `kaniko` log. Look for a Dockerfile error, a wrong **Dockerfile path** or root directory, or a failed push. |
 | `failureReason` "The build ran out of memory …" | The build used more memory than its limit, or its server had too little free memory. Make the build use less memory, or add a larger server. See [Build limits](/docs/guides/github-and-builds/#build-limits). |
 | The service shows "Waiting for another build to finish" | Your servers run as many builds as they can. The build starts when another build ends. |
+| A message about a build runner, such as "Waits for a server with the tag builds" | See the [messages of build runners](/docs/guides/build-runners/#troubleshooting). |
 | `failureReason` "Kaniko completed without an immutable image digest" | The build finished, but Geass found no image from it. Read the `kaniko` log for a push error. Then run the build again with a push or `geass build <service>`. |
 | `failureReason` "no container registry is set for builds" | No registry is set under **Settings** → **Registry**. See below. |
 | No `geass/build/<service>` status, GitHub Deployment or pull request comment on GitHub | The build and the deploy are fine. Geass reports back to GitHub on the side, and never holds up the build or the deploy for the report. The most likely cause is that the GitHub App lacks permissions. The app was registered before Geass reported to GitHub, and it lacks **Commit statuses**, **Deployments**, or **Pull requests** at read and write. **Test GitHub App** in **Settings** → **Connectors** lists them. See [Give an existing GitHub App the new permissions](/docs/guides/github-and-builds/#give-an-existing-github-app-the-new-permissions). Also make sure that **Report to GitHub** is on in **GitHub** for the project. |

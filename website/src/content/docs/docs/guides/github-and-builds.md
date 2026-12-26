@@ -24,6 +24,9 @@ Geass also tells GitHub the result of each build and deploy.
 - **A Dockerfile** in the repository.
 - Free capacity for the build and for the service. See [Usage and capacity](/docs/guides/usage-and-capacity/).
 
+Geass builds on your servers. To build on other servers, with GitHub Actions, BuildKit, or Depot, see
+[Build runners](/docs/guides/build-runners/).
+
 To build in your own CI, push the image to your registry, and run it as an [app](/docs/guides/apps/) from an image. That
 path does not use the build system of Geass.
 
@@ -173,6 +176,8 @@ Geass keeps the newest 10 finished builds of a service, and always the build tha
 
 ### Build limits
 
+These limits are for the built-in runner. To use other limits, see [Build runners](/docs/guides/build-runners/).
+
 A build shares your servers with your services. So Geass limits what a build can use:
 
 - **Memory and CPU.** A build can use up to half of the memory and half of the CPU of your largest server. The limit is
@@ -315,6 +320,7 @@ The GitHub App that Geass registers asks for these permissions:
 | Pull requests | Read and write | Reads pull requests and comments on them. GitHub has no narrower permission for a comment. |
 | Commit statuses | Read and write | The `geass/build/<service name>` status. |
 | Deployments | Read and write | The GitHub Deployments. |
+| Actions | Read and write | Starts builds with the [GitHub Actions runner](/docs/guides/build-runners/#github-actions). No other feature uses it. |
 
 The app subscribes to the `push` and `pull_request` events. Contents stays read-only. So Geass cannot change your code.
 
@@ -339,6 +345,9 @@ permissions, do these steps:
 7. In Geass, click **Test GitHub App** again. The message says that the app has the permissions that Geass needs.
 
 Reports start again in about ten minutes. An app that Geass registers now asks for all of these permissions.
+
+**Test GitHub App** does not check the **Actions** permission. You need it only to
+[build with GitHub Actions](/docs/guides/build-runners/#allow-geass-to-start-workflows).
 
 ### Turn it off
 

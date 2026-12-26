@@ -94,6 +94,9 @@ A deploy that fails while the agent waits for it is not an error. It is a result
 | [`create_node_pool`](#create_node_pool) | Makes a pool, which creates machines that cost money | Full access | |
 | [`update_node_pool`](#update_node_pool) | Changes a pool | Full access | idempotent |
 | [`resume_node_pool`](#resume_node_pool) | Ends the pause of a pool that kept failing | Full access | idempotent |
+| [`build_runners`](#build_runners) | Lists where images can be built, and what is selected | Any workspace token | read-only |
+| [`select_build_runner`](#select_build_runner) | Selects the build runner of a service or a project | Full access | idempotent |
+| [`test_build_runner`](#test_build_runner) | Tests a build runner again | Full access | idempotent |
 | [`delete_resource`](#delete_resource) | Permanently deletes a resource | Full access, and `--allow-delete` | destructive |
 | [`delete_node_pool`](#delete_node_pool) | Permanently deletes a pool, its servers, and their machines | Full access, and `--allow-delete` | destructive |
 
@@ -120,10 +123,10 @@ The server does not register a tool that a token cannot use. Thus, the agent nev
 
 | Token | Tools |
 | --- | --- |
-| **Read only** (`viewer`) | `whoami`, `list_projects`, `list_apps`, `get_app`, `app_status`, `app_deployments`, `app_metrics`, `list_databases`, `get_database`, `list_buckets`, `list_nodes`, `project_compliance`, `project_network`, `project_quota`, `compute_providers`, `cloud_connections`, `node_pools`, `node_pool` (18) |
-| **Read only, with logs** (`observer`) | The 18 above, plus `get_logs`, `deployment_logs`, `list_variables`, `resource_events`, `list_runs`, and `run_logs` (24) |
-| **Full access** (`admin`) | All except the two that delete (42), and `delete_resource` and `delete_node_pool` with `--allow-delete` (44) |
-| **Full access** with `--read-only` | The 24 of an `observer`, plus `database_connection` and `cloud_sizes` (26). |
+| **Read only** (`viewer`) | `whoami`, `list_projects`, `list_apps`, `get_app`, `app_status`, `app_deployments`, `app_metrics`, `list_databases`, `get_database`, `list_buckets`, `list_nodes`, `project_compliance`, `project_network`, `project_quota`, `compute_providers`, `cloud_connections`, `node_pools`, `node_pool`, `build_runners` (19) |
+| **Read only, with logs** (`observer`) | The 19 above, plus `get_logs`, `deployment_logs`, `list_variables`, `resource_events`, `list_runs`, and `run_logs` (25) |
+| **Full access** (`admin`) | All except the two that delete (45), and `delete_resource` and `delete_node_pool` with `--allow-delete` (47) |
+| **Full access** with `--read-only` | The 25 of an `observer`, plus `database_connection` and `cloud_sizes` (27). |
 | Project token | `whoami`, `list_apps`, `get_app`, `app_status`, `app_deployments`, `app_metrics`, `get_logs`, `deployment_logs`, `list_variables`, `resource_events`, `list_runs`, `run_logs`, `deploy_app`, `rebuild_app`, `rollback_app`, `update_app`, `scale_app`, `set_sleep_when_idle`, `set_variable`, `unset_variable`, `set_function_trigger`, `remove_function_trigger`, `invoke_function` (23) |
 
 A project token with `--read-only` gets the first twelve tools in its list. The server hides tools only for
@@ -1093,6 +1096,46 @@ servers have room. If not, they stop. To keep the machines but stop the pool fro
 - **Returns:** `{"deleted": "burst", "note": "its machines are being deleted at the cloud"}`. If `confirm` is not the
   name, the call fails with `not deleted: confirm must be exactly "burst"`.
 - It has `destructiveHint: true`, like `delete_resource`.
+
+## Build runners
+
+A [build runner](/docs/guides/build-runners/) is a place where Geass builds images. No tool adds or changes a runner. A
+person does that in the dashboard, or with `geass runners add`.
+
+### `build_runners`
+
+Lists the build runners, with the result of the last test of each.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `project` | string | no | List what this project can use, and what is selected for it. |
+
+- **Needs:** any workspace token. **Calls:** `GET /build-runners`.
+- **Returns:** `{"items": [...], "selected": "", "inherited": "geass"}`. The result never has a credential.
+
+### `select_build_runner`
+
+Selects the build runner of a service or a project. The next build uses it.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `runner` | string | yes | The name of the runner. `geass` is the built-in runner. An empty string removes the selection. |
+| `app` | string | one of the two | The service. |
+| `project` | string | one of the two | The project. |
+
+- **Needs:** Full access. Hidden from `--read-only`. **Calls:** `PATCH /apps/{name}` or `POST /build-runners/default`.
+- **Returns:** `{"selected": "actions"}`.
+
+### `test_build_runner`
+
+Tests a build runner again. To read the result, call `build_runners`.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `name` | string | yes | The name of the runner. |
+
+- **Needs:** Full access. Hidden from `--read-only`. **Calls:** `POST /build-runners/{name}/test`.
+- **Returns:** `{"testing": "actions"}`.
 
 ## Deleting
 
