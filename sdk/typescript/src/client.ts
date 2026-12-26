@@ -1,5 +1,5 @@
 import {
-  AddonsApi, AuditRecordsApi, BucketsApi, ConnectionsApi, DatabasesApi, LogicalDatabasesApi, NodesApi, PoolsApi, ProjectTokenApi, ProjectsApi, RegistryApi, ServersApi, TemplatesApi, TokensApi, UsersApi, RootApi,
+  AddonsApi, AuditRecordsApi, BucketsApi, BuildRunnersApi, ConnectionsApi, DatabasesApi, LogicalDatabasesApi, NodesApi, PoolsApi, ProjectTokenApi, ProjectsApi, RegistryApi, ServersApi, TemplatesApi, TokensApi, UsersApi, RootApi,
 } from "./api.gen.js";
 import { Apps } from "./apps.js";
 import { Transport } from "./transport.js";
@@ -20,6 +20,7 @@ export class Geass extends RootApi {
   readonly addons: AddonsApi;
   readonly auditRecords: AuditRecordsApi;
   readonly buckets: BucketsApi;
+  readonly buildRunners: BuildRunnersApi;
   readonly connections: ConnectionsApi;
   readonly databases: DatabasesApi;
   readonly logicalDatabases: LogicalDatabasesApi;
@@ -40,6 +41,7 @@ export class Geass extends RootApi {
     this.addons = new AddonsApi(transport);
     this.auditRecords = new AuditRecordsApi(transport);
     this.buckets = new BucketsApi(transport);
+    this.buildRunners = new BuildRunnersApi(transport);
     this.connections = new ConnectionsApi(transport);
     this.databases = new DatabasesApi(transport);
     this.logicalDatabases = new LogicalDatabasesApi(transport);
