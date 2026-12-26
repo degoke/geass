@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
 import { Link } from "@tanstack/react-router";
 import { Drawer } from "@mantine/core";
 
@@ -12,12 +12,20 @@ export function useSettingsRail() {
  * Railway-style settings: page title + left icon nav + scrollable content.
  */
 export function SettingsShell({ title, nav, children }) {
+  const navRef = useRef(null);
+  const active = nav.find((item) => item.active)?.id;
+  // On a phone the sections are one row that scrolls sideways, so the open one is brought into view.
+  useEffect(() => {
+    const row = navRef.current;
+    const item = row?.querySelector(".is-active");
+    if (item && row.scrollWidth > row.clientWidth) row.scrollLeft = item.offsetLeft - (row.clientWidth - item.clientWidth) / 2;
+  }, [active]);
   return (
     <SettingsRailContext.Provider value={true}>
     <div className="rw-settings-shell rw-rail-settings">
       <h1 className="rw-settings-title">{title}</h1>
       <div className="rw-settings-layout">
-        <nav className="rw-settings-nav" aria-label={`${title} sections`}>
+        <nav ref={navRef} className="rw-settings-nav" aria-label={`${title} sections`}>
           {nav.map((item) => {
             const className = [
               "rw-settings-nav-item",

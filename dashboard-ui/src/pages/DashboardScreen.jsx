@@ -5,7 +5,7 @@ import { list, resourceName } from "@/lib/api";
 import { useBootstrap } from "@/lib/dashboard";
 import { useDashboardLiveSync } from "@/lib/dashboard-events";
 import { AppLayout } from "@/layout/AppLayout";
-import { Empty } from "@/components/geass-ui";
+import { NotFoundPage } from "@/pages/NotFoundPage";
 import { GeassLogo } from "@/components/GeassLogo";
 import { useDashboardOptions } from "@/lib/options";
 import { LoginPage } from "@/pages/LoginPage";
@@ -141,7 +141,7 @@ function ClusterScreen({ mode, info }) {
       </PlatformSettingsLayout>
     );
   } else {
-    content = <Empty title="Page not found" action={<Button onClick={() => navigate({ to: "/projects" })}>Open projects</Button>} />;
+    content = <NotFoundPage />;
   }
   return (
     <AppLayout>{content}</AppLayout>

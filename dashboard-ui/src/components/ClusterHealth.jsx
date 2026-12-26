@@ -16,12 +16,12 @@ function nodeState(node) {
 
 function problemText(node, state) {
   if (state === "down") return "not ready";
-  if (state === "paused") return "unschedulable";
+  if (state === "paused") return "paused";
   const entry = (node.pressure || []).find((item) => item !== "Unschedulable");
   return PROBLEM_TEXT[entry] || "under pressure";
 }
 
-/** One bar per node, so a struggling machine is visible from every page. */
+/** One bar per server, so a struggling machine is visible from every page. */
 export function ClusterHealth({ data }) {
   const nodes = data?.platform?.capacity?.nodes || [];
   if (!nodes.length) return null;
@@ -30,13 +30,13 @@ export function ClusterHealth({ data }) {
   const note = worst ? `${worst.node.name} ${problemText(worst.node, worst.state)}` : "all healthy";
   return (
     <Link to="/cluster" className="rw-health" title="Open your servers">
-      <span className="rw-health-label">{nodes.length} {nodes.length === 1 ? "NODE" : "NODES"}</span>
+      <span className="rw-health-label">{nodes.length} {nodes.length === 1 ? "server" : "servers"}</span>
       <span className="rw-health-bars" aria-hidden="true">
         {states.map(({ node, state }) => (
           <span key={node.name} className={`rw-health-bar is-${state}`} />
         ))}
       </span>
-      <span className={worst ? "rw-health-note is-problem" : "rw-health-note"}>{note}</span>
+      <span className={worst ? `rw-health-note is-${worst.state}` : "rw-health-note"}>{note}</span>
     </Link>
   );
 }

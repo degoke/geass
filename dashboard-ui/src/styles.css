@@ -415,9 +415,8 @@ body {
   color: var(--geass-signal-text);
 }
 
-.rw-strip-banner-sep {
-  margin: 0 10px;
-  color: color-mix(in srgb, var(--geass-healthy) 40%, var(--geass-text-muted));
+.rw-strip-banner-lead + .rw-strip-banner-message {
+  margin-left: 12px;
 }
 
 .rw-strip-banner-message {
@@ -645,6 +644,21 @@ button.rw-side-link.rw-side-on {
   display: flex;
   flex-wrap: wrap;
   gap: 16px;
+}
+
+.rw-projects-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 72px 24px;
+  border: 1px dashed var(--geass-border);
+  color: var(--geass-text-secondary);
+  text-align: center;
+}
+
+.rw-projects-empty p {
+  margin: 0;
 }
 
 .rw-project-card {
@@ -1116,6 +1130,10 @@ button.rw-side-link.rw-side-on {
 }
 
 .rw-canvas-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
   position: absolute;
   left: 50%;
   top: 42%;
@@ -1599,7 +1617,7 @@ button.rw-side-link.rw-side-on {
   padding: 16px 18px !important;
 }
 
-.rw-resource-drawer-page .rw-settings-mantine-panel .mantine-Table-th {
+.rw-resource-drawer-page .rw-settings-mantine-panel tbody .mantine-Table-th {
   width: 34%;
   min-width: 7rem;
   padding-left: 0;
@@ -1864,8 +1882,6 @@ button.rw-side-link.rw-side-on {
   border-radius: 0;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
   border: 1px solid transparent;
 }
 
@@ -1950,9 +1966,6 @@ button.rw-side-link.rw-side-on {
 }
 
 .rw-resource-settings-section {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
-  gap: 14px;
   padding: 28px 0;
   border-bottom: 1px solid var(--rail-line);
   scroll-margin-top: 8px;
@@ -1965,24 +1978,6 @@ button.rw-side-link.rw-side-on {
 .rw-resource-settings-section:last-child {
   border-bottom: 0;
   padding-bottom: 8px;
-}
-
-.rw-resource-settings-section-rail {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.rw-resource-settings-section-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 1px solid var(--rail-line);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--geass-text-secondary);
-  background: color-mix(in srgb, var(--rail-surface) 80%, transparent);
 }
 
 .rw-resource-settings-section-heading {
@@ -2016,12 +2011,14 @@ button.rw-side-link.rw-side-on {
   border: 1px solid color-mix(in srgb, var(--rw-green) 35%, transparent);
 }
 
-.rw-resource-settings-block .rw-rail-form {
-  max-width: none;
+.rw-resource-settings-block .rw-settings-panel {
+  padding: 0;
+  border: 0;
+  background: none;
 }
 
-.rw-resource-settings-toggle-row {
-  padding: 12px 16px;
+.rw-resource-settings-block .rw-rail-form {
+  max-width: none;
 }
 
 .rw-resource-settings-panel-spaced {
@@ -2607,8 +2604,42 @@ code,
     grid-template-columns: 1fr;
   }
 
+  .rw-settings-layout {
+    gap: 20px;
+  }
+
+  .rw-settings-nav,
+  .rw-account-main > .rw-settings-shell .rw-settings-nav {
+    position: relative;
+    top: 0;
+    flex-direction: row;
+    margin-left: 0;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--rw-line);
+    scrollbar-width: none;
+  }
+
+  .rw-settings-nav-item {
+    flex: none;
+    width: auto;
+    min-height: 40px;
+  }
+
+  .rw-settings-nav-item.is-active {
+    box-shadow: inset 0 -2px 0 var(--geass-signal);
+  }
+
   .rw-projects-head h1 {
     font-size: 24px;
+  }
+
+  .rw-projects-tools {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .rw-project-card {
+    width: 100%;
   }
 }
 
@@ -3026,10 +3057,6 @@ code,
   color: var(--geass-signal-text);
   font-size: 14px;
   word-break: break-all;
-}
-
-.rw-resource-settings-block .rw-resource-settings-toggle-row {
-  margin-top: 8px;
 }
 
 /* Add-resource palette */
@@ -4532,17 +4559,12 @@ code,
   padding: 16px 20px;
   border-bottom: 1px solid var(--geass-line);
   color: var(--geass-text-muted);
-  font-family: var(--geass-font-mono);
-  font-size: 11px;
+  font-size: 12px;
   text-decoration: none;
 }
 
 .rw-health:hover {
   background: var(--geass-hover);
-}
-
-.rw-health-label {
-  letter-spacing: 0.08em;
 }
 
 .rw-health-bars {
@@ -4565,8 +4587,13 @@ code,
   background: var(--geass-warning);
 }
 
-.rw-health-note.is-problem {
+.rw-health-note.is-down,
+.rw-health-note.is-pressure {
   color: var(--geass-critical);
+}
+
+.rw-health-note.is-paused {
+  color: var(--geass-warning);
 }
 
 .rw-nav-footer {
@@ -4861,7 +4888,12 @@ code,
 
   .rw-ptabs {
     flex-wrap: wrap;
-    padding: 0 8px 8px 0;
+    padding-right: 0;
+  }
+
+  .rw-ptabs-list {
+    flex: 1 0 100%;
+    min-height: 46px;
   }
 
   .rw-ptab {
@@ -4869,7 +4901,17 @@ code,
   }
 
   .rw-ptabs-actions {
-    padding-left: 12px;
+    padding: 0 12px 10px;
+  }
+
+  .rw-log-line {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 10px;
+    padding: 4px 0;
+  }
+
+  .rw-log-text {
+    grid-column: 1 / -1;
   }
 
   .rw-project-workspace {
@@ -4905,11 +4947,11 @@ code,
 
 /* --- inputs with an icon keep room for it --- */
 
-.mantine-Input-input[data-with-left-section] {
+.mantine-Input-wrapper[data-with-left-section] .mantine-Input-input {
   padding-inline-start: 38px;
 }
 
-.mantine-Input-input[data-with-right-section] {
+.mantine-Input-wrapper[data-with-right-section] .mantine-Input-input {
   padding-inline-end: 38px;
 }
 
@@ -4935,7 +4977,7 @@ code,
   gap: 22px;
   width: 100%;
   max-width: 420px;
-  padding: 36px 36px 28px;
+  padding: 36px;
   border: 1px solid var(--geass-border);
   background: var(--geass-surface);
 }
@@ -4945,15 +4987,6 @@ code,
   width: auto;
   height: 30px;
   margin-bottom: 4px;
-}
-
-.rw-login-foot {
-  margin: 0;
-  padding-top: 18px;
-  border-top: 1px solid var(--geass-line);
-  color: var(--geass-text-muted);
-  font: 400 11.5px var(--geass-font-mono);
-  text-align: center;
 }
 
 /* A card with changes waiting uses the accent border (the older rule referenced a variable that never existed). */

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "@mantine/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowLeft, Container, Database, GitBranch, HardDrive, Info, Layers, Search, Sparkles, SquareFunction } from "lucide-react";
+import { ArrowLeft, Container, Database, GitBranch, HardDrive, Info, Layers, Search, SquareFunction } from "lucide-react";
 import { action, api, condition, list, resourceDisplayName, resourceName } from "@/lib/api";
 import { validateContainerImageReference } from "@/lib/container-image";
 import { FUNCTION_RUNTIMES } from "@/lib/functions";
@@ -421,7 +421,7 @@ export function ResourceDialog({ project, environment, data }) {
   };
 
   const imageValid = validateContainerImageReference(text).ok;
-  const LeadingIcon = step === "root" ? Sparkles : ArrowLeft;
+  const LeadingIcon = step === "root" ? Search : ArrowLeft;
 
   return (
     <Modal

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Group, Modal, Text } from "@mantine/core";
-import { AlertTriangle, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { action, resourceDisplayName, resourceName } from "@/lib/api";
 import { alertUser, alertError } from "@/lib/notify";
 import { deleteBackupNote, supportsBackups } from "@/lib/backups";
@@ -52,7 +52,7 @@ export function ResourceDangerSection({ item, kind, name, project, reload, navig
   };
 
   return (
-    <ResourceSettingsSection id="danger" icon={AlertTriangle} title={`Delete ${kindLabel}`}>
+    <ResourceSettingsSection id="danger" title={`Delete ${kindLabel}`}>
       <ResourceSettingsBlock>
         <SettingsAlert tone="danger">
           {terminating
