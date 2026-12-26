@@ -118,7 +118,7 @@ export function DatabaseBackups({ item, name, data, reload }) {
             {since && !snapshot ? <p className="rw-backup-line">You can restore to any moment since {formatWhen(since)}</p> : null}
             {archive?.status?.sizeBytes != null ? (
               <p className="rw-backup-line">
-                Backup size {[formatBytes(archive.status.sizeBytes), backupCost(archive, archive.spec?.storage?.bucket ? archive.spec.storage : storage)].filter(Boolean).join(" · ")}
+                Backup size {[formatBytes(archive.status.sizeBytes), backupCost(archive, archive.spec?.storage?.bucket ? archive.spec.storage : storage)].filter(Boolean).join(", ")}
               </p>
             ) : null}
             {snapshot ? (

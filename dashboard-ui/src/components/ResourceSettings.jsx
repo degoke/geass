@@ -252,28 +252,8 @@ export function ResourceSettings({ item, kind, name, data, project, reload, navi
           <>
             {show("general") && (
               <ResourceSettingsSection id="general" title="General">
-                <ResourceSettingsBlock title="Resource">
-                  <SettingsPanel>
-                    <div className="rw-settings-usage-lines">
-                      <div className="rw-settings-usage-line">
-                        <span>Project</span>
-                        <strong>{item.spec?.project || "—"}</strong>
-                      </div>
-                      <div className="rw-settings-usage-line">
-                        <span>Environment</span>
-                        <strong>{item.spec?.environment || "—"}</strong>
-                      </div>
-                      {isBucket ? (
-                        <div className="rw-settings-usage-line">
-                          <span>Engine</span>
-                          <strong>{item.spec?.engine || "—"}</strong>
-                        </div>
-                      ) : null}
-                    </div>
-                  </SettingsPanel>
-                </ResourceSettingsBlock>
-                <ResourceSettingsBlock title="Resource ID">
-                  <RailCopyField label="ID" value={name} onCopy={copyResourceId} aria-label="Resource ID" />
+                <ResourceSettingsBlock>
+                  <RailCopyField label="Resource ID" value={name} onCopy={copyResourceId} aria-label="Resource ID" />
                 </ResourceSettingsBlock>
               </ResourceSettingsSection>
             )}

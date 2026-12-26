@@ -4,7 +4,7 @@ import { MetricsBarChart } from "@/components/MetricsBarChart";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { ArrowLeft, Box, Database, HardDrive, RefreshCw, X } from "lucide-react";
-import { action, api, list, resourceDisplayName, resourceName } from "@/lib/api";
+import { action, api, list, projectDisplayName, resourceDisplayName, resourceName } from "@/lib/api";
 import { EditableResourceTitle } from "@/components/EditableResourceTitle";
 import { canMutate, databaseVersion } from "@/lib/dashboard";
 import { alertUser, alertError } from "@/lib/notify";
@@ -91,11 +91,11 @@ export function ResourceDetailPage({ project, data, kind, name, reload, embedded
   const ranOutOfMemory = outOfMemoryNotice(item);
   const pending = pendingChangeCopy(item);
   const databaseSummary = isDatabase
-    ? [[item.spec?.engine, databaseVersion(data, item)].filter(Boolean).join(" "), item.spec?.storageSize].filter(Boolean).join(" · ")
+    ? [[item.spec?.engine, databaseVersion(data, item)].filter(Boolean).join(" "), item.spec?.storageSize].filter(Boolean).join(", ")
     : "";
   const drawerSubtitle = databaseSummary || sourceSummary;
   const pageSubtitle = statusDetail && status !== "True" && status !== "Ready" ? statusDetail : sourceSummary;
-  const endpoint = item.status?.host || item.status?.endpoint || item.status?.url || "Appears when ready";
+  const endpoint = item.status?.host || item.status?.endpoint || item.status?.url;
   const backToProject = () => {
     if (embedded && onClose) {
       onClose();
@@ -104,10 +104,10 @@ export function ResourceDetailPage({ project, data, kind, name, reload, embedded
     navigate({ to: `/projects/${resourceName(project)}`, search: item.spec?.environment ? { environment: item.spec.environment } : undefined });
   };
   const overviewRows = [
-    { label: "Project", value: item.spec?.project },
+    { label: "Project", value: projectDisplayName(project) },
     { label: "Environment", value: item.spec?.environment },
     { label: "Source", value: item.spec?.source?.function ? functionSourceLabel(item.spec.source.function) : item.spec?.source?.git?.repository || sourceImage || item.spec?.engine || item.spec?.placement || "—" },
-    ...(isApp ? [{ label: "Replicas", value: `${item.spec?.replicas ?? 1}${item.spec?.autoscaling?.maxReplicas > 1 ? ` · autoscale to ${item.spec.autoscaling.maxReplicas}` : ""}` }] : []),
+    ...(isApp ? [{ label: "Replicas", value: `${item.spec?.replicas ?? 1}${item.spec?.autoscaling?.maxReplicas > 1 ? `, scales up to ${item.spec.autoscaling.maxReplicas}` : ""}` }] : []),
     ...((isApp || (kind === "databases" && item.spec?.placement !== "External"))
       ? [{
         label: "Size",
@@ -119,7 +119,7 @@ export function ResourceDetailPage({ project, data, kind, name, reload, embedded
       ? [{ label: "Backups", value: backupSpec(item).enabled ? (isSnapshotDatabase(item) ? "Hourly copy" : "Continuous, restore to any moment") : "Off" }]
       : []),
     ...(notBackedUpNote(kind, item) ? [{ label: "Backups", value: notBackedUpNote(kind, item) }] : []),
-    { label: "Endpoint", value: endpoint },
+    ...(endpoint ? [{ label: "Endpoint", value: endpoint }] : []),
   ];
 
   const KindIcon = isApp ? Box : isDatabase ? Database : HardDrive;
@@ -180,10 +180,10 @@ export function ResourceDetailPage({ project, data, kind, name, reload, embedded
         />
       }
       notice={!embedded && usesDeployWorkflow(item) ? <PendingChangesBanner item={item} kind={kind} name={name} reload={reload} data={data} /> : null}
-      nav={<DetailTabs value={view} tabs={tabs} hrefFor={(tab) => href(tab)} labels={{ code: "Code" }} />}
+      nav={<DetailTabs value={view} tabs={tabs} hrefFor={(tab) => href(tab)} labels={{ monitor: "Metrics" }} />}
     >
       {view === "overview" && (
-        <MetricPanel label="Overview">
+        <div>
           {statusDetail && status !== "True" && status !== "Ready" && !(embedded && (status === "Draft" || pending)) ? (
             <Muted size="sm" className="rw-resource-status-hint">{statusDetail}</Muted>
           ) : null}
@@ -191,7 +191,7 @@ export function ResourceDetailPage({ project, data, kind, name, reload, embedded
             <Muted size="sm" className="rw-resource-status-hint">{ranOutOfMemory}</Muted>
           ) : null}
           <KeyValueTable items={overviewRows} />
-        </MetricPanel>
+        </div>
       )}
       {view === "deployments" && (
         <ResourceDeploymentsView
@@ -228,7 +228,7 @@ export function ResourceDetailPage({ project, data, kind, name, reload, embedded
         <ServiceConsole item={item} name={name} data={data} />
       )}
       {view === "console" && !isApp && (
-        <PageSection title="Query">
+        <PageSection>
           {!canMutate(data) ? (
             <Muted size="sm">Your viewer role cannot run queries.</Muted>
           ) : (
@@ -255,7 +255,7 @@ export function ResourceDetailPage({ project, data, kind, name, reload, embedded
               </MetricPanel>
             </>
           ) : (
-            <MetricPanel label="Monitor">
+            <MetricPanel>
               <Muted size="sm">No metrics available yet.</Muted>
             </MetricPanel>
           )}

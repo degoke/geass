@@ -233,7 +233,7 @@ export function formatSizeSummary(size) {
   if (size.memoryMiB) parts.push(formatMemoryMiB(size.memoryMiB));
   const price = formatPrice(size.hourlyPrice, size.currency);
   if (price) parts.push(price);
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 export function relativeTime(value, now = Date.now()) {

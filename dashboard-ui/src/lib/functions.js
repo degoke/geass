@@ -11,5 +11,5 @@ export function functionRuntime(id) {
 
 export function functionSourceLabel(fn) {
   const runtime = functionRuntime(fn?.runtime);
-  return `Function · ${runtime ? runtime.label : fn?.runtime || "unknown runtime"}`;
+  return `${runtime ? runtime.label : fn?.runtime || "Unknown runtime"} function`;
 }

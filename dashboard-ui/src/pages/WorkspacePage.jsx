@@ -20,7 +20,7 @@ function databaseSource(item) {
   const parts = [];
   if (databaseHasVolume(item.spec?.engine) && item.spec?.storageSize) parts.push(storageLabel(item.spec.storageSize));
   if (supportsBackups(item) && backupSpec(item).enabled) parts.push(isSnapshotDatabase(item) ? "hourly backup" : "continuous backup");
-  return parts.join(" · ") || item.spec?.engine || "Managed";
+  return parts.join(", ") || item.spec?.engine || "Managed";
 }
 
 export function WorkspacePage({ project, data, environment }) {

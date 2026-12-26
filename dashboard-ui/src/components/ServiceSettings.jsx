@@ -95,8 +95,8 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
       { id: "networking", label: "Networking", icon: Globe, keywords: ["networking", "domain", "host", "tls", "https", "port", "private", "dns", "public"] },
       { id: "scale", label: "Scale", icon: Gauge, keywords: ["scale", "cpu", "memory", "replicas", "autoscaling", "limits"] },
       { id: "build", label: "Build", icon: Hammer, keywords: ["build", "dockerfile", "watch paths", "cache"] },
-      { id: "deploy", label: "Deploy", icon: Rocket, keywords: ["deploy", "start command", "healthcheck", "restart", "metrics", "args", "working directory", "hook", "webhook", "url"] },
-      { id: "general", label: "General", icon: Settings, keywords: ["general", "project", "environment", "id", name] },
+      { id: "deploy", label: "Deploy", icon: Rocket, keywords: ["deploy", "start command", "healthcheck", "metrics", "args", "working directory", "hook", "webhook", "url"] },
+      { id: "general", label: "General", icon: Settings, keywords: ["general", "id", name] },
       { id: "danger", label: "Danger", icon: AlertTriangle, danger: true, keywords: ["danger", "delete", "remove"] },
   ], [name]);
 
@@ -180,8 +180,8 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
                           </Field>
                         </SettingsPanel>
                       </ResourceSettingsBlock>
-                      <ResourceSettingsBlock title="Wait for CI" description="Deploy only after GitHub Actions checks pass.">
-                        <ToggleRow label="Wait for CI" checked={waitForCI} onChange={setWaitForCI} />
+                      <ResourceSettingsBlock>
+                        <ToggleRow label="Wait for CI" description="Deploy only after GitHub Actions checks pass." checked={waitForCI} onChange={setWaitForCI} />
                       </ResourceSettingsBlock>
                       <ResourceSettingsBlock title="Pin a commit">
                         <SettingsPanel>
@@ -241,17 +241,13 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
                         <a href={publicUrl} target="_blank" rel="noreferrer" className="rw-net-url-link">
                           {publicUrl.replace(/^https?:\/\//, "")} <ExternalLink size={13} aria-hidden />
                         </a>
-                        <Muted size="xs">
-                          {item.status?.dnsVerified === false
-                            ? (item.status?.dnsMessage || "Waiting for DNS")
-                            : item.status?.traefikTarget ? `Routed via ${item.status.traefikTarget}` : "Routed through the cluster ingress"}
-                        </Muted>
+                        {item.status?.dnsVerified === false ? <Muted size="xs">{item.status?.dnsMessage || "Waiting for DNS"}</Muted> : null}
                       </SettingsPanel>
                     ) : (
                       <Muted size="sm">No public domain yet.</Muted>
                     )}
                     <SettingsPanel className="rw-resource-settings-panel-spaced">
-                      <Field label="Custom domain" description="Point a DNS record at your cluster first.">
+                      <Field label="Custom domain" description="Point a DNS record at your servers first.">
                         <Input value={host} onChange={(event) => setHost(event.currentTarget.value)} placeholder="api.example.com" />
                       </Field>
                       <Field label="More routes" description="One host or host/path on each line.">
@@ -391,7 +387,7 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
                         <Textarea rows={4} value={watchPatterns} onChange={(event) => setWatchPatterns(event.currentTarget.value)} placeholder={"/src/**\n!/docs/**"} spellCheck={false} aria-label="Watch paths" />
                       </SettingsPanel>
                     </ResourceSettingsBlock>
-                    <ResourceSettingsBlock title="Build cache">
+                    <ResourceSettingsBlock>
                       <ToggleRow label="Use build cache" checked={buildCache} onChange={setBuildCache} />
                     </ResourceSettingsBlock>
                     {saveButton("build")}
@@ -436,13 +432,6 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
                       </Field>
                     </SettingsPanel>
                   </ResourceSettingsBlock>
-                  <ResourceSettingsBlock title="Restart policy">
-                    <SettingsPanel>
-                      <Field label="Policy">
-                        <Input value="Always" disabled readOnly aria-label="Restart policy" />
-                      </Field>
-                    </SettingsPanel>
-                  </ResourceSettingsBlock>
                   <ResourceSettingsBlock title="Metrics" description="Serves /metrics. Needs Prometheus Operator." live>
                     <ToggleRow label="Enable metrics" checked={metrics} onChange={setMetrics} />
                   </ResourceSettingsBlock>
@@ -456,16 +445,8 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
 
             {show("general") && (
               <ResourceSettingsSection id="general" title="General">
-                <ResourceSettingsBlock title="Resource">
-                  <SettingsPanel>
-                    <div className="rw-settings-usage-lines">
-                      <div className="rw-settings-usage-line"><span>Project</span><strong>{spec.project || "—"}</strong></div>
-                      <div className="rw-settings-usage-line"><span>Environment</span><strong>{spec.environment || "—"}</strong></div>
-                    </div>
-                  </SettingsPanel>
-                </ResourceSettingsBlock>
-                <ResourceSettingsBlock title="Service ID">
-                  <RailCopyField label="ID" value={name} onCopy={() => copyText(name)} aria-label="Service ID" />
+                <ResourceSettingsBlock>
+                  <RailCopyField label="Service ID" value={name} onCopy={() => copyText(name)} aria-label="Service ID" />
                 </ResourceSettingsBlock>
               </ResourceSettingsSection>
             )}
