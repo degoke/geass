@@ -582,6 +582,17 @@ Give a secret from a file or from the environment. Never give a secret on the co
 without `--max`. `--max` is the maximum number of machines that the pool can have, and the limit on what it costs. See
 [Server pools and autoscaling](/docs/guides/node-pools/) and the [reference](/docs/reference/cli/#clouds-and-machines).
 
+## Build runners
+
+With an admin token, `geass` can add a [build runner](/docs/guides/build-runners/) and select it:
+
+```bash
+geass runners add actions --type github-actions
+geass runners use actions --project shop
+geass runners use geass --app web         # the built-in runner for one service
+geass runners list --project shop
+```
+
 ## Anything else: the raw API
 
 `geass api` calls any `/api/v1` endpoint and prints the JSON that it returns. It covers all tasks that have no command

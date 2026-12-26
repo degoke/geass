@@ -45,8 +45,9 @@ To find the ID of a template, call `client.Templates.List(ctx)`. This call needs
 
 ## Find a call
 
-Each part of the API has its own group: `Projects`, `Apps`, `Databases`, `LogicalDatabases`, `Buckets`, `Templates`,
-`Servers`, and more. The comment of each call says which scope the call needs. A service is an `app` in the API.
+Each part of the API has its own group: `Projects`, `Apps`, `Databases`, `LogicalDatabases`, `Buckets`, `BuildRunners`,
+`Templates`, `Servers`, and more. The comment of each call says which scope the call needs. A service is an `app` in
+the API.
 
 These calls do more than one request:
 

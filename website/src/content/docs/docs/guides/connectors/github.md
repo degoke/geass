@@ -40,8 +40,9 @@ The app is private. It receives the `push` and `pull_request` events, and has th
 | **Pull requests** | Read and write | Pull request environments, and the comment that Geass keeps on each pull request. |
 | **Commit statuses** | Read and write | The `geass/build/<service name>` status on each commit that Geass builds. |
 | **Deployments** | Read and write | A GitHub deployment for each deploy. |
+| **Actions** | Read and write | Start and cancel builds with the [GitHub Actions runner](/docs/guides/build-runners/#github-actions). |
 
-The write permissions are for reports back to GitHub. See
+The other write permissions are for reports back to GitHub. See
 [Reporting back to GitHub](/docs/guides/github-and-builds/#reporting-back-to-github).
 
 The webhook URL is `<organization address>/webhooks/github`. Your organization address is the name of your organization
