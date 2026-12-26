@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Box, Database, GitBranch, HardDrive, Maximize2, SquareFunction, ZoomIn, ZoomOut } from "lucide-react";
 import { Status } from "@/components/Status";
+import { openResourceDialog } from "@/lib/services";
 
 const KIND_ICON = {
   Service: Box,
@@ -99,7 +100,7 @@ function edgePath(from, to) {
   return `M ${x1} ${y1} V ${midY} H ${x2} V ${y2}`;
 }
 
-export function ProjectCanvas({ projectKey, rows, environment }) {
+export function ProjectCanvas({ projectKey, rows, environment, canAdd = false }) {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const viewportRef = useRef(null);
@@ -367,7 +368,12 @@ export function ProjectCanvas({ projectKey, rows, environment }) {
           );
         })}
 
-        {!nodes.length ? <div className="rw-canvas-empty">No resources deployed</div> : null}
+        {!nodes.length ? (
+          <div className="rw-canvas-empty">
+            No resources yet
+            {canAdd ? <button type="button" className="rw-btn-ghost" onClick={openResourceDialog}>Add resource</button> : null}
+          </div>
+        ) : null}
       </div>
     </div>
   );

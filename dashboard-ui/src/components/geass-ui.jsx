@@ -316,7 +316,6 @@ export function LoginPanel({ children }) {
       <div className="rw-login-card">
         <GeassLogo className="rw-login-logo" height={30} width={113} />
         {children}
-        <p className="rw-login-foot">Absolute command over servers you already own.</p>
       </div>
     </div>
   );

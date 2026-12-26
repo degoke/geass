@@ -8,7 +8,7 @@ import { canMutate } from "@/lib/dashboard";
 import { alertError } from "@/lib/notify";
 import { projectResources } from "@/lib/project-resources";
 import { defaultRegion, hasRegionChoice, platformRegions } from "@/lib/placement";
-import { Button, Select } from "@/components/geass-ui";
+import { Button, Muted, Select } from "@/components/geass-ui";
 
 function allResources(resources) {
   return [...resources.apps, ...resources.databases, ...resources.stores, ...resources.logical];
@@ -63,6 +63,33 @@ export function ProjectsPage({ data }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const createButton = canMutate(data) ? (
+    <Button onClick={() => create.mutate()} disabled={create.isPending} leftSection={<Plus size={15} />} style={{ flex: "none" }}>
+      New project
+    </Button>
+  ) : null;
+  const regionPicker = canMutate(data) && hasRegionChoice(data) ? (
+    <Select value={region} onChange={(event) => setRegion(event.currentTarget.value)} aria-label="Region for the new project" w={{ base: "100%", sm: 190 }}>
+      <option value="">{defaultRegion(data) ? `Default region (${defaultRegion(data)})` : "Any region"}</option>
+      {platformRegions(data).map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}
+    </Select>
+  ) : null;
+
+  if (!list(data, "projects").length) {
+    return (
+      <div className="rw-projects-page">
+        <div className="rw-projects-head"><h1>Projects</h1></div>
+        <div className="rw-projects-empty">
+          <p>{createButton ? "A project holds your services, databases and buckets." : "No projects yet."}</p>
+          {regionPicker}
+          {createButton ? (
+            <Button onClick={() => create.mutate()} loading={create.isPending} style={{ alignSelf: "center" }}>Create your first project</Button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="rw-projects-page">
       <div className="rw-projects-head">
@@ -80,17 +107,8 @@ export function ProjectsPage({ data }) {
             classNames={{ input: "rw-search-input" }}
             w={{ base: "100%", sm: 280 }}
           />
-          {canMutate(data) && hasRegionChoice(data) ? (
-            <Select value={region} onChange={(event) => setRegion(event.currentTarget.value)} aria-label="Region for the new project" w={{ base: "100%", sm: 190 }}>
-              <option value="">{defaultRegion(data) ? `Default region (${defaultRegion(data)})` : "Any region"}</option>
-              {platformRegions(data).map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}
-            </Select>
-          ) : null}
-          {canMutate(data) ? (
-            <Button onClick={() => create.mutate()} disabled={create.isPending} leftSection={<Plus size={15} />}>
-              New project
-            </Button>
-          ) : null}
+          {regionPicker}
+          {createButton}
         </div>
       </div>
       <p className="rw-count">
@@ -100,6 +118,7 @@ export function ProjectsPage({ data }) {
           <ChevronDown size={14} />
         </button>
       </p>
+      {projects.length ? null : <Muted size="sm">No projects match.</Muted>}
       <div className="rw-project-grid">
         {projects.map((project) => {
           const name = resourceName(project);

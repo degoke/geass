@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter, Outlet, redirect } from "@tanstack/react-router";
 import { DashboardScreen } from "@/pages/DashboardScreen";
+import { NotFoundPage } from "@/pages/NotFoundPage";
 
 const projectSearch = (search) => {
   const value = (key) => (typeof search[key] === "string" && search[key] ? search[key] : undefined);
@@ -13,7 +14,7 @@ const deviceSearch = (search) => ({ code: typeof search.code === "string" && sea
  * the dashboard is mounted again (another cluster, another base path) while a host app lives on.
  */
 export function createDashboardRouteTree() {
-  const rootRoute = createRootRoute({ component: () => <Outlet /> });
+  const rootRoute = createRootRoute({ component: () => <Outlet />, notFoundComponent: NotFoundPage });
   const route = (path, mode, validateSearch) => createRoute({
     getParentRoute: () => rootRoute,
     path,

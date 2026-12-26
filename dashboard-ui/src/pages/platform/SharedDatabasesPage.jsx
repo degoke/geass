@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { Modal, Stack, Text } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
-import { Database } from "lucide-react";
 import { action, api, condition, list, resourceDisplayName, resourceName } from "@/lib/api";
 import { canMutate, isPlatformSession, sessionScopes } from "@/lib/dashboard";
 import { alertUser, alertError } from "@/lib/notify";
 import { defaultSizeForKind, defaultStorageForEngine, storageSizeOptions } from "@/lib/capacity";
 import { platformRegions, sharedServerRegion } from "@/lib/placement";
 import { SizeFields } from "@/components/SizeFields";
-import { Badge, Button, DataTable, Field, Input, Select, Switch } from "@/components/geass-ui";
+import { Badge, Button, DataTable, Field, Input, Muted, Select, Switch } from "@/components/geass-ui";
 import { SettingsSection, SettingsSheet } from "@/layout/SettingsShell";
 import { PlatformPage } from "@/layout/PlatformPage";
 
@@ -24,7 +23,7 @@ export function sharedDatabaseServers(data) {
 
 function haDescription(engineHasHa, haAvailable) {
   if (!engineHasHa) return "PostgreSQL and MySQL only.";
-  return haAvailable ? "Three instances." : "Needs at least three healthy nodes.";
+  return haAvailable ? "Three instances." : "Needs at least three healthy servers.";
 }
 
 function SetupForm({ data, reload, onDone }) {
@@ -146,7 +145,7 @@ function RemoveDialog({ server, inUse, reload, onClose }) {
             <Field label={`Type ${name} to confirm`}>
               <Input value={confirm} onChange={(event) => setConfirm(event.currentTarget.value)} aria-label="Confirm name" />
             </Field>
-            <Button type="submit" color="red" disabled={inUse || confirm !== name} loading={busy}>Remove server</Button>
+            <Button type="submit" variant="danger" disabled={inUse || confirm !== name} loading={busy}>Remove server</Button>
           </Stack>
         </form>
       ) : null}
@@ -175,7 +174,7 @@ export function SharedDatabasesPage({ data, reload, embedded = false }) {
       owner: server.spec?.org ? orgNames[server.spec.org] || server.spec.org : "Every project",
       engine: server.spec?.engine === "MySQL" ? "MySQL" : "PostgreSQL",
       region: sharedServerRegion(server) || "—",
-      usage: databases.length ? `${databases.length} ${databases.length === 1 ? "database" : "databases"} · ${projects} ${projects === 1 ? "project" : "projects"}` : "Not used yet",
+      usage: databases.length ? `${databases.length} ${databases.length === 1 ? "database" : "databases"} in ${projects} ${projects === 1 ? "project" : "projects"}` : "Not used yet",
       ready,
       inUse: databases.length > 0,
       raw: server,
@@ -187,7 +186,7 @@ export function SharedDatabasesPage({ data, reload, embedded = false }) {
       <SettingsSection
         title={embedded ? "Shared databases" : undefined}
         flat={embedded}
-        actions={mutable ? <Button leftSection={<Database size={14} />} onClick={() => setSetupOpen(true)}>Set up a server</Button> : null}
+        actions={mutable ? <Button onClick={() => setSetupOpen(true)}>Set up a server</Button> : null}
       >
         <DataTable
           columns={[
@@ -196,7 +195,7 @@ export function SharedDatabasesPage({ data, reload, embedded = false }) {
             { label: "Engine", key: "engine" },
             { label: "Region", key: "region" },
             { label: "In use", key: "usage" },
-            { label: "Status", align: "right", render: (row) => <Badge tone={row.ready ? "success" : "warning"}>{row.ready ? "Ready" : "Starting"}</Badge> },
+            { label: "Status", align: "right", render: (row) => (row.ready ? "Ready" : <Badge tone="warning">Starting</Badge>) },
             {
               label: "",
               align: "right",

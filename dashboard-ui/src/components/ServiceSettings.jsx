@@ -139,7 +139,7 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
         return (
           <>
             {show("source") && (
-              <ResourceSettingsSection id="source" icon={GitBranch} title="Source">
+              <ResourceSettingsSection id="source" title="Source">
                 <FormStack
                   className="rw-rail-form"
                   onSubmit={save("source", fn
@@ -224,7 +224,7 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
             )}
 
             {show("networking") && (
-              <ResourceSettingsSection id="networking" icon={Globe} title="Networking">
+              <ResourceSettingsSection id="networking" title="Networking">
                 <FormStack
                   className="rw-rail-form"
                   onSubmit={save("networking", {
@@ -277,7 +277,7 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
             )}
 
             {show("scale") && (
-              <ResourceSettingsSection id="scale" icon={Gauge} title="Scale">
+              <ResourceSettingsSection id="scale" title="Scale">
                 <FormStack
                   className="rw-rail-form"
                   onSubmit={save("scale", {
@@ -373,7 +373,7 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
             )}
 
             {show("build") && (
-              <ResourceSettingsSection id="build" icon={Hammer} title="Build">
+              <ResourceSettingsSection id="build" title="Build">
                 {git ? (
                   <FormStack
                     className="rw-rail-form"
@@ -405,7 +405,7 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
             )}
 
             {show("deploy") && (
-              <ResourceSettingsSection id="deploy" icon={Rocket} title="Deploy">
+              <ResourceSettingsSection id="deploy" title="Deploy">
                 <FormStack
                   className="rw-rail-form"
                   onSubmit={save("deploy", {
@@ -455,7 +455,7 @@ export function ServiceSettings({ item, name, data, project, reload, navigate, o
             )}
 
             {show("general") && (
-              <ResourceSettingsSection id="general" icon={Settings} title="General">
+              <ResourceSettingsSection id="general" title="General">
                 <ResourceSettingsBlock title="Resource">
                   <SettingsPanel>
                     <div className="rw-settings-usage-lines">

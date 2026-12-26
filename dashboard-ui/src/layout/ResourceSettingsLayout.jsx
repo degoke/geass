@@ -88,15 +88,10 @@ function SectionAnchors({ sections }) {
   );
 }
 
-export function ResourceSettingsSection({ id, icon: Icon, title, children, hidden }) {
+export function ResourceSettingsSection({ id, title, children, hidden }) {
   if (hidden) return null;
   return (
     <section id={id} className="rw-resource-settings-section">
-      <div className="rw-resource-settings-section-rail" aria-hidden="true">
-        <div className="rw-resource-settings-section-icon">
-          {Icon ? <Icon size={15} strokeWidth={1.75} /> : null}
-        </div>
-      </div>
       <div className="rw-resource-settings-section-content">
         <h2 className="rw-resource-settings-section-heading">{title}</h2>
         {children}
